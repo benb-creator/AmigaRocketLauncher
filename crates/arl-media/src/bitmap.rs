@@ -10,6 +10,23 @@ pub struct Bitmap {
 }
 
 impl Bitmap {
+    /// The bitmap as a PNG file, for screenshots; it must be opaque.
+    pub fn png(&self) -> Vec<u8> {
+        use image::ImageEncoder;
+        let mut file = Vec::new();
+        let encoder = image::codecs::png::PngEncoder::new(&mut file);
+        // Writing into memory fails only for pixels that do not match the size.
+        encoder
+            .write_image(
+                &self.pixels,
+                self.width,
+                self.height,
+                image::ExtendedColorType::Rgba8,
+            )
+            .expect("the pixels match the size");
+        file
+    }
+
     /// A transparent bitmap.
     pub fn new(width: u32, height: u32) -> Bitmap {
         Bitmap {

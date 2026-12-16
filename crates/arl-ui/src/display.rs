@@ -28,6 +28,13 @@ pub trait Display {
     fn play(&mut self, sound: SoundId);
     /// Gives up window, renderer, textures, input devices and audio, so that another program can take the screen.
     fn release(self: Box<Self>) -> Box<dyn DisplaySeed>;
+
+    /// The pixels drawn since `begin`, RGBA, for tests and screenshots.
+    fn pixels(&mut self) -> Result<Bitmap, DisplayError> {
+        Err(DisplayError::Unavailable(
+            "this display cannot read its pixels".into(),
+        ))
+    }
 }
 
 /// What remains of a released display; acquiring it again gives a new display.

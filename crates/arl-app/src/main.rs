@@ -4,9 +4,10 @@ mod arguments;
 mod cli;
 mod device;
 mod logger;
+mod script;
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -21,6 +22,7 @@ use crate::arguments::{Command, CommandLine};
 use crate::cli::Cli;
 use crate::device::DeviceFile;
 use crate::logger::Logger;
+use crate::script::{Script, Scripted};
 
 fn main() -> ExitCode {
     const USAGE: u8 = 2;
@@ -124,10 +126,15 @@ impl Program {
             .ok()
     }
 
-    /// The display backend that the device profile names, SDL3 if it names none.
+    /// The display backend that the device profile names, SDL3 if it names none; played by the
+    /// script of `ARL_SCRIPT` (a run without a person, for development).
     fn open_display(&self) -> Result<Box<dyn Display>, DisplayError> {
+        let script = env::var_os("ARL_SCRIPT")
+            .map(|file| Script::read(Path::new(&file)))
+            .transpose()
+            .map_err(|error| DisplayError::Unavailable(format!("ARL_SCRIPT: {error}")))?;
         let device = &self.environment.device;
-        match device.display.unwrap_or(DisplayBackend::Sdl3) {
+        let display: Box<dyn Display> = match device.display.unwrap_or(DisplayBackend::Sdl3) {
             #[cfg(feature = "sdl3")]
             DisplayBackend::Sdl3 => {
                 let options = Sdl3Options {
@@ -138,12 +145,19 @@ impl Program {
                         self.environment.install.gamepad_mappings(),
                         self.environment.paths.config.join("gamecontrollerdb.txt"),
                     ],
+                    window: script.as_ref().and_then(Script::window),
                 };
-                Ok(Box::new(Sdl3Display::open(options)?))
+                Box::new(Sdl3Display::open(options)?)
             }
-            backend => Err(DisplayError::Unavailable(format!(
-                "this build has no {backend:?} display"
-            ))),
-        }
+            backend => {
+                return Err(DisplayError::Unavailable(format!(
+                    "this build has no {backend:?} display"
+                )));
+            }
+        };
+        Ok(match script {
+            Some(script) => Box::new(Scripted::new(display, script)),
+            None => display,
+        })
     }
 }

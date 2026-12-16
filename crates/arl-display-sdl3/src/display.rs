@@ -38,6 +38,8 @@ pub struct Sdl3Options {
     /// Gamepad mapping files in SDL's format, read at `open`: SDL's controller database, then the user's file,
     /// whose entries win. Missing files are skipped.
     pub mappings: Vec<PathBuf>,
+    /// The size of a desktop window at the start; 1280×720 when none.
+    pub window: Option<(u32, u32)>,
 }
 
 impl Sdl3Display {
@@ -54,9 +56,10 @@ impl Sdl3Display {
         };
         Box::new(seed).show().map_err(|(error, _)| error)
     }
+}
 
-    /// The pixels drawn since `begin`, RGBA, for tests and screenshots.
-    pub fn pixels(&mut self) -> Result<Bitmap, DisplayError> {
+impl Display for Sdl3Display {
+    fn pixels(&mut self) -> Result<Bitmap, DisplayError> {
         let failed = |error: sdl3::Error| DisplayError::Failed(error.to_string());
         let surface = self.session.canvas.read_pixels(None).map_err(failed)?;
         let surface = surface
@@ -78,9 +81,7 @@ impl Sdl3Display {
             pixels,
         })
     }
-}
 
-impl Display for Sdl3Display {
     fn info(&self) -> DisplayInfo {
         let window = self.session.canvas.window();
         let (width, height) = window.size_in_pixels();

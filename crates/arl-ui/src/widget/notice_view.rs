@@ -60,20 +60,25 @@ impl NoticeView {
             1 => texts.get(Word::OneGame).to_owned(),
             count => texts.fill(Word::Games, &[&count.to_string()]),
         };
+        // This device has no name of its own.
+        let place = |name: &str| match name {
+            "" => texts.get(Word::ThisDevice).to_owned(),
+            name => name.to_owned(),
+        };
         let text = match &notice.kind {
             NoticeKind::SourceConnected { name } => texts.fill(Word::SourceConnected, &[&**name]),
             NoticeKind::ScanFinished {
                 name,
                 games: all,
                 new: 0,
-            } => texts.fill(Word::ScanFinished, &[&**name, &games(all)]),
+            } => texts.fill(Word::ScanFinished, &[&place(name), &games(all)]),
             NoticeKind::ScanFinished {
                 name,
                 games: all,
                 new,
             } => texts.fill(
                 Word::ScanFinishedNew,
-                &[&**name, &games(all), &new.to_string()],
+                &[&place(name), &games(all), &new.to_string()],
             ),
             NoticeKind::SourceRemoved { name, hidden: 0 } => {
                 texts.fill(Word::SourceRemoved, &[&**name])

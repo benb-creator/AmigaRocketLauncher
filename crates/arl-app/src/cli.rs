@@ -125,6 +125,8 @@ impl Cli {
                 return ExitCode::FAILURE;
             }
         };
+        // The Kickstart is looked for in the background.
+        self.wait_until(|| !self.app.roms().scanning().get());
         let launcher = self.app.launcher();
         let check = launcher.check(game);
         if check != LaunchCheck::Ok {

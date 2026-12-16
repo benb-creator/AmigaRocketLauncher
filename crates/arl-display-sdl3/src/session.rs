@@ -67,7 +67,8 @@ impl DisplaySession {
         let windowed = driver != "kmsdrm";
         let title = &seed.options.title;
         let window = if windowed {
-            let (width, height) = seed.placement.map_or(WINDOW, |p| (p.width, p.height));
+            let window = seed.options.window.unwrap_or(WINDOW);
+            let (width, height) = seed.placement.map_or(window, |p| (p.width, p.height));
             let mut builder = video.window(title, width, height);
             builder.resizable().high_pixel_density();
             match seed.placement {
