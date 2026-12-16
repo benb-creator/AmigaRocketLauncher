@@ -1,6 +1,3 @@
-// Stub declarations: remove this line when the bodies are written.
-#![allow(unused_variables, dead_code)]
-
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -90,16 +87,58 @@ impl Source {
         })
     }
 
+    /// Only a stick can be ejected.
     pub fn can_eject(&self) -> bool {
-        todo!()
+        self.kind == SourceKind::Stick
     }
 
+    /// A local source that can be written now.
     pub fn can_hold_downloads(&self) -> bool {
-        todo!()
+        self.kind != SourceKind::Online
+            && self.writable()
+            && !matches!(self.state(), SourceState::Offline | SourceState::Failed(_))
     }
 
     /// The folder of a local source.
     pub fn root(&self) -> Option<Arc<Path>> {
         self.root.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{OnlineKey, StickId};
+
+    fn source(kind: SourceKind) -> Rc<Source> {
+        let id = match kind {
+            SourceKind::Device => SourceId::Device,
+            SourceKind::Stick => SourceId::Stick(StickId([1; 16])),
+            SourceKind::Online => SourceId::Online(OnlineKey("aminet".into())),
+        };
+        Source::new(id, kind, "GAMES-1".into(), None, None)
+    }
+
+    #[test]
+    fn ejecting_and_downloads() {
+        let stick = source(SourceKind::Stick);
+        assert!(stick.can_eject());
+        assert!(!stick.can_hold_downloads(), "read-only");
+        stick.set_writable(true);
+        assert!(stick.can_hold_downloads());
+        stick.set_state(SourceState::Failed(SourceFailure::Unreadable(
+            "I/O error".into(),
+        )));
+        assert!(!stick.can_hold_downloads());
+
+        let device = source(SourceKind::Device);
+        device.set_writable(true);
+        assert!(!device.can_eject());
+        assert!(device.can_hold_downloads());
+
+        let online = source(SourceKind::Online);
+        online.set_writable(true);
+        assert!(!online.can_eject());
+        assert!(!online.can_hold_downloads());
     }
 }
