@@ -11,7 +11,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -19,8 +19,7 @@ use std::sync::Arc;
 use arl_formats::adz::AdzImage;
 use arl_formats::dms::{DmsError, DmsImage};
 use arl_formats::{
-    ByteSource, Container, ContainerEntry, ContainerError, Containers, CueSheet, FileSource,
-    FileType, Limits,
+    ByteSource, Container, ContainerEntry, ContainerError, Containers, CueSheet, FileSource, Limits,
 };
 use arl_model::{
     AmigaModel, Availability, CdFormat, Chipset, ControlDevice, DiskImage, FileRef, Game, GenreId,
@@ -714,7 +713,7 @@ impl Candidate {
                         Some((folder, _)) => format!("{folder}/{name}"),
                         None => name.clone(),
                     };
-                    let entry = Origin::entry(container.as_mut(), &wanted).map_err(unreadable)?;
+                    let entry = container.entry(&wanted).map_err(unreadable)?;
                     let mut inner = origin.inner.clone();
                     inner.pop();
                     inner.push(entry.name);
@@ -744,40 +743,9 @@ impl Origin {
             entry_size: 1 << 30,
             ..Limits::default()
         };
-        let mut source = FileSource::open(&self.file)?;
-        let mut head = Vec::with_capacity(FileType::CD_HEAD);
-        (&mut source)
-            .take(FileType::CD_HEAD as u64)
-            .read_to_end(&mut head)?;
-        source.seek(SeekFrom::Start(0))?;
-        let file_type = FileType::detect(&head, &self.file.to_string_lossy(), source.len());
-        let mut container = Containers::open(file_type, Box::new(source), &limits)?;
-        for member in outer {
-            let entry = Origin::entry(container.as_mut(), member)?;
-            let head = container.read(&entry, FileType::CD_HEAD)?;
-            container =
-                container.open_container(&entry, FileType::detect(&head, member, entry.size))?;
-        }
-        let entry = Origin::entry(container.as_mut(), last)?;
+        let mut container = Containers::open_path(&self.file, outer, &limits)?;
+        let entry = container.entry(last)?;
         Ok(Some((container, entry)))
-    }
-
-    /// The member of that name; a cue sheet may name its tracks in another case.
-    fn entry(container: &mut dyn Container, name: &str) -> Result<ContainerEntry, ContainerError> {
-        let entries = container.entries()?;
-        entries
-            .iter()
-            .find(|entry| entry.name == name)
-            .or_else(|| {
-                entries
-                    .iter()
-                    .find(|entry| entry.name.eq_ignore_ascii_case(name))
-            })
-            .cloned()
-            .ok_or_else(|| {
-                std::io::Error::new(std::io::ErrorKind::NotFound, format!("no member {name}"))
-                    .into()
-            })
     }
 
     fn open(&self) -> Result<Box<dyn ByteSource>, ContainerError> {

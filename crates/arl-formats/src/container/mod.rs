@@ -7,11 +7,12 @@ mod seven_zip;
 mod zip_archive;
 
 use std::collections::HashMap;
-use std::io::{self, Cursor, Read};
+use std::io::{self, Cursor, Read, Seek, SeekFrom};
+use std::path::Path;
 
 use arl_model::Timestamp;
 
-use crate::{ByteSource, FileType};
+use crate::{ByteSource, FileSource, FileType};
 
 pub use folder::FolderContainer;
 use iso::IsoContainer;
@@ -39,6 +40,24 @@ pub trait Container: Send {
     fn read(&mut self, entry: &ContainerEntry, limit: usize) -> Result<Vec<u8>, ContainerError>;
     /// The limits this container was opened with.
     fn limits(&self) -> &Limits;
+
+    /// The member of that name, else one whose name differs only in case (a cue sheet may name
+    /// its tracks so).
+    fn entry(&mut self, name: &str) -> Result<ContainerEntry, ContainerError> {
+        let entries = self.entries()?;
+        entries
+            .iter()
+            .find(|entry| entry.name == name)
+            .or_else(|| {
+                entries
+                    .iter()
+                    .find(|entry| entry.name.eq_ignore_ascii_case(name))
+            })
+            .cloned()
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, format!("no member {name}")).into()
+            })
+    }
 
     /// Opens a member that is itself a container, one level deeper, on a reader of this one.
     fn open_container(
@@ -74,6 +93,31 @@ impl Containers {
             FileType::Iso => Box::new(IsoContainer::new(source, limits)?),
             _ => return Err(ContainerError::NotSupported),
         })
+    }
+
+    /// Opens a file on disk as the container its head and name make it, then the containers inside
+    /// it named by `inner`, outermost first; gives the innermost. A file's members are found so:
+    /// `open_path(file, outer)` and `entry(last)` of a `FileRef`'s `inner`.
+    pub fn open_path(
+        file: &Path,
+        inner: &[String],
+        limits: &Limits,
+    ) -> Result<Box<dyn Container>, ContainerError> {
+        let mut source = FileSource::open(file)?;
+        let mut head = Vec::with_capacity(FileType::CD_HEAD);
+        (&mut source)
+            .take(FileType::CD_HEAD as u64)
+            .read_to_end(&mut head)?;
+        source.seek(SeekFrom::Start(0))?;
+        let file_type = FileType::detect(&head, &file.to_string_lossy(), source.len());
+        let mut container = Containers::open(file_type, Box::new(source), limits)?;
+        for member in inner {
+            let entry = container.entry(member)?;
+            let head = container.read(&entry, FileType::CD_HEAD)?;
+            container =
+                container.open_container(&entry, FileType::detect(&head, member, entry.size))?;
+        }
+        Ok(container)
     }
 }
 

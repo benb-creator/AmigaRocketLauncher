@@ -624,6 +624,44 @@ fn whdload_rows() {
     assert!(file.starts_with(&cache));
     assert_eq!(file.file_name().unwrap(), "Gods.lha");
     assert_eq!(fs::read(&file).unwrap(), b"lzh");
+
+    // An install in a folder of an archive, and one at an archive's root, become folders.
+    let folder = |file: FileRef| {
+        fixture.game(Media::Whdload(WhdloadPackage {
+            file,
+            packed: WhdloadPacking::Folder,
+            slaves: Vec::new(),
+            hashes: Hashes::default(),
+        }))
+    };
+    let pack = fixture.put(
+        "Games/Pack.zip",
+        &ZipBuilder::new()
+            .add_file("Agony/Agony.slave", b"slave")
+            .add_file("Agony/data/disk.1", b"data")
+            .add_file("Lotus/Lotus.slave", b"other")
+            .build(),
+    );
+    let root = fixture.put(
+        "Games/Gods.zip",
+        &ZipBuilder::new()
+            .add_file("Gods.slave", b"slave")
+            .add_file("data/disk.1", b"data")
+            .build(),
+    );
+    for (game, name) in [
+        (folder(inside(&pack, &["Agony"], 9)), "Agony"),
+        (folder(root), "Gods"),
+    ] {
+        let LaunchMedia::Whdload(file) = fixture.plan(&game).media else {
+            unreachable!()
+        };
+        assert!(file.starts_with(&cache));
+        assert_eq!(file.file_name().unwrap(), name);
+        assert!(file.join(format!("{name}.slave")).is_file());
+        assert_eq!(fs::read(file.join("data/disk.1")).unwrap(), b"data");
+        assert!(!file.join("Lotus").exists());
+    }
 }
 
 #[test]
@@ -860,7 +898,7 @@ fn a_second_start_uses_the_unpacked_files() {
 #[test]
 fn rom_folder_has_links_to_the_roms_of_the_start() {
     let fixture = Fixture::new("rom-folder");
-    let folder = fixture.data().join("amiberry/roms");
+    let folder = fixture.data().join("amiberry/ROMs");
     let linked = |folder: &PathBuf| {
         let mut names: Vec<String> = fs::read_dir(folder)
             .unwrap()

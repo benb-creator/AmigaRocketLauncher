@@ -22,7 +22,7 @@ use arl_emulator::{
 };
 use arl_model::{
     Availability, CdFormat, Format, Game, Kickstart, KickstartRom, Media, PadButton, SettingKey,
-    SettingOrigin, SourceId, SourceState, Timestamp,
+    SettingOrigin, SourceId, SourceState, Timestamp, WhdloadPacking,
 };
 use arl_observable::{List, ListChange, Subscription, Value};
 
@@ -255,6 +255,9 @@ impl Launcher {
         // `architecture.md` 4.11 that it cannot open are unpacked into the cache.
         let unpack = media.needs_extraction();
         let whdload = matches!(media, Media::Whdload(_));
+        // A WHDLoad install in a folder of an archive, or at its root, is unpacked as a folder.
+        let folder = unpack
+            && matches!(media, Media::Whdload(package) if package.packed == WhdloadPacking::Folder);
         let key = ExtractionCache::key(&files);
         let entry = self.cache.folder(&key);
         let mut pieces = Vec::new();
@@ -272,11 +275,18 @@ impl Launcher {
                     .filter(|(_, extension)| whdload && extension.eq_ignore_ascii_case("lzh"))
                     .map(|(stem, _)| stem);
                 match (file.inner.as_slice(), stem) {
-                    ([], None) => path,
+                    ([], None) if !folder => path,
                     ([member], None) if !unpack => path.join(member),
                     _ => {
-                        let name =
-                            stem.map_or_else(|| name.to_string(), |stem| format!("{stem}.lha"));
+                        let name = match stem {
+                            Some(stem) => format!("{stem}.lha"),
+                            // The folder of an install at an archive's root is named after it.
+                            None if folder && file.inner.is_empty() => name
+                                .rsplit_once('.')
+                                .map_or(name, |(stem, _)| stem)
+                                .to_string(),
+                            None => name.to_string(),
+                        };
                         let target = entry.join(index.to_string()).join(name);
                         pieces.push(Piece {
                             file: path,
@@ -285,6 +295,7 @@ impl Launcher {
                             target: target.clone(),
                             read_only: matches!(media, Media::Floppies(_)),
                             tracks: matches!(media, Media::Cd(cd) if cd.image == CdFormat::Cue),
+                            folder,
                         });
                         target
                     }
@@ -294,7 +305,7 @@ impl Launcher {
 
         let needed: u64 = pieces
             .iter()
-            .filter(|piece| !piece.inner.is_empty())
+            .filter(|piece| piece.unpacks())
             .map(|piece| piece.size)
             .sum();
         if needed > 0 && !self.cache.contains(&key) {
@@ -324,7 +335,8 @@ impl Launcher {
             chosen
         };
         let rom_folder = RomFolder {
-            folder: ctx.environment.paths.data.join("amiberry").join("roms"),
+            // Amiberry's own name: at its start it renames a folder `roms` in its home to `ROMs`.
+            folder: ctx.environment.paths.data.join("amiberry").join("ROMs"),
             roms: linked.iter().map(|rom| rom.path.to_path_buf()).collect(),
             keys: linked
                 .iter()
