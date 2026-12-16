@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use arl_model::{
@@ -6,12 +7,122 @@ use arl_model::{
     MetadataState, OnlineKey, ParsedName, RelPath, SourceKind, StickId, TitleKey, VariantId,
     VariantRow, WhdloadPackage, Year,
 };
+use arl_model::{CategoryName, KickstartVersion, TreeId};
 use arl_platform::{FakePlatform, VolumeInfo};
-use arl_testkit::{AdfBuilder, DmsBuilder, StickTree, ZipBuilder};
+use arl_store::catalog::{CatalogLaunch, Returns, TreeKind};
+use arl_store::stick_state::StickState;
+use arl_testkit::{AdfBuilder, DmsBuilder, LhaBuilder, SlaveBuilder, StickTree, ZipBuilder};
 
 use super::*;
 use crate::context::TestHome;
 use crate::{Environment, JobState};
+
+/// English words, and a painter that fills pictures with one byte and counts what it draws.
+#[derive(Default)]
+struct TestLook {
+    drawn: Arc<AtomicUsize>,
+}
+
+impl StickLook for TestLook {
+    fn tree(&self, tree: TreeId) -> String {
+        match tree {
+            TreeId::RecentlyPlayed => "Recently played",
+            TreeId::All => "All games",
+            TreeId::AmigaModel => "Amiga model",
+            TreeId::AppsAndDemos => "Apps and demos",
+            _ => return format!("{tree:?}"),
+        }
+        .to_string()
+    }
+
+    fn tab(&self, tree: TreeId) -> String {
+        match tree {
+            TreeId::RecentlyPlayed => "Recent".to_string(),
+            TreeId::All => "All".to_string(),
+            tree => self.tree(tree),
+        }
+    }
+
+    fn browse_by(&self) -> String {
+        "Browse by".to_string()
+    }
+
+    fn cannot_start(&self) -> String {
+        "Can't start on THEA1200".to_string()
+    }
+
+    fn category(&self, name: &CategoryName) -> String {
+        match name {
+            CategoryName::Genre(genre) if &*genre.0 == "unknown" => "Genre not known".to_string(),
+            CategoryName::Genre(genre) => {
+                genre_name(genre.0.rsplit('/').next().unwrap_or_default())
+            }
+            CategoryName::Decade(year) => format!("{year}s"),
+            CategoryName::Year(year) => year.0.to_string(),
+            CategoryName::Text(text) => text.to_string(),
+            name => format!("{name:?}"),
+        }
+    }
+
+    fn games(&self, count: u32) -> String {
+        format!("{count} games")
+    }
+
+    fn all(&self) -> String {
+        "All".to_string()
+    }
+
+    fn reason(&self, obstacle: StartObstacle) -> String {
+        format!("{obstacle:?}")
+    }
+
+    fn credit(&self, source: &str, licence: &str) -> String {
+        format!("From {source}, {licence}")
+    }
+
+    fn cover_label(&self, _game: &Game) -> Option<String> {
+        None
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn painter(&self, _data: &Path) -> Box<dyn StickPainter> {
+        Box::new(TestPainter(self.drawn.clone()))
+    }
+}
+
+struct TestPainter(Arc<AtomicUsize>);
+
+impl TestPainter {
+    fn picture(&self, (width, height): (u16, u16), byte: u8) -> Vec<u8> {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        vec![byte; usize::from(width) * usize::from(height) * 2]
+    }
+}
+
+impl StickPainter for TestPainter {
+    fn game(&mut self, _art: &GameArt) -> GamePictures {
+        GamePictures {
+            tile: self.picture(StickCatalog::TILE, 1),
+            cover: self.picture(StickCatalog::COVER, 2),
+            ambient: 0x1234,
+        }
+    }
+
+    fn category(&mut self, _name: &str, _count: &str, _covers: &[GameArt]) -> Vec<u8> {
+        self.picture(StickCatalog::TILE, 3)
+    }
+
+    fn all(&mut self, _word: &str, _count: &str) -> Vec<u8> {
+        self.picture(StickCatalog::TILE, 4)
+    }
+
+    fn ui(&mut self) -> Vec<(String, Vec<u8>)> {
+        vec![("meta.fnt".to_string(), b"ARLF".to_vec())]
+    }
+}
 
 const GAMES: StickId = StickId([1; 16]);
 const THEA: StickId = StickId([2; 16]);
@@ -20,6 +131,8 @@ const THEA: StickId = StickId([2; 16]);
 struct Fixture {
     ctx: Context,
     prep: Rc<StickPrep>,
+    /// Pictures drawn so far.
+    drawn: Arc<AtomicUsize>,
     platform: Arc<FakePlatform>,
     games: StickTree,
     thea: StickTree,
@@ -53,6 +166,7 @@ impl Fixture {
         let target = ctx.library.sources().snapshot()[1].clone();
         let fixture = Fixture {
             prep: StickPrep::new(&ctx),
+            drawn: Arc::default(),
             ctx,
             platform,
             games,
@@ -161,7 +275,10 @@ impl Fixture {
 
     fn plan(&self) -> PrepPlan {
         let plan = Rc::new(RefCell::new(None));
-        self.prep.plan(&self.target, {
+        let look = Rc::new(TestLook {
+            drawn: self.drawn.clone(),
+        });
+        self.prep.plan(&self.target, look, {
             let plan = plan.clone();
             move |made| *plan.borrow_mut() = Some(made)
         });
@@ -378,6 +495,7 @@ fn sample(f: &Fixture) {
 #[test]
 fn prepares_a_stick_with_only_accepted_formats() {
     let f = Fixture::new("sample");
+    f.prep.target().set(PrepTarget::TheaMenu);
     sample(&f);
     let plan = f.plan();
     assert_eq!(
@@ -459,49 +577,8 @@ fn prepares_a_stick_with_only_accepted_formats() {
             .any(|file| file.ends_with(SafeFile::TEMP_SUFFIX))
     );
 
-    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
-    let names: Vec<&str> = catalog
-        .games
-        .iter()
-        .map(|game| game.title.as_str())
-        .collect();
-    assert_eq!(
-        names,
-        [
-            "Alpha", "Beta", "Delta", "Epsilon", "Eta", "Iota", "Nu", "Omicron", "Sigma", "Theta",
-            "Xi", "Zeta"
-        ]
-    );
-    let delta = &catalog.games[2];
-    assert_eq!(
-        (delta.media, delta.disks, delta.section),
-        (Some(CatalogMedia::Floppies), 2, b'D')
-    );
-    assert_eq!(catalog.games[0].media, Some(CatalogMedia::WhdloadInstall));
-    // Until launch records come, no game can start.
-    assert!(catalog.games.iter().all(|game| !game.reason.is_empty()));
-    let tabs: Vec<&str> = (catalog.trees.iter())
-        .map(|tree| tree.tab.as_str())
-        .take_while(|tab| !tab.is_empty())
-        .collect();
-    assert_eq!(
-        tabs,
-        [
-            "Recent",
-            "Favourites",
-            "Genres",
-            "Folders",
-            "All",
-            "Browse by"
-        ]
-    );
-    let folders: Vec<&str> = catalog
-        .categories
-        .iter()
-        .filter(|category| category.tree == 3 && category.parent.is_none())
-        .map(|category| category.name.as_str())
-        .collect();
-    assert_eq!(folders, ["Games", "Programs", "Demos"]);
+    // The THEA1200's own menu needs no catalog.
+    assert!(!f.thea.path("ARL").exists());
 
     // Again: everything is there, and nothing is written twice.
     let again = f.plan();
@@ -510,13 +587,12 @@ fn prepares_a_stick_with_only_accepted_formats() {
     let (_, result) = f.run(again);
     assert_eq!((result.copied, result.converted), (0, 0));
     assert_eq!(f.written(), written);
-    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
-    assert_eq!(catalog.games.len(), 12);
 }
 
 #[test]
 fn exfat_takes_large_files_and_the_package_is_found() {
     let f = Fixture::new("exfat");
+    f.prep.target().set(PrepTarget::TheaMenu);
     f.set_file_system("exfat");
     f.thea.add_file("THEA1200/version.txt", b"Version 1.0.0");
     let eta = f.member(
@@ -534,26 +610,29 @@ fn exfat_takes_large_files_and_the_package_is_found() {
 fn genre_folders_and_categories() {
     let f = Fixture::new("genres");
     f.prep.folders().set(PrepFolders::Genres);
+    let alpha = whdload(f.file("Games/Alpha.lha"), WhdloadPacking::Lha);
     f.game_with(
         "Alpha",
         Kind::Game,
-        whdload(f.file("Games/Alpha.lha"), WhdloadPacking::Lha),
+        slaves(alpha, &["Alpha.slave"]),
         |game| {
             game.genre = Some(GenreId("shooter/run-and-gun".into()));
             game.year = Some(Year(1990));
             game.publisher = Some("Synthetic".into());
         },
     );
-    f.game(
-        "Beta",
-        Kind::Game,
-        whdload(f.file("Games/Beta_v2.0_AGA.lha"), WhdloadPacking::Lha),
-    );
+    let beta = whdload(f.file("Games/Beta_v2.0_AGA.lha"), WhdloadPacking::Lha);
+    f.game("Beta", Kind::Game, slaves(beta, &["Beta.slave"]));
     let plan = f.plan();
     f.run(plan);
     assert_eq!(
         f.written(),
-        ["Games/Other/Beta.lha", "Games/Shooter/Alpha.lha"]
+        [
+            "Games/Other/Beta/Beta.info",
+            "Games/Other/Beta/Beta.slave",
+            "Games/Shooter/Alpha/Alpha.info",
+            "Games/Shooter/Alpha/Alpha.slave"
+        ]
     );
 
     let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
@@ -589,6 +668,7 @@ fn genre_folders_and_categories() {
 #[test]
 fn large_folders_are_split() {
     let f = Fixture::new("split");
+    f.prep.target().set(PrepTarget::TheaMenu);
     for i in 0..205u32 {
         let title = format!("A{} {i:03}", char::from(b'a' + (i / 10) as u8));
         f.games.add_file(&format!("Many/{title}.lha"), b"-lh5-");
@@ -613,6 +693,7 @@ fn large_folders_are_split() {
 #[test]
 fn files_on_the_target_stay_and_names_stay_unique() {
     let f = Fixture::new("in-place");
+    f.prep.target().set(PrepTarget::TheaMenu);
     let lha = fs::read(f.games.path("Games/Alpha.lha")).unwrap();
     f.thea.add_file("Games/A/Alpha.lha", &lha);
     let mine = FileRef {
@@ -671,4 +752,321 @@ fn file_names_for_fat() {
     assert_eq!(names.add("Games/A", "AGONY"), "AGONY (2)");
     assert_eq!(names.add("Games/A", "Agony"), "Agony (3)");
     assert_eq!(names.add("Games/B", "Agony"), "Agony");
+}
+
+/// What the ARL target cannot start, and what it does with the rest.
+fn arl_sample(f: &Fixture) {
+    use DiskImage::{Adf, Ipf};
+    let adf = |path: &str| (f.file(path), Adf);
+    let install = |title: &str, file: &str, packed| {
+        let media = slaves(whdload(f.file(file), packed), &[&format!("{title}.slave")]);
+        f.game(title, Kind::Game, media);
+    };
+    install("Alpha", "Games/Alpha.lha", WhdloadPacking::Lha);
+    install("Beta", "Games/Beta_v2.0_AGA.lha", WhdloadPacking::Lha);
+    install("Gamma", "Games/Gamma", WhdloadPacking::Folder);
+    f.game(
+        "Delta",
+        Kind::Game,
+        floppies(vec![
+            adf("Games/Delta (1990)(Synthetic)(Disk 1 of 2).adf"),
+            adf("Games/Delta (1990)(Synthetic)(Disk 2 of 2).adf"),
+        ]),
+    );
+    f.games.add_file("Games/Lambda.ipf", b"CAPS");
+    f.game(
+        "Lambda",
+        Kind::Game,
+        floppies(vec![(f.file("Games/Lambda.ipf"), Ipf)]),
+    );
+    f.game(
+        "Iota",
+        Kind::Game,
+        cd(f.file("Games/Iota (1994)(Synthetic).iso"), CdFormat::Iso),
+    );
+    f.games.add_file("Games/Sigma.hdf", b"DOS\0 and more");
+    let sigma = Media::HardFile(HardFile {
+        file: f.file("Games/Sigma.hdf"),
+        partitioned: false,
+    });
+    f.game("Sigma", Kind::Game, sigma);
+    let online = FileRef {
+        source: SourceId::Online(OnlineKey("amigaland".into())),
+        ..f.file("Mu.lha")
+    };
+    f.game("Mu", Kind::Game, whdload(online, WhdloadPacking::Lha));
+    f.games.add_file("Games/Nu.lzx", b"LZX");
+    f.game(
+        "Nu",
+        Kind::Game,
+        whdload(f.file("Games/Nu.lzx"), WhdloadPacking::Lzx),
+    );
+    let kick = SlaveBuilder::new()
+        .kickstart("34005.A500", 262_144, 0xF9E3)
+        .build();
+    let kappa = LhaBuilder::new()
+        .add_file("Kappa/Kappa.slave", &kick)
+        .build();
+    f.games.add_file("Games/Kappa.lha", &kappa);
+    let kappa = whdload(f.file("Games/Kappa.lha"), WhdloadPacking::Lha);
+    f.game("Kappa", Kind::Game, slaves(kappa, &["Kappa.slave"]));
+    let odd = LhaBuilder::new()
+        .add_file("Omega/Omega.slave", &SlaveBuilder::new().build())
+        .add_file("Omega/data/Why?", b"?")
+        .build();
+    f.games.add_file("Games/Omega.lha", &odd);
+    let omega = whdload(f.file("Games/Omega.lha"), WhdloadPacking::Lha);
+    f.game("Omega", Kind::Game, slaves(omega, &["Omega.slave"]));
+}
+
+/// A WHDLoad copy with the slaves the scan found in it.
+fn slaves(media: Media, names: &[&str]) -> Media {
+    let Media::Whdload(mut package) = media else {
+        unreachable!("a WHDLoad copy")
+    };
+    package.slaves = (names.iter())
+        .map(|name| arl_model::SlaveInfo {
+            name: name.to_string(),
+            needs_aga: false,
+            needs_68020: false,
+            title: None,
+        })
+        .collect();
+    Media::Whdload(package)
+}
+
+#[test]
+fn prepares_a_stick_for_arl_on_the_thea1200() {
+    let f = Fixture::new("arl");
+    arl_sample(&f);
+    let whdboot = f.ctx.environment.paths.data.join("amiberry/whdboot");
+    fs::create_dir_all(&whdboot).unwrap();
+    fs::write(
+        whdboot.join("WHDLoad"),
+        b"\0$VER: WHDLoad 20.1 (13.10.2026)\0",
+    )
+    .unwrap();
+    let plan = f.plan();
+    assert_eq!(plan.target, PrepTarget::Arl);
+    assert!(plan.whdload);
+    let mut cannot: Vec<(String, StartObstacle)> = (plan.cannot_start.iter())
+        .map(|(game, obstacle)| (game.title().to_string(), *obstacle))
+        .collect();
+    cannot.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        cannot,
+        [
+            ("Delta".to_string(), StartObstacle::FloppiesWithoutInstall),
+            ("Iota".to_string(), StartObstacle::CdWithoutInstall),
+            (
+                "Kappa".to_string(),
+                StartObstacle::Kickstart(Some(KickstartVersion::V1_3))
+            ),
+            ("Lambda".to_string(), StartObstacle::CopyProtected),
+            ("Nu".to_string(), StartObstacle::Lzx),
+            ("Omega".to_string(), StartObstacle::FileNames),
+            ("Sigma".to_string(), StartObstacle::HardFile),
+        ]
+    );
+    // Only games with a copy here go on the stick.
+    assert_eq!(
+        titles(
+            &plan
+                .impossible
+                .iter()
+                .map(|(game, _)| game.clone())
+                .collect::<Vec<_>>()
+        ),
+        ["Mu"]
+    );
+    assert_eq!(plan.games(), 10);
+    assert_eq!(
+        (titles(&plan.convert), titles(&plan.copy)),
+        (
+            vec!["Alpha".to_string(), "Beta".to_string()],
+            vec!["Gamma".to_string()]
+        )
+    );
+    assert!(plan.needed > 10 * (144 * 180 + 224 * 280) * 2);
+
+    let (job, result) = f.run(plan);
+    assert_eq!(job.state(), JobState::Done);
+    assert_eq!((result.games, result.cannot_start), (10, 7));
+    assert_eq!(
+        f.written(),
+        [
+            "Games/A/Alpha/Alpha.info",
+            "Games/A/Alpha/Alpha.slave",
+            "Games/B/Beta/Beta.info",
+            "Games/B/Beta/Beta.slave",
+            "Games/G/Gamma/Gamma.info",
+            "Games/G/Gamma/Gamma.slave",
+        ]
+    );
+    for file in [
+        "ARL/WHDLoad",
+        "ARL/start",
+        "ARL/install",
+        "ARL/uninstall",
+        "ARL/ui/meta.fnt",
+    ] {
+        assert!(f.thea.path(file).is_file(), "{file}");
+    }
+    assert!(f.thea.path(StickState::FOLDER).is_dir());
+
+    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
+    let names: Vec<&str> = catalog
+        .games
+        .iter()
+        .map(|game| game.title.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Alpha", "Beta", "Delta", "Gamma", "Iota", "Kappa", "Lambda", "Nu", "Omega", "Sigma"
+        ]
+    );
+    assert_eq!(
+        catalog.games[0].launches,
+        [CatalogLaunch {
+            drawer: "Games/A/Alpha".to_string(),
+            slave: "Alpha.slave".to_string(),
+            options: "Preload NoWriteInfo SplashDelay=0".to_string(),
+            quit_key: "F10".to_string(),
+            memory: 0x8_0000,
+            returns: Returns::NotTested,
+            ..CatalogLaunch::default()
+        }]
+    );
+    for game in &catalog.games {
+        assert_eq!(
+            game.launches.is_empty(),
+            !game.reason.is_empty(),
+            "{}",
+            game.title
+        );
+        assert!(
+            game.tile.is_some() && game.cover.is_some(),
+            "{}",
+            game.title
+        );
+        assert_eq!(game.ambient, 0x1234);
+    }
+    assert_eq!(catalog.games[2].reason, "FloppiesWithoutInstall");
+    let tabs: Vec<(&str, &str)> = (catalog.trees.iter())
+        .map(|tree| (tree.name.as_str(), tree.tab.as_str()))
+        .collect();
+    assert_eq!(
+        tabs[..6],
+        [
+            ("Recently played", "Recent"),
+            ("Favourites", "Favourites"),
+            ("Genres", "Genres"),
+            ("Folders", "Folders"),
+            ("All games", "All"),
+            ("Browse by", "Browse by"),
+        ]
+    );
+    let last = catalog.trees.last().unwrap();
+    assert_eq!(last.name, "Can't start on THEA1200");
+    assert_eq!(last.kind, TreeKind::Games(vec![2, 4, 5, 6, 7, 8, 9]));
+    assert!(
+        catalog
+            .categories
+            .iter()
+            .all(|category| category.tile.is_some())
+    );
+
+    // Again: no picture is drawn twice, no file of a drawer is written again, and what a game
+    // wrote into its drawer stays.
+    let drawn = f.drawn.load(Ordering::Relaxed);
+    fs::write(f.thea.path("Games/A/Alpha/Alpha.slave"), b"patched").unwrap();
+    fs::write(f.thea.path("Games/A/Alpha/highscores"), b"1000").unwrap();
+    let again = f.plan();
+    assert!(again.copy.is_empty() && again.convert.is_empty());
+    f.run(again);
+    assert_eq!(f.drawn.load(Ordering::Relaxed), drawn);
+    assert_eq!(
+        fs::read(f.thea.path("Games/A/Alpha/Alpha.slave")).unwrap(),
+        b"patched"
+    );
+    assert!(f.thea.path("Games/A/Alpha/highscores").is_file());
+    let again = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
+    assert_eq!(again.games, catalog.games);
+}
+
+#[test]
+fn an_install_on_the_stick_starts_where_it_is() {
+    let f = Fixture::new("arl-in-place");
+    f.thea.add_file(
+        "Games/Z/Zeta/Zeta.slave",
+        &SlaveBuilder::new().quit_key(0x46).build(),
+    );
+    let mine = FileRef {
+        source: SourceId::Stick(THEA),
+        path: RelPath::new("Games/Z/Zeta"),
+        ..f.file("Games/Alpha.lha")
+    };
+    let zeta = slaves(whdload(mine, WhdloadPacking::Folder), &["Zeta.slave"]);
+    f.game("Zeta", Kind::Game, zeta);
+    let plan = f.plan();
+    assert_eq!(plan.copy.len() + plan.convert.len(), 0);
+    f.run(plan);
+    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
+    let launch = &catalog.games[0].launches[0];
+    assert_eq!(
+        (launch.drawer.as_str(), launch.quit_key.as_str()),
+        ("Games/Z/Zeta", "Del")
+    );
+    assert_eq!(f.written(), ["Games/Z/Zeta/Zeta.slave"]);
+}
+
+#[test]
+fn descriptions_with_their_credit() {
+    let f = Fixture::new("arl-texts");
+    let alpha = whdload(f.file("Games/Alpha.lha"), WhdloadPacking::Lha);
+    let alpha = f.game("Alpha", Kind::Game, slaves(alpha, &["Alpha.slave"]));
+    let opened = Rc::new(Cell::new(false));
+    f.ctx.db.open(None, {
+        let opened = opened.clone();
+        move |result| {
+            result.unwrap();
+            opened.set(true);
+        }
+    });
+    f.pump_until(|| opened.get());
+    let (row, id) = (alpha.row(), *alpha.id());
+    let provider = arl_model::ProviderId("wikipedia".into());
+    let details = arl_store::db::metadata::StoredDetails {
+        description: Some(arl_model::Sourced {
+            value: arl_model::Text {
+                language: None,
+                text: "Alpha is a game.\nIt has two paragraphs.".to_string(),
+                licence: Some("CC BY-SA 4.0".to_string()),
+                address: None,
+            },
+            provider: provider.clone(),
+            fetched: Timestamp(0),
+        }),
+        credits: vec![arl_model::Credit {
+            provider,
+            name: "Wikipedia".to_string(),
+            licence: None,
+            address: None,
+        }],
+        ..Default::default()
+    };
+    f.ctx.db.write(move |db| {
+        db.set_games(&[row])?;
+        db.set_details(id, &details)
+    });
+    let plan = f.plan();
+    f.run(plan);
+    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
+    let alpha = &catalog.games[0];
+    assert_eq!(
+        alpha.description,
+        "Alpha is a game.\nIt has two paragraphs."
+    );
+    assert_eq!(alpha.credit, "From Wikipedia, CC BY-SA 4.0");
 }

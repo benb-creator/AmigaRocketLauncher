@@ -34,6 +34,17 @@ pub enum TreeId {
 }
 
 impl TreeId {
+    /// The trees with a tab, in the order of use (user, 2026-12-16): the Library's top bar and the
+    /// stick catalog of the THEA1200 front end both show these; the last ones give way first in a
+    /// narrow window.
+    pub const TABS: [TreeId; 5] = [
+        TreeId::RecentlyPlayed,
+        TreeId::Favourites,
+        TreeId::Genres,
+        TreeId::Folders,
+        TreeId::All,
+    ];
+
     /// The trees in the order of the Browse-by panel.
     pub fn all() -> &'static [TreeId] {
         &[
@@ -51,6 +62,26 @@ impl TreeId {
             TreeId::Languages,
             TreeId::AppsAndDemos,
         ]
+    }
+
+    /// The classifier that places games in this tree (Factory); the folders tree names the copies'
+    /// places by `sources`.
+    pub fn classifier(self, sources: &Rc<ObservableVec<Rc<Source>>>) -> Box<dyn Classifier> {
+        match self {
+            TreeId::All => Box::new(AllClassifier),
+            TreeId::RecentlyPlayed => Box::new(RecentlyPlayedClassifier),
+            TreeId::Favourites => Box::new(FavouritesClassifier),
+            TreeId::RecentlyAdded => Box::new(RecentlyAddedClassifier),
+            TreeId::Genres => Box::new(GenreClassifier),
+            TreeId::Folders => Box::new(FolderClassifier::new(sources)),
+            TreeId::Years => Box::new(YearClassifier),
+            TreeId::Publishers => Box::new(PublisherClassifier),
+            TreeId::Players => Box::new(PlayersClassifier),
+            TreeId::AmigaModel => Box::new(ModelClassifier),
+            TreeId::Controls => Box::new(ControlsClassifier),
+            TreeId::Languages => Box::new(LanguageClassifier),
+            TreeId::AppsAndDemos => Box::new(KindClassifier),
+        }
     }
 
     /// The order a tree shows until the user picks another.
@@ -137,21 +168,7 @@ impl CategoryTree {
         sources: &Rc<ObservableVec<Rc<Source>>>,
         turn: &Rc<Turn>,
     ) -> Rc<CategoryTree> {
-        let classifier: Box<dyn Classifier> = match id {
-            TreeId::All => Box::new(AllClassifier),
-            TreeId::RecentlyPlayed => Box::new(RecentlyPlayedClassifier),
-            TreeId::Favourites => Box::new(FavouritesClassifier),
-            TreeId::RecentlyAdded => Box::new(RecentlyAddedClassifier),
-            TreeId::Genres => Box::new(GenreClassifier),
-            TreeId::Folders => Box::new(FolderClassifier::new(sources)),
-            TreeId::Years => Box::new(YearClassifier),
-            TreeId::Publishers => Box::new(PublisherClassifier),
-            TreeId::Players => Box::new(PlayersClassifier),
-            TreeId::AmigaModel => Box::new(ModelClassifier),
-            TreeId::Controls => Box::new(ControlsClassifier),
-            TreeId::Languages => Box::new(LanguageClassifier),
-            TreeId::AppsAndDemos => Box::new(KindClassifier),
-        };
+        let classifier = id.classifier(sources);
         let root = Category::new(
             id.category_id(""),
             CategoryName::Tree(id),

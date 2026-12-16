@@ -537,7 +537,8 @@ impl StickCatalog {
     /// The reference reader: reads any catalog of major version 2. Fields and files of a later
     /// minor version are passed over; games and trees of an unknown kind and launch records of an
     /// unknown method are left out, and so are the references to them. A bad reference counts as
-    /// none; a bad header, a short file or a list outside `catgames.dat` is a damaged catalog.
+    /// none; a bad header, a short file, a list outside `catgames.dat` or a game index past
+    /// `games.dat` is a damaged catalog.
     pub fn read(folder: &Path) -> Result<StickCatalog, StoreError> {
         let damaged = |what: &str| StoreError::Damaged(format!("stick catalog: {what}"));
         let header = fs::read(folder.join(Self::HEADER))?;
@@ -578,6 +579,15 @@ impl StickCatalog {
         let texts = &texts[..count(36)];
         if strings.last() != Some(&0) {
             return Err(damaged("strings.dat not ended"));
+        }
+        // As the C reader: a game index past games.dat is damage, not a reference to drop.
+        let entries = &entries[..count(28) * 4];
+        if (entries.as_chunks::<4>().0.iter())
+            .any(|game| u32::from_be_bytes(*game) as usize >= count(12))
+        {
+            return Err(damaged(
+                "catgames.dat lists a game that games.dat does not have",
+            ));
         }
         let pictures = |name: &str, at: usize| -> Result<Pictures, StoreError> {
             let pictures = Pictures {

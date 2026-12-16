@@ -8,6 +8,7 @@ use arl_core::{App, EjectRefusal, JobKind, PowerAction, PrepObstacle, PrepPlan, 
 use arl_model::{Game, GameId, Source, SourceId, SourceKind};
 use arl_observable::{List, Observable, Subscriptions};
 
+use super::prepare::PrepareLook;
 use super::{ActivityPanel, Event, Item, Line, Sheet};
 use crate::bind::Watch;
 use crate::screen::chooser::GameChooser;
@@ -347,7 +348,9 @@ impl MenuPanel {
                 }
                 *self.plan.borrow_mut() = None;
                 let (plan, changed) = (self.plan.clone(), self.changed.clone());
-                app.stick_prep().plan(&source, move |made| {
+                let look =
+                    PrepareLook::new(self.texts.language(), app.library().sources(), ui.fonts());
+                app.stick_prep().plan(&source, Rc::new(look), move |made| {
                     *plan.borrow_mut() = Some(made);
                     changed.mark();
                 });

@@ -1,16 +1,23 @@
-//! "Prepare stick for THEA1200": puts the library's games on a stick in the formats THEA1200's own
-//! menu loads (`platforms.md` 1: WHDLoad `.lha`, `.adf`, `.hdf`/`.vhd`, `.iso`/`.cue`, `.m3u`) and
-//! writes the stick catalog 2.0 of route B (`docs/design/stick-catalog.md`). Launch records,
-//! pictures and descriptions come with task R05 of `thea1200-frontend.md`; until then every game
-//! of the catalog is one that cannot start.
+//! "Prepare stick for THEA1200": puts the library's games on a stick for the THEA1200, for one of
+//! two targets (`thea1200-frontend.md` 6, R05):
+//!
+//! - ARL on the THEA1200 (`arl_target.rs`): WHDLoad drawers of the user's installs with their
+//!   launch records, and the stick catalog 2.0 (`docs/design/stick-catalog.md`) with every game,
+//!   also those that cannot start there, and `ARL/` with the front end.
+//! - The THEA1200's own menu: the formats its menu loads (`platforms.md` 1: WHDLoad `.lha`,
+//!   `.adf`, `.hdf`/`.vhd`, `.iso`/`.cue`, `.m3u`); no catalog.
 //!
 //! Layout: `Games/`, `Programs/`, `Demos/` by kind (firmware up to 1.0.2 reads only these), then a
 //! folder per letter or genre, split into ranges such as `AA-AL` above 200 games, as RGL suggests
-//! against its limit of files per folder. A game is `<Title>.lha`, `.adf`, `.iso`, `.hdf` or `.vhd`;
-//! several disks are `<Title>.m3u` with the disks in `<Title>/` (relative paths, as in the THEA1200
-//! manual); a cue sheet goes with its tracks into `<Title>/`.
+//! against its limit of files per folder. For the menu a game is `<Title>.lha`, `.adf`, `.iso`,
+//! `.hdf` or `.vhd`; several disks are `<Title>.m3u` with the disks in `<Title>/` (relative paths,
+//! as in the THEA1200 manual); a cue sheet goes with its tracks into `<Title>/`. For ARL a game is
+//! the drawer `<Title>/` with its install.
+
+mod arl_target;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -23,16 +30,18 @@ use arl_formats::{
     ByteSource, Container, ContainerEntry, ContainerError, Containers, CueSheet, FileSource, Limits,
 };
 use arl_model::{
-    Availability, CdFormat, ControlDevice, DiskImage, FileRef, Game, GenreId, Kind, Machine, Media,
-    Players, SectionLabel, SortOrder, Source, SourceId, SourceState, Timestamp, VideoStandard,
-    WhdloadPacking,
+    Availability, CdFormat, ControlDevice, DiskImage, FileRef, Game, GameId, GenreId, Kind,
+    Machine, Media, Players, SectionLabel, SortOrder, Source, SourceId, SourceState, Timestamp,
+    VideoStandard, WhdloadPacking,
 };
 use arl_observable::{List, Value};
 use arl_store::StoreError;
-use arl_store::catalog::{
-    CatalogGame, CatalogMedia, CatalogTree, CategoryNode, StickCatalog, TreeKind,
-};
+use arl_store::catalog::{CatalogGame, CatalogMedia, PicturePack, StickCatalog};
 use arl_store::safe_file::SafeFile;
+
+use crate::whdload_kit::WhdloadKit;
+use arl_target::{ArlPart, DeviceState, Drawer, Install};
+pub use arl_target::{GameArt, GamePictures, StartObstacle, StickLook, StickPainter};
 
 use crate::{
     Context, Job, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane, Priority, Task,
@@ -46,6 +55,7 @@ mod tests;
 pub struct StickPrep {
     ctx: Context,
     this: Weak<StickPrep>,
+    target: Value<PrepTarget>,
     folders: Value<PrepFolders>,
     result: Value<Option<Rc<PrepResult>>>,
 }
@@ -55,9 +65,15 @@ impl StickPrep {
         Rc::new_cyclic(|this| StickPrep {
             ctx: ctx.clone(),
             this: this.clone(),
+            target: Value::new(PrepTarget::default()),
             folders: Value::new(PrepFolders::default()),
             result: Value::new(None),
         })
+    }
+
+    /// What the stick is prepared for; `plan` reads it.
+    pub fn target(&self) -> &Value<PrepTarget> {
+        &self.target
     }
 
     /// How the games are grouped on the stick; `plan` reads it.
@@ -67,7 +83,13 @@ impl StickPrep {
 
     /// Works out on the target's disk lane what putting the library's games on `target` takes;
     /// `then` gets the plan. Games whose copies are all on sticks that are away are left out.
-    pub fn plan(&self, target: &Rc<Source>, then: impl FnOnce(PrepPlan) + 'static) {
+    /// `look` gives the words and pictures of a stick for ARL's front end.
+    pub fn plan(
+        &self,
+        target: &Rc<Source>,
+        look: Rc<dyn StickLook>,
+        then: impl FnOnce(PrepPlan) + 'static,
+    ) {
         let ctx = &self.ctx;
         let target_id = target.id().clone();
         let root = target
@@ -87,6 +109,7 @@ impl StickPrep {
             })
             .filter_map(|source| Some((source.id().clone(), source.root()?.to_path_buf())))
             .collect();
+        let kind = self.target.get();
         let mut games = Vec::new();
         let mut entries = Vec::new();
         for game in ctx.library.games().snapshot() {
@@ -118,7 +141,11 @@ impl StickPrep {
             if candidates.is_empty() && !online {
                 continue;
             }
-            entries.push(Entry::of(&game, candidates));
+            let mut entry = Entry::of(&game, candidates);
+            if kind == PrepTarget::Arl {
+                entry.art = ArlPart::art(&*look, &game);
+            }
+            entries.push(entry);
             games.push(game);
         }
 
@@ -148,73 +175,129 @@ impl StickPrep {
             can_pause: false,
             can_cancel: false,
         };
-        let task = Planning {
+        let front_end = ArlPart::front_end(&ctx.environment.install.root);
+        let kit = KitSources::of(ctx);
+        let whdload = kit.whdboot.join("WHDLoad").is_file();
+        let arl = (kind == PrepTarget::Arl).then(|| ArlPlanning {
+            kit,
+            version: look.version(),
+        });
+        let mut task = Planning {
             root: root.clone(),
             entries,
             fat,
             folders: self.folders.get(),
+            arl,
         };
-        ctx.jobs.start(
-            spec,
-            task,
-            |()| {},
-            move |end| {
-                let planned = match end {
-                    JobEnd::Done(planned) => planned,
-                    JobEnd::Cancelled | JobEnd::Panicked(_) => Planned::default(),
-                };
-                let mut plan = PrepPlan {
-                    copy: Vec::new(),
-                    convert: Vec::new(),
-                    impossible: Vec::new(),
-                    needed: 0,
-                    free,
-                    package: planned.package,
-                    target: target_id,
-                    root,
-                    works: Vec::new(),
-                };
-                let mut works = planned.works.into_iter();
-                for game in games {
-                    match works.next().unwrap_or(Err(PrepObstacle::Unreadable)) {
-                        Err(obstacle) => plan.impossible.push((game, obstacle)),
-                        Ok(work) => {
-                            if !work.pieces.is_empty() {
-                                plan.needed +=
-                                    work.pieces.iter().map(|piece| piece.size).sum::<u64>();
-                                if work.converts() {
-                                    plan.convert.push(game.clone());
-                                } else {
-                                    plan.copy.push(game.clone());
-                                }
-                            }
-                            plan.works.push((game, work));
+        let (jobs, db) = (ctx.jobs.clone(), ctx.db.clone());
+        let ids: Vec<GameId> = games.iter().map(|game| *game.id()).collect();
+        let finish = move |end| {
+            let planned = match end {
+                JobEnd::Done(planned) => planned,
+                JobEnd::Cancelled | JobEnd::Panicked(_) => Planned::default(),
+            };
+            let mut plan = PrepPlan {
+                target: kind,
+                copy: Vec::new(),
+                convert: Vec::new(),
+                impossible: Vec::new(),
+                cannot_start: Vec::new(),
+                needed: planned.pictures,
+                free,
+                package: planned.package,
+                whdload,
+                front_end: ArlPart::has_program(&front_end),
+                stick: target_id,
+                root,
+                works: Vec::new(),
+                device: planned.device,
+                look: Look(look),
+            };
+            let mut works = planned.works.into_iter();
+            for game in games {
+                match works.next().unwrap_or(Err(PrepObstacle::Unreadable)) {
+                    Err(obstacle) => plan.impossible.push((game, obstacle)),
+                    Ok(work) => {
+                        plan.needed += work.size();
+                        if let Some(Err(obstacle)) = &work.drawer {
+                            plan.cannot_start.push((game.clone(), *obstacle));
                         }
+                        match (work.writes(), work.converts()) {
+                            (false, _) => {}
+                            (true, true) => plan.convert.push(game.clone()),
+                            (true, false) => plan.copy.push(game.clone()),
+                        }
+                        plan.works.push((game, work));
                     }
                 }
-                then(plan);
+            }
+            then(plan);
+        };
+        if kind == PrepTarget::TheaMenu {
+            ctx.jobs.start(spec, task, |()| {}, finish);
+            return;
+        }
+        // The descriptions and their credits come from the database first.
+        db.read(
+            move |db| {
+                ids.iter()
+                    .map(|&id| {
+                        let details = db.details(id)?.unwrap_or_default();
+                        Ok(details.description.map(|text| {
+                            let credit = (details.credits.iter())
+                                .find(|credit| credit.provider == text.provider)
+                                .map_or(text.provider.0.to_string(), |credit| credit.name.clone());
+                            (text.value.text, credit, text.value.licence)
+                        }))
+                    })
+                    .collect::<Result<Vec<_>, StoreError>>()
+            },
+            move |described| {
+                let described = described.unwrap_or_else(|error| {
+                    log::warn!("the descriptions cannot be read: {error}");
+                    Vec::new()
+                });
+                for (entry, text) in task.entries.iter_mut().zip(described) {
+                    if let Some((text, source, licence)) = text {
+                        entry.game.description = text;
+                        entry.credit = licence.map(|licence| (source, licence));
+                    }
+                }
+                jobs.start(spec, task, |()| {}, finish);
             },
         );
     }
 
-    /// Writes what the plan lists, then the catalog of all games the plan puts on the stick.
+    /// Writes what the plan lists; for ARL also the catalog of all games the plan puts on the
+    /// stick.
     pub fn start(&self, plan: PrepPlan) -> Rc<Job> {
-        let (games, works): (Vec<Rc<Game>>, Vec<Work>) = plan.works.into_iter().unzip();
+        let mut pairs = plan.works;
+        pairs.sort_by(|a, b| a.1.entry.sort_title.cmp(&b.1.entry.sort_title));
+        let (games, mut works): (Vec<Rc<Game>>, Vec<Work>) = pairs.into_iter().unzip();
+        let arl = (plan.target == PrepTarget::Arl).then(|| {
+            let look = &*plan.look.0;
+            for work in &mut works {
+                if let Some((source, licence)) = &work.entry.credit {
+                    work.entry.game.credit = look.credit(source, licence);
+                }
+            }
+            ArlPart::new(look, &games, &works, plan.device, &self.ctx)
+        });
         let task = Preparation {
             root: plan.root,
             works,
-            created: Timestamp(self.ctx.environment.clock.now()),
+            arl,
         };
         let spec = JobSpec {
             kind: JobKind::StickPrep,
-            subject: JobSubject::Source(plan.target.clone()),
-            lane: Lane::Disk(plan.target),
+            subject: JobSubject::Source(plan.stick.clone()),
+            lane: Lane::Disk(plan.stick),
             priority: Priority::Normal,
             visible: true,
             can_pause: true,
             can_cancel: true,
         };
-        let this = self.this.clone();
+        let (this, target) = (self.this.clone(), plan.target);
         self.ctx.jobs.start(
             spec,
             task,
@@ -228,11 +311,15 @@ impl StickPrep {
                     .into_iter()
                     .map(|(index, obstacle)| (games[index].clone(), obstacle))
                     .collect();
-                this.result.set(Some(Rc::new(PrepResult {
+                let result = Rc::new(PrepResult {
+                    target,
                     copied: report.copied,
                     converted: report.converted,
                     failed,
-                })));
+                    games: games.len() as u32,
+                    cannot_start: report.cannot_start,
+                });
+                this.result.set(Some(result));
             },
         )
     }
@@ -241,6 +328,16 @@ impl StickPrep {
     pub fn result(&self) -> &Value<Option<Rc<PrepResult>>> {
         &self.result
     }
+}
+
+/// What a stick is prepared for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum PrepTarget {
+    /// ARL's own front end on the THEA1200 (`thea1200-frontend.md`).
+    #[default]
+    Arl,
+    /// The THEA1200's own menu and file browser.
+    TheaMenu,
 }
 
 /// How games are grouped below `Games/`, `Programs/` and `Demos/`.
@@ -256,20 +353,48 @@ pub enum PrepFolders {
 /// What a preparation would do.
 #[derive(Clone, Debug)]
 pub struct PrepPlan {
+    pub target: PrepTarget,
     /// Games whose files are copied as they are.
     pub copy: Vec<Rc<Game>>,
     /// Games unpacked from archives or converted from DMS or ADZ.
     pub convert: Vec<Rc<Game>>,
+    /// Games that do not go on the stick.
     pub impossible: Vec<(Rc<Game>, PrepObstacle)>,
+    /// For ARL: games in the catalog that cannot start on the THEA1200, and why.
+    pub cannot_start: Vec<(Rc<Game>, StartObstacle)>,
     /// Bytes still to be written; files from an earlier preparation stay.
     pub needed: u64,
     pub free: u64,
-    /// The THEA1200 WHDLoad Package is on the stick (`THEA1200/version.txt`); WHDLoad games need it.
+    /// The THEA1200 WHDLoad Package is on the stick (`THEA1200/version.txt`); the menu's WHDLoad
+    /// games need it.
     pub package: bool,
-    target: SourceId,
+    /// For ARL: ARL has fetched WHDLoad, which the stick gets.
+    pub whdload: bool,
+    /// For ARL: this ARL has the front end's program for the stick (`amiga/thea1200/ARL/arl`).
+    pub front_end: bool,
+    stick: SourceId,
     root: PathBuf,
     /// Every game the stick will have, also those that are there already.
     works: Vec<(Rc<Game>, Work)>,
+    device: DeviceState,
+    look: Look,
+}
+
+impl PrepPlan {
+    /// The games the stick gets: for ARL its catalog, also those that cannot start.
+    pub fn games(&self) -> usize {
+        self.works.len()
+    }
+}
+
+/// The UI's look of a stick, kept by the plan for `start`.
+#[derive(Clone)]
+struct Look(Rc<dyn StickLook>);
+
+impl fmt::Debug for Look {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Look")
+    }
 }
 
 /// Why a game cannot be put on the stick for THEA1200.
@@ -291,9 +416,14 @@ pub enum PrepObstacle {
 /// What a preparation did.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrepResult {
+    pub target: PrepTarget,
     pub copied: u32,
     pub converted: u32,
     pub failed: Vec<(Rc<Game>, PrepObstacle)>,
+    /// The games on the stick; for ARL those in its catalog.
+    pub games: u32,
+    /// For ARL: the games of the catalog that cannot start on the THEA1200.
+    pub cannot_start: u32,
 }
 
 /// What the worker needs of a game: its catalog record and the local copies, the chosen first.
@@ -304,6 +434,10 @@ struct Entry {
     sort_title: Arc<str>,
     genre: Option<GenreId>,
     candidates: Vec<Candidate>,
+    /// For ARL: what its pictures are made of.
+    art: GameArt,
+    /// For ARL: the source and licence of its description, for the credit line.
+    credit: Option<(String, String)>,
 }
 
 /// A local copy of a game.
@@ -326,6 +460,8 @@ enum Shape {
     Cue((Content, u64), Vec<(String, Content, u64)>),
     /// A file on the target that THEA1200 loads as it is, at this path.
     InPlace(String),
+    /// For ARL: the drawer of a WHDLoad install, or why the game cannot start.
+    Install(Result<Install, StartObstacle>),
 }
 
 /// A game on the stick and the files still to be written for it.
@@ -334,7 +470,10 @@ struct Work {
     entry: Entry,
     /// The folder of the game for the catalog's folder tree.
     folder: String,
+    /// For the THEA1200's menu.
     pieces: Vec<Piece>,
+    /// For ARL: its drawer, or why it cannot start.
+    drawer: Option<Result<Drawer, StartObstacle>>,
 }
 
 /// One file to write on the stick.
@@ -372,19 +511,54 @@ struct Planning {
     entries: Vec<Entry>,
     fat: bool,
     folders: PrepFolders,
+    arl: Option<ArlPlanning>,
+}
+
+/// What planning for ARL needs besides.
+struct ArlPlanning {
+    kit: KitSources,
+    /// Of the painter, for the keys of the pictures.
+    version: u32,
+}
+
+/// Where WHDLoad and the Kickstarts for a stick come from (`WhdloadKit`).
+struct KitSources {
+    /// ARL's fetch of WHDLoad's files.
+    whdboot: PathBuf,
+    /// The user's ROMs; those on a THEA1200 stick are the kit's own.
+    roms: Vec<PathBuf>,
+}
+
+impl KitSources {
+    fn of(ctx: &Context) -> KitSources {
+        KitSources {
+            whdboot: ctx.environment.paths.data.join("amiberry").join("whdboot"),
+            roms: (ctx.roms.list().snapshot().iter())
+                .filter(|rom| !rom.from_thea1200)
+                .map(|rom| rom.path.to_path_buf())
+                .collect(),
+        }
+    }
+
+    fn kit(&self, stick: &Path) -> WhdloadKit {
+        WhdloadKit::new(&self.whdboot, &self.roms, stick)
+    }
 }
 
 #[derive(Default)]
 struct Planned {
     works: Vec<Result<Work, PrepObstacle>>,
     package: bool,
+    /// The bytes of the pictures not yet in the packs.
+    pictures: u64,
+    device: DeviceState,
 }
 
 /// Writing the stick.
 struct Preparation {
     root: PathBuf,
     works: Vec<Work>,
-    created: Timestamp,
+    arl: Option<ArlPart>,
 }
 
 /// What writing did, by index into the works.
@@ -394,6 +568,7 @@ struct Report {
     converted: u32,
     failed: Vec<(usize, PrepObstacle)>,
     failure: Option<JobFailure>,
+    cannot_start: u32,
 }
 
 /// Why writing a game stopped.
@@ -418,16 +593,13 @@ struct Names(HashSet<String>);
 
 impl Entry {
     fn of(game: &Game, candidates: Vec<Candidate>) -> Entry {
-        // Until R05 writes launch records.
-        const REASON: &str =
-            "This ARL does not yet prepare games for its front end on the THEA1200.";
         let controls = game.controls();
         Entry {
             game: CatalogGame {
                 id: game.id().0,
                 title: game.title().to_string(),
                 publisher: game.publisher().as_deref().unwrap_or_default().to_string(),
-                reason: REASON.to_string(),
+                reason: String::new(),
                 launches: Vec::new(),
                 description: String::new(),
                 credit: String::new(),
@@ -460,6 +632,8 @@ impl Entry {
             sort_title: game.sort_title(),
             genre: game.genre(),
             candidates,
+            art: GameArt::default(),
+            credit: None,
         }
     }
 
@@ -480,8 +654,7 @@ impl Entry {
     /// Names the files of `shape` in `folder` and completes the record.
     fn work(
         mut self,
-        candidate: usize,
-        shape: Shape,
+        (candidate, shape): (usize, Shape),
         folder: String,
         names: &mut Names,
         root: &Path,
@@ -498,11 +671,30 @@ impl Entry {
         };
         (game.media, game.disks) = (Some(media), disks);
         let mut pieces = Vec::new();
+        let mut drawer = None;
         let folder = match shape {
             Shape::InPlace(path) => path
                 .rsplit_once('/')
                 .map_or("", |(folder, _)| folder)
                 .to_string(),
+            Shape::Install(Ok(install)) => {
+                let (path, folder) = match &install.in_place {
+                    Some(path) => {
+                        let parent = path.rsplit_once('/').map_or("", |(parent, _)| parent);
+                        (path.clone(), parent.to_string())
+                    }
+                    None => {
+                        let name = names.add(&folder, &fat_name(&game.title));
+                        (format!("{folder}/{name}"), folder)
+                    }
+                };
+                drawer = Some(Ok(install.drawer(path, root)));
+                folder
+            }
+            Shape::Install(Err(obstacle)) => {
+                drawer = Some(Err(obstacle));
+                folder
+            }
             Shape::Single(extension, content, size) => {
                 let name = names.add(&folder, &fat_name(&game.title));
                 pieces.push(Piece {
@@ -559,6 +751,7 @@ impl Entry {
             entry: self,
             folder,
             pieces,
+            drawer,
         }
     }
 }
@@ -641,7 +834,7 @@ impl Candidate {
             Shape::Cue((_, size), tracks) => {
                 tracks.iter().map(|track| track.2).fold(*size, u64::max)
             }
-            Shape::InPlace(_) => 0,
+            Shape::InPlace(_) | Shape::Install(_) => 0,
         };
         if fat && largest > FAT_LIMIT {
             return Err(PrepObstacle::TooLarge);
@@ -788,26 +981,46 @@ impl Task for Planning {
             entries,
             fat,
             folders,
+            arl,
         } = *self;
         // A source without a folder: every game is unreadable there.
         if root.as_os_str().is_empty() {
             return Planned::default();
         }
-        let shapes: Vec<_> = entries.iter().map(|entry| entry.shape(fat)).collect();
+        let kit = (arl.as_ref()).map(|arl| arl.kit.kit(&root));
+        let shapes: Vec<_> = match &kit {
+            None => entries.iter().map(|entry| entry.shape(fat)).collect(),
+            Some(kit) => entries.iter().map(|entry| entry.install(kit)).collect(),
+        };
+        let device = match &arl {
+            None => DeviceState::default(),
+            Some(_) => DeviceState::read(&root),
+        };
 
         // Files that stay where they are keep their names.
         let mut names = Names::default();
         for shape in &shapes {
-            if let Ok((_, Shape::InPlace(path))) = shape {
-                let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-                names.add(folder, name.rsplit_once('.').map_or(name, |(stem, _)| stem));
-            }
+            let path = match shape {
+                Ok((_, Shape::InPlace(path))) => path,
+                Ok((_, Shape::Install(Ok(install)))) => match &install.in_place {
+                    Some(path) => path,
+                    None => continue,
+                },
+                _ => continue,
+            };
+            let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+            names.add(folder, name.rsplit_once('.').map_or(name, |(stem, _)| stem));
         }
 
         // The games of each group folder below the kind's folder, in sort order.
         let mut groups: BTreeMap<(&str, String), Vec<usize>> = BTreeMap::new();
         for (index, (entry, shape)) in entries.iter().zip(&shapes).enumerate() {
-            if matches!(shape, Ok((_, Shape::InPlace(_))) | Err(_)) {
+            let in_place = match shape {
+                Ok((_, Shape::InPlace(_))) | Err(_) => true,
+                Ok((_, Shape::Install(Ok(install)))) => install.in_place.is_some(),
+                Ok(_) => false,
+            };
+            if in_place {
                 continue;
             }
             let game = &entry.game;
@@ -853,18 +1066,43 @@ impl Task for Planning {
             }
         }
 
+        // For ARL the pictures that are not on the stick yet take room too.
+        let pictures = match &arl {
+            None => 0,
+            Some(arl) => {
+                let folder = root.join(StickCatalog::FOLDER);
+                let bytes = |(width, height): (u16, u16)| u64::from(width) * u64::from(height) * 2;
+                let packs = [
+                    (StickCatalog::TILES, StickCatalog::TILE, "tile"),
+                    (StickCatalog::COVERS, StickCatalog::COVER, "cover"),
+                ];
+                packs
+                    .into_iter()
+                    .map(|(name, size, picture)| {
+                        let stored = PicturePack::keys(&folder, name, size);
+                        let version = u64::from(arl.version);
+                        let missing = (entries.iter())
+                            .filter(|entry| !entry.candidates.is_empty())
+                            .filter(|entry| {
+                                !stored.contains(&entry.art.key(version, picture.as_bytes()))
+                            })
+                            .count();
+                        missing as u64 * bytes(size)
+                    })
+                    .sum()
+            }
+        };
         let works = entries
             .into_iter()
             .zip(shapes)
             .zip(folder_of)
-            .map(|((entry, shape), folder)| {
-                let (candidate, shape) = shape?;
-                Ok(entry.work(candidate, shape, folder, &mut names, &root))
-            })
+            .map(|((entry, shape), folder)| Ok(entry.work(shape?, folder, &mut names, &root)))
             .collect();
         Planned {
             works,
             package: root.join("THEA1200/version.txt").is_file(),
+            pictures,
+            device,
         }
     }
 }
@@ -872,11 +1110,27 @@ impl Task for Planning {
 impl Work {
     /// True when a file still to be written is unpacked or converted.
     fn converts(&self) -> bool {
-        self.pieces.iter().any(|piece| match &piece.content {
-            Content::Copy(origin) => !origin.inner.is_empty(),
-            Content::Adf(..) => true,
-            Content::Text(_) => false,
-        })
+        let unpacks = matches!(&self.drawer, Some(Ok(drawer)) if drawer.unpacks());
+        unpacks
+            || self.pieces.iter().any(|piece| match &piece.content {
+                Content::Copy(origin) => !origin.inner.is_empty(),
+                Content::Adf(..) => true,
+                Content::Text(_) => false,
+            })
+    }
+
+    /// True when files of it are still to be written.
+    fn writes(&self) -> bool {
+        !self.pieces.is_empty() || matches!(&self.drawer, Some(Ok(drawer)) if drawer.writes())
+    }
+
+    /// The bytes still to be written.
+    fn size(&self) -> u64 {
+        let drawer = match &self.drawer {
+            Some(Ok(drawer)) => drawer.size(),
+            _ => 0,
+        };
+        drawer + self.pieces.iter().map(|piece| piece.size).sum::<u64>()
     }
 }
 
@@ -885,48 +1139,57 @@ impl Task for Preparation {
     type Done = Report;
 
     fn run(self: Box<Self>, ctx: &TaskContext<()>) -> Report {
-        if self.root.as_os_str().is_empty() {
+        let Preparation { root, works, arl } = *self;
+        if root.as_os_str().is_empty() {
             return Report::default();
         }
+        // Pictures count as their bytes, like the files.
+        let pictures = match &arl {
+            Some(_) => works.len() as u64 * (144 * 180 + 224 * 280) * 2,
+            None => 0,
+        };
         let mut written = Written {
             ctx,
             done: 0,
-            total: self
-                .works
-                .iter()
-                .flat_map(|work| &work.pieces)
-                .map(|piece| piece.size)
-                .sum(),
+            total: works.iter().map(Work::size).sum::<u64>() + pictures,
         };
         let mut report = Report::default();
-        let mut placed = Vec::new();
-        let ended = self
-            .works
+        let mut broken = HashSet::new();
+        let ended = works
             .iter()
             .enumerate()
             .try_for_each(|(index, work)| {
-                let pieces = &work.pieces;
-                match pieces
-                    .iter()
-                    .try_for_each(|piece| piece.write(&self.root, &mut written))
-                {
+                let drawer = match &work.drawer {
+                    Some(Ok(drawer)) => drawer.write(&root, &mut written),
+                    _ => Ok(()),
+                };
+                let files = drawer.and_then(|()| {
+                    (work.pieces.iter()).try_for_each(|piece| piece.write(&root, &mut written))
+                });
+                match files {
                     Ok(()) => {
-                        match (pieces.is_empty(), work.converts()) {
-                            (true, _) => {}
-                            (false, true) => report.converted += 1,
-                            (false, false) => report.copied += 1,
+                        match (work.writes(), work.converts()) {
+                            (false, _) => {}
+                            (true, true) => report.converted += 1,
+                            (true, false) => report.copied += 1,
                         }
-                        placed.push(work);
                         Ok(())
                     }
                     Err(Stop::Game(obstacle)) => {
                         report.failed.push((index, obstacle));
+                        broken.insert(index);
                         Ok(())
                     }
                     Err(stop) => Err(stop),
                 }
             })
-            .and_then(|()| self.write_catalog(placed));
+            .and_then(|()| match arl {
+                Some(arl) => {
+                    report.cannot_start = arl.write(&root, &works, &broken, &mut written)?;
+                    Ok(())
+                }
+                None => Ok(()),
+            });
         if let Err(Stop::Write(failure)) = ended {
             report.failure = Some(failure);
         }
@@ -938,111 +1201,14 @@ impl Task for Preparation {
     }
 }
 
-impl Preparation {
-    /// The catalog of the games on the stick: the trees with a tab in the order of the Library's
-    /// tabs (`ux.md` 2.2), Browse by, then the other trees that have games.
-    fn write_catalog(&self, mut placed: Vec<&Work>) -> Result<(), Stop> {
-        // The Library's words; R05 takes them in the user's language.
-        const NO_GENRE: &str = "Genre not known";
-        placed.sort_by(|a, b| a.entry.sort_title.cmp(&b.entry.sort_title));
-        let mut catalog = StickCatalog::new(self.created);
-        let mut genres = CategoryNode::default();
-        let mut folders = CategoryNode::default();
-        let mut years = CategoryNode::default();
-        let mut publishers = CategoryNode::default();
-        let (mut unknown, mut all, mut stuck) = (Vec::new(), Vec::new(), Vec::new());
-        for (index, work) in placed.into_iter().enumerate() {
-            let index = index as u32;
-            let game = &work.entry.game;
-            match &work.entry.genre {
-                Some(genre) => genres.add(genre.0.split('/').map(genre_name), index),
-                None => unknown.push(index),
-            }
-            folders.add(work.folder.split('/'), index);
-            if let Some(year) = game.year {
-                years.add(
-                    [format!("{}s", year.0 - year.0 % 10), year.0.to_string()],
-                    index,
-                );
-            }
-            if !game.publisher.is_empty() {
-                publishers.add([&game.publisher], index);
-            }
-            if game.kind == Kind::Game {
-                all.push(index);
-            }
-            if game.launches.is_empty() {
-                stuck.push(index);
-            }
-            catalog.games.push(game.clone());
-        }
-        // Last, apart from Other.
-        if !unknown.is_empty() {
-            genres.children.push(CategoryNode {
-                name: NO_GENRE.to_string(),
-                games: unknown,
-                children: Vec::new(),
-            });
-        }
-        let tree = |name: &str, tab: &str, kind| CatalogTree {
-            name: name.to_string(),
-            tab: tab.to_string(),
-            kind,
-        };
-        catalog.trees.extend([
-            tree("Recently played", "Recent", TreeKind::RecentlyPlayed),
-            tree("Favourites", "Favourites", TreeKind::Favourites),
-        ]);
-        let genre_tree = catalog.add_tree("Genres", "Genres", genres);
-        catalog.add_tree("Folders", "Folders", folders);
-        catalog.trees.extend([
-            tree("All games", "All", TreeKind::Games(all)),
-            tree("Browse by", "Browse by", TreeKind::BrowseBy),
-        ]);
-        for (name, root) in [("Years", years), ("Publishers", publishers)] {
-            if !root.children.is_empty() {
-                catalog.add_tree(name, "", root);
-            }
-        }
-        if !stuck.is_empty() {
-            catalog
-                .trees
-                .push(tree("Can't start on THEA1200", "", TreeKind::Games(stuck)));
-        }
-        for (index, category) in catalog.categories.iter().enumerate() {
-            if category.tree == genre_tree {
-                for &game in &category.games {
-                    catalog.games[game as usize].genre = Some(index as u16);
-                }
-            }
-        }
-        Ok(catalog.write(&self.root.join(StickCatalog::FOLDER))?)
-    }
-}
-
 impl Piece {
     fn write(&self, root: &Path, written: &mut Written) -> Result<(), Stop> {
-        const CHUNK: usize = 1 << 20;
         let unreadable = |_| Stop::Game(PrepObstacle::Unreadable);
         let mut file = SafeFile::create(&root.join(&self.target))?;
         match &self.content {
-            Content::Copy(origin) => {
-                let mut source = origin.open().map_err(unreadable)?;
-                let mut buffer = vec![0; CHUNK];
-                loop {
-                    written.ctx.checkpoint().map_err(|_| Stop::Cancelled)?;
-                    let read = source
-                        .read(&mut buffer)
-                        .map_err(|_| Stop::Game(PrepObstacle::Unreadable))?;
-                    if read == 0 {
-                        break;
-                    }
-                    file.write_all(&buffer[..read]).map_err(StoreError::from)?;
-                    written.add(read as u64);
-                }
-            }
+            Content::Copy(origin) => written.copy(origin.open().map_err(unreadable)?, &mut file)?,
             Content::Adf(origin, image) => {
-                written.ctx.checkpoint().map_err(|_| Stop::Cancelled)?;
+                written.check()?;
                 file.write_all(&origin.adf(*image).map_err(Stop::Game)?)
                     .map_err(StoreError::from)?;
                 written.add(self.size);
@@ -1066,7 +1232,30 @@ impl From<StoreError> for Stop {
 impl Written<'_> {
     fn add(&mut self, bytes: u64) {
         self.done += bytes;
-        self.ctx.progress(self.done, Some(self.total));
+        self.ctx
+            .progress(self.done, Some(self.total.max(self.done)));
+    }
+
+    /// Stops when the job is cancelled.
+    fn check(&self) -> Result<(), Stop> {
+        self.ctx.checkpoint().map_err(|_| Stop::Cancelled)
+    }
+
+    /// Copies a file or member into `file`, counting its bytes.
+    fn copy(&mut self, mut source: Box<dyn ByteSource>, file: &mut SafeFile) -> Result<(), Stop> {
+        const CHUNK: usize = 1 << 20;
+        let mut buffer = vec![0; CHUNK];
+        loop {
+            self.check()?;
+            let read = source
+                .read(&mut buffer)
+                .map_err(|_| Stop::Game(PrepObstacle::Unreadable))?;
+            if read == 0 {
+                return Ok(());
+            }
+            file.write_all(&buffer[..read]).map_err(StoreError::from)?;
+            self.add(read as u64);
+        }
     }
 }
 

@@ -32,7 +32,7 @@ pub enum TopItem {
 /// for when `act` reports Accept on it.
 pub struct TopBar {
     root: NodeId,
-    /// The tabs in the order of `TABS`, each with the amber bar under its label.
+    /// The tabs in the order of `TreeId::TABS`, each with the amber bar under its label.
     tabs: Vec<(TreeId, Button, NodeId)>,
     /// How many tabs fit; the others gave way to the room and are in Browse by.
     shown: usize,
@@ -57,14 +57,6 @@ pub struct TopBar {
 }
 
 impl TopBar {
-    /// The trees with a tab, in the order of use; the last ones give way first in a narrow window.
-    pub const TABS: [TreeId; 5] = [
-        TreeId::RecentlyPlayed,
-        TreeId::Favourites,
-        TreeId::Genres,
-        TreeId::Folders,
-        TreeId::All,
-    ];
     /// Between items.
     const GAP: f32 = 8.0;
     /// The count disc on the View button, and the room it takes with its gap.
@@ -93,7 +85,7 @@ impl TopBar {
         };
         let texts = Texts::new(host.texts().language());
         let root = host.scene().add(parent, NodeKind::Group);
-        let tabs: Vec<(TreeId, Button, NodeId)> = (Self::TABS.iter())
+        let tabs: Vec<(TreeId, Button, NodeId)> = (TreeId::TABS.iter())
             .map(|&tree| {
                 let button = Button::new(host, root, Self::tab_word(&texts, tree), tab_look);
                 let bar = Self::add_bar(host.scene(), &button);
@@ -367,7 +359,7 @@ impl TopBar {
     fn button(&mut self, item: TopItem) -> &mut Button {
         match item {
             TopItem::Tab(tree) => {
-                let at = Self::TABS.iter().position(|&tab| tab == tree);
+                let at = TreeId::TABS.iter().position(|&tab| tab == tree);
                 &mut self.tabs[at.expect("a tree with a tab")].1
             }
             TopItem::BrowseBy => &mut self.browse.0,
@@ -411,7 +403,7 @@ impl TopBar {
     }
 
     /// The label of a tree's tab: short words for the long names.
-    fn tab_word(texts: &Texts, tree: TreeId) -> &'static str {
+    pub(crate) fn tab_word(texts: &Texts, tree: TreeId) -> &'static str {
         texts.get(match tree {
             TreeId::RecentlyPlayed => Word::Recent,
             TreeId::All => Word::All,

@@ -73,7 +73,7 @@ A crate depends only on crates in lower rows; the exact edges are in the table.
 | `arl-emulator` | `Emulator` trait; Amiberry: command builder, host configuration, controller files, process supervision, IPC, WHDLoad fetch | model | – |
 | `arl-platform` | `Platform` trait per OS: paths, volumes, eject, open a web address, power, ROM folders | – | `libc` (Unix), `windows-sys` (Windows) |
 | `arl-core` | `App` facade, `Jobs`, `Sources` and scanner, `Roms`, `Launcher`, `Metadata`, `Online`, `Downloads`, `StickPrep`, `Settings`, `Session`, `Notices` | all above | `serde_json` |
-| `arl-media` | Pixels on the CPU, `Send`: decode, scale, thumbnail recipe, blur, ambient colour, shapes (rounded mask, glow, gradient), thumbnail file, QR code, ILBM; fonts, text layout and rasterising | – | `image` (png, jpeg, webp, gif), `fast_image_resize`, `fontdue`, `qrcodegen` |
+| `arl-media` | Pixels on the CPU, `Send`: decode, scale, thumbnail recipe, blur, ambient colour, shapes (rounded mask, glow, gradient), thumbnail file, QR code, the stick's RGB565 pictures and `ARLF` files; fonts, text layout and rasterising | – | `image` (png, jpeg, webp, gif), `fast_image_resize`, `fontdue`, `qrcodegen` |
 | `arl-ui` | The first UI without a backend: scene graph, animation, input mapping, texture cache and image requests, widgets, screens, `Display` trait, headless display | core, model, observable, media | `slotmap`, `serde_json` |
 | `arl-display-sdl3` | `Display` on SDL3: window, renderer, textures, input, gamepads, sounds, release and re-acquire | ui | `sdl3` (`unsafe_textures`) |
 | `arl-app` | `main`: arguments, logger, wiring, command-line subcommands | core, ui, display-sdl3 | – |

@@ -2,7 +2,7 @@
 
 What ARL writes onto a stick prepared for the THEA1200 ("Prepare stick for THEA1200"), for the front end that runs there as an Amiga program (`thea1200-frontend.md`). Everything is made to be read by a 68020 program in C without a parser and without decoding: fixed-size big-endian records, strings by offset, pictures as raw 16-bit pixels, lists already sorted.
 
-Status: `arl-store` writes and reads 2.0 (task R01 of `thea1200-frontend.md` 7). Until R05, "Prepare stick for THEA1200" writes no launch records, pictures or descriptions. No reader of 1.0 was ever released, so 2.0 replaced it.
+Status: `arl-store` writes and reads 2.0 (task R01 of `thea1200-frontend.md` 7); "Prepare stick for THEA1200" for ARL's front end writes it with launch records, pictures and descriptions (R05). No reader of 1.0 was ever released, so 2.0 replaced it.
 
 Writer: `StickCatalog::write` (`crates/arl-store/src/catalog.rs`), called by `StickPrep` (`crates/arl-core/src/stick_prep.rs`). Reference reader: `StickCatalog::read` in the same file. The C reader is `amiga/src/logic/catalog.c`; both are tested with the same sample (section 9).
 

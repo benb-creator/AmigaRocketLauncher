@@ -15,6 +15,7 @@ use crate::{Action, NodeId};
 
 pub mod activity;
 pub mod menu;
+pub(crate) mod prepare;
 pub mod view;
 
 pub use activity::ActivityPanel;

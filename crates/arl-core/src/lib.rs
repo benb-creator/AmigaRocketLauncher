@@ -50,5 +50,8 @@ pub use settings::{
     SettingValue, Settings, SystemSettings,
 };
 pub use sources::{EjectRefusal, Sources};
-pub use stick_prep::{PrepFolders, PrepObstacle, PrepPlan, PrepResult, StickPrep};
+pub use stick_prep::{
+    GameArt, GamePictures, PrepFolders, PrepObstacle, PrepPlan, PrepResult, PrepTarget,
+    StartObstacle, StickLook, StickPainter, StickPrep,
+};
 pub use sync::{Scan, ScanEnd, ScanOrder};

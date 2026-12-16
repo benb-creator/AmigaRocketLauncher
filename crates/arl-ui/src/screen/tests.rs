@@ -779,7 +779,7 @@ fn tabs_keep_their_order_and_give_way_to_browse_by_in_narrow_windows() {
     // 16:9, the canvas of 1280×720: all five tabs, then Browse by, touching from the safe margin.
     let (tabs, switch) = tabs_of(&ui, &bar);
     let items: Vec<TopItem> = tabs.iter().map(|(item, ..)| *item).collect();
-    let order = TopBar::TABS.map(TopItem::Tab);
+    let order = TreeId::TABS.map(TopItem::Tab);
     assert_eq!(items[..5], order);
     assert_eq!(items[5], TopItem::BrowseBy);
     assert_eq!(tabs[0].1, theme::SAFE_X);
@@ -813,7 +813,7 @@ fn tabs_keep_their_order_and_give_way_to_browse_by_in_narrow_windows() {
         bar.lay_out(&mut ui);
         let (tabs, switch) = tabs_of(&ui, &bar);
         let shown = bar.tabs();
-        assert_eq!(shown, TopBar::TABS[..shown.len()], "the first tabs stay");
+        assert_eq!(shown, TreeId::TABS[..shown.len()], "the first tabs stay");
         assert_eq!(tabs.last().unwrap().0, TopItem::BrowseBy);
         let (_, x, width) = *tabs.last().unwrap();
         assert!(x + width + 24.0 + 64.0 + 8.0 <= switch);

@@ -539,9 +539,10 @@ fn refuses_another_major_version_and_damage() {
     sample(&folder.0).write(&folder.0).unwrap();
     let path = |name: &str| folder.0.join(name);
     let damaged = |change: &dyn Fn()| {
-        let saved: Vec<(PathBuf, Vec<u8>)> = ["catalog.hdr", "cats.dat", "strings.dat"]
-            .map(|name| (path(name), fs::read(path(name)).unwrap()))
-            .into();
+        let saved: Vec<(PathBuf, Vec<u8>)> =
+            ["catalog.hdr", "cats.dat", "strings.dat", "catgames.dat"]
+                .map(|name| (path(name), fs::read(path(name)).unwrap()))
+                .into();
         change();
         let read = StickCatalog::read(&folder.0);
         for (path, bytes) in saved {
@@ -571,6 +572,12 @@ fn refuses_another_major_version_and_damage() {
         let mut categories = fs::read(path("cats.dat")).unwrap();
         categories[16..20].copy_from_slice(&1000u32.to_be_bytes());
         fs::write(path("cats.dat"), categories).unwrap();
+    }));
+    // A game index past games.dat, as the C reader sees it.
+    assert!(damaged(&|| {
+        let mut entries = fs::read(path("catgames.dat")).unwrap();
+        entries[..4].copy_from_slice(&6u32.to_be_bytes());
+        fs::write(path("catgames.dat"), entries).unwrap();
     }));
     assert!(StickCatalog::read(&folder.0).is_ok());
     fs::remove_file(path("catalog.hdr")).unwrap();

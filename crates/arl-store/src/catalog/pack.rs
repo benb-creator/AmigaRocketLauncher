@@ -50,17 +50,8 @@ impl PicturePack {
             .open(&path)?;
         let index = path.with_extension("idx");
         let stored = file.metadata()?.len() / Self::bytes(width, height);
-        let bytes = fs::read(&index).unwrap_or_default();
-        // An index of another size, or none, leaves every slot free.
-        let mut keys: Vec<u64> = match bytes.strip_prefix(Self::MAGIC) {
-            Some(rest) if rest.len() >= 4 && (word(rest, 0), word(rest, 2)) == (width, height) => {
-                (rest[4..].as_chunks::<8>().0.iter())
-                    .take(stored as usize)
-                    .map(|key| u64::from_be_bytes(*key))
-                    .collect()
-            }
-            _ => Vec::new(),
-        };
+        let mut keys = Self::index(&index, (width, height));
+        keys.truncate(stored as usize);
         let mut slots = HashMap::new();
         for (slot, key) in keys.iter_mut().enumerate() {
             if !wanted.contains(key) || slots.insert(*key, slot as u32).is_some() {
@@ -84,6 +75,27 @@ impl PicturePack {
         // key names another picture.
         pack.save_index()?;
         Ok(pack)
+    }
+
+    /// The keys of the pictures in the pack `name` of the catalog in `folder`, as its index names
+    /// them; none for a pack of another size or without an index.
+    pub fn keys(folder: &Path, name: &str, (width, height): (u16, u16)) -> HashSet<u64> {
+        let keys = Self::index(&folder.join(name).with_extension("idx"), (width, height));
+        keys.into_iter().filter(|&key| key != 0).collect()
+    }
+
+    /// The key of each slot as the index file names them; an index of another size, or none,
+    /// leaves every slot free.
+    fn index(file: &Path, (width, height): (u16, u16)) -> Vec<u64> {
+        let bytes = fs::read(file).unwrap_or_default();
+        match bytes.strip_prefix(Self::MAGIC) {
+            Some(rest) if rest.len() >= 4 && (word(rest, 0), word(rest, 2)) == (width, height) => {
+                (rest[4..].as_chunks::<8>().0.iter())
+                    .map(|key| u64::from_be_bytes(*key))
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// The slot of the picture named `key` (not 0): where it is already, else `draw` makes it
