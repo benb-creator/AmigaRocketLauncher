@@ -14,6 +14,7 @@ use arl_model::{Browser, Category, Details, Entry, Game, Search, TreeId};
 use arl_observable::{List, Mapped, Subscriptions};
 
 use super::details::{DetailsScreen, canvas_area};
+use super::first_start::FirstStart;
 use super::library::Captions;
 use super::{Hint, Screen, Transition};
 use crate::anim::{Animation, Target, Timeline};
@@ -482,6 +483,8 @@ impl SearchScreen {
         let chip = Part::Chip(self.chips.len().saturating_sub(1));
         let parts = match self.focus {
             Part::Chip(_) => [chip, Part::Local, Part::Online, Part::ShowOnline],
+            // The row gave way to the online games it offered.
+            Part::ShowOnline => [Part::Online, Part::Local, Part::ShowOnline, chip],
             _ => [Part::Local, Part::Online, Part::ShowOnline, chip],
         };
         let part = (parts.into_iter())
@@ -529,12 +532,8 @@ impl SearchScreen {
             }
             Part::ShowOnline => {
                 self.show_online.press(ui);
-                self.browser.visibility().show_online().set(true);
-                // The search lists the online games at once.
-                if self.has(Part::Online) {
-                    self.online.grid.set_focus(ui, 0, false);
-                    self.set_part(ui, Part::Online);
-                }
+                // The first time a dialog asks; the online games take the focus once they show.
+                return FirstStart::show_online(ui.app(), &self.texts);
             }
         }
         Transition::Stay
@@ -1185,12 +1184,24 @@ mod tests {
         );
         let offer = bench.screen.show_online.text().to_string();
         assert!(offer.contains("2 online games"), "{offer}");
-        // Down from the local results to the row; A turns the switch on and focuses the online games.
+        // Down from the local results to the row; A asks the first time, "Turn on" turns the switch
+        // on and the online games take the focus.
         bench.act(Action::NextSection);
         bench.act(Action::Down);
         assert_eq!(bench.screen.focus, Part::ShowOnline);
-        bench.act(Action::Accept);
-        assert!(bench.ui.app().browser().visibility().show_online().get());
+        let Transition::Open(mut dialog) = bench.act(Action::Accept) else {
+            panic!("the first time a dialog asks");
+        };
+        let visibility = bench.ui.app().browser().visibility().clone();
+        assert!(
+            !visibility.show_online().get(),
+            "nothing changes before the answer"
+        );
+        dialog.enter(&mut bench.ui);
+        dialog.act(&Action::Accept, &mut bench.ui);
+        bench.pass();
+        assert!(visibility.show_online().get());
+        assert!(bench.ui.app().settings().online.confirmed.value().get());
         assert_eq!(bench.screen.focus, Part::Online);
         assert_eq!(
             Bench::titles(&bench.screen.online),
