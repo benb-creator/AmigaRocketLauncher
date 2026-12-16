@@ -416,17 +416,72 @@ fn rows_that_do_not_apply_are_absent() {
         assert!(!trees.iter().any(|row| row == tree), "{tree} in {trees:?}");
     }
     // Menu: without a focused game no game rows; without sticks none of theirs (the online
-    // sources are on by default); what is not built yet is there but disabled.
+    // sources are on by default); without unsure games none to identify.
     let menu = MenuPanel::new(&mut bench.ui, None);
     for row in [
         "Add to favourites",
         "Prepare stick for THEA1200…",
         "Eject drive",
+        "Games to identify",
     ] {
         assert!(menu.row(row).is_none(), "{row} in {:?}", menu.texts());
     }
-    assert_eq!(menu.row("Refetch info…").map(|row| row.2), Some(false));
+    assert_eq!(menu.row("Refetch info…").map(|row| row.2), Some(true));
     assert_eq!(menu.row("Activity").map(|row| row.2), Some(true));
+}
+
+#[test]
+fn the_menu_refetches_and_lists_the_games_to_identify() {
+    let mut bench = Bench::new("panels-refetch", six_games);
+    let game = bench.app().library().game(GameId(4)).unwrap();
+    let mut menu = MenuPanel::new(&mut bench.ui, Some(game.clone()));
+    menu.enter(&mut bench.ui);
+    for row in [
+        "Refetch info for this game",
+        "Emulator settings",
+        "Wrong game? Change…",
+    ] {
+        assert_eq!(menu.row(row).map(|row| row.2), Some(true), "{row}");
+    }
+    assert!(matches!(
+        bench.choose(&mut menu, "Emulator settings"),
+        Transition::Open(_)
+    ));
+    assert!(matches!(
+        bench.choose(&mut menu, "Wrong game? Change…"),
+        Transition::Open(_)
+    ));
+
+    // Refetch info…: this view or all games, then a dialog with the games and the time.
+    bench.choose(&mut menu, "Refetch info…");
+    let texts = menu.texts();
+    assert!(
+        texts
+            .iter()
+            .any(|row| row.starts_with("This view (6 games")),
+        "{texts:?}"
+    );
+    assert!(texts.iter().any(|row| row == "All games"));
+    assert!(matches!(
+        bench.choose(&mut menu, "All games"),
+        Transition::Open(_)
+    ));
+    assert!(menu.row("Refetch info…").is_some(), "back at the top");
+
+    // A game whose match is unsure is listed; it opens the chooser.
+    assert!(menu.row("Games to identify").is_none());
+    game.set_match_state(MatchState::Unsure);
+    bench.update(&mut menu);
+    assert_eq!(
+        menu.row("Games to identify").map(|row| row.1),
+        Some("1".to_owned())
+    );
+    bench.choose(&mut menu, "Games to identify");
+    assert_eq!(menu.texts(), ["Cannon Fodder"]);
+    assert!(matches!(
+        bench.choose(&mut menu, "Cannon Fodder"),
+        Transition::Open(_)
+    ));
 }
 
 #[test]

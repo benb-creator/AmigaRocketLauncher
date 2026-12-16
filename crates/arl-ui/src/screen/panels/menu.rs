@@ -1,15 +1,17 @@
 //! `MenuPanel` (`ux.md` 2.8): the focused game, the library and the app. Rows that do not apply are
-//! left out; rows of actions that are not built yet show disabled.
+//! left out.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use arl_core::{App, EjectRefusal, JobKind, PowerAction, PrepObstacle, PrepPlan};
-use arl_model::{Game, Source, SourceId, SourceKind};
+use arl_core::{App, EjectRefusal, JobKind, PowerAction, PrepObstacle, PrepPlan, Scope};
+use arl_model::{Game, GameId, Source, SourceId, SourceKind};
 use arl_observable::{List, Observable, Subscriptions};
 
 use super::{ActivityPanel, Event, Item, Line, Sheet};
 use crate::bind::Watch;
+use crate::screen::chooser::GameChooser;
+use crate::screen::emulator_settings::EmulatorSettingsPanel;
 use crate::screen::help::HelpScreen;
 use crate::screen::library::Captions;
 use crate::screen::settings::SettingsScreen;
@@ -45,6 +47,10 @@ enum Level {
     Impossible,
     /// The sticks to eject.
     Eject,
+    /// Which games to refetch.
+    Refetch,
+    /// The games whose match is unsure.
+    Identify,
 }
 
 /// What a row stands for.
@@ -71,6 +77,10 @@ enum Key {
     Start,
     /// A game that cannot be converted, by its place in the plan.
     Obstacle(usize),
+    RefetchView,
+    RefetchAll,
+    /// A game to identify.
+    Unsure(GameId),
 }
 
 impl MenuPanel {
@@ -97,6 +107,7 @@ impl MenuPanel {
         if let Some(game) = &game {
             subscriptions.add(changed.on(game.changed()));
         }
+        subscriptions.add(changed.on(app.metadata().unsure().changed()));
         let mut panel = MenuPanel {
             captions: Captions::new(language, app.library().sources()),
             app,
@@ -148,6 +159,21 @@ impl MenuPanel {
                 sticks(|source| *source.kind() == SourceKind::Stick && source.writable())
             }
             Level::Eject => sticks(Source::can_eject),
+            Level::Refetch => {
+                let view = self.app.browser().view().get();
+                let games = self.app.metadata().estimate(&Scope::View(view)).games;
+                vec![
+                    Line::new(
+                        Key::RefetchView,
+                        texts.fill(Word::ThisView, &[&self.captions.games(games)]),
+                    )
+                    .row(),
+                    Line::new(Key::RefetchAll, word(Word::AllGames)).row(),
+                ]
+            }
+            Level::Identify => (self.app.metadata().unsure().snapshot().iter())
+                .map(|game| Line::new(Key::Unsure(*game.id()), game.title().as_ref()).row())
+                .collect(),
             Level::Plan(_) => {
                 let plan = self.plan.borrow();
                 let Some(plan) = plan.as_ref() else {
@@ -225,24 +251,25 @@ impl MenuPanel {
             items.extend([
                 Item::Heading(game.title().to_string(), String::new()),
                 line(Key::Favourite, favourite).row(),
-                line(Key::RefetchGame, Word::RefetchGame)
-                    .enabled(false)
-                    .row(),
+                line(Key::RefetchGame, Word::RefetchGame).row(),
                 line(Key::EmulatorSettings, Word::EmulatorSettings)
-                    .enabled(false)
+                    .enabled(game.chosen().is_some())
                     .row(),
-                line(Key::ChangeMatch, Word::ChangeMatch)
-                    .enabled(false)
-                    .row(),
+                line(Key::ChangeMatch, Word::ChangeMatch).row(),
                 Item::Divider,
             ]);
         }
-        items.push(line(Key::Refetch, Word::RefetchInfo).enabled(false).row());
-        items.push(
-            line(Key::Identify, Word::GamesToIdentify)
-                .enabled(false)
-                .row(),
-        );
+        items.push(line(Key::Refetch, Word::RefetchInfo).more().row());
+        let unsure = self.app.metadata().unsure().len() as u32;
+        if unsure > 0 {
+            let count = self.captions.number(unsure);
+            items.push(
+                line(Key::Identify, Word::GamesToIdentify)
+                    .value(count, false)
+                    .more()
+                    .row(),
+            );
+        }
         let has = |kind: SourceKind| sources.iter().any(|source| *source.kind() == kind);
         if has(SourceKind::Device) || has(SourceKind::Stick) {
             items.push(line(Key::Rescan, Word::RescanDrives).row());
@@ -326,12 +353,40 @@ impl MenuPanel {
                 while self.sheet.pop(ui) {}
                 return Transition::Open(Box::new(ActivityPanel::new(ui)));
             }
-            Key::RefetchGame
-            | Key::EmulatorSettings
-            | Key::ChangeMatch
-            | Key::Refetch
-            | Key::Identify
-            | Key::Obstacle(_) => {}
+            Key::RefetchGame => {
+                if let Some(game) = &self.game {
+                    app.metadata().refetch(Scope::Game(game.clone()));
+                }
+                return Transition::Close;
+            }
+            Key::EmulatorSettings => {
+                let panel =
+                    (self.game.as_ref()).and_then(|game| EmulatorSettingsPanel::new(ui, game));
+                if let Some(panel) = panel {
+                    return Transition::Open(Box::new(panel));
+                }
+            }
+            Key::ChangeMatch => {
+                if let Some(game) = &self.game {
+                    return Transition::Open(Box::new(GameChooser::new(ui, game.clone())));
+                }
+            }
+            Key::Refetch => self.open(ui, Level::Refetch, Word::RefetchInfo),
+            Key::Identify => self.open(ui, Level::Identify, Word::GamesToIdentify),
+            Key::RefetchView | Key::RefetchAll => {
+                let scope = match key {
+                    Key::RefetchView => Scope::View(app.browser().view().get()),
+                    _ => Scope::All,
+                };
+                self.sheet.pop(ui);
+                return Transition::Open(Box::new(self.refetch(scope)));
+            }
+            Key::Unsure(id) => {
+                if let Some(game) = app.library().game(id) {
+                    return Transition::Open(Box::new(GameChooser::new(ui, game)));
+                }
+            }
+            Key::Obstacle(_) => {}
             Key::Quit => ui.request_quit(Ending::Quit),
             Key::ShutDown => ui.request_quit(Ending::Power(PowerAction::ShutDown)),
             Key::Restart => ui.request_quit(Ending::Power(PowerAction::Restart)),
@@ -370,6 +425,27 @@ impl MenuPanel {
         dialog
             .button(texts.get(button), |_| Transition::Close)
             .safe()
+            .cancel()
+    }
+
+    /// The confirmation of a refetch with the games and the time it takes (`ux.md` 2.8).
+    fn refetch(&self, scope: Scope) -> Dialog {
+        let texts = &self.texts;
+        let estimate = self.app.metadata().estimate(&scope);
+        let minutes = estimate.seconds.div_ceil(60);
+        let time = match (estimate.seconds, minutes) {
+            (0..60, _) => texts.fill(Word::Seconds, &[&estimate.seconds.to_string()]),
+            (_, 1) => texts.get(Word::OneMinute).to_owned(),
+            (_, minutes) => texts.fill(Word::Minutes, &[&minutes.to_string()]),
+        };
+        let title = texts.fill(Word::RefetchTitle, &[&self.captions.games(estimate.games)]);
+        let app = self.app.clone();
+        Dialog::new(title, texts.fill(Word::RefetchText, &[&time]))
+            .button(texts.get(Word::Refetch), move |_| {
+                app.metadata().refetch(scope.clone());
+                Transition::Close
+            })
+            .button(texts.get(Word::Cancel), |_| Transition::Close)
             .cancel()
     }
 
