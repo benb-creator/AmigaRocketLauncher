@@ -1,0 +1,16 @@
+# Amigaland a week later: post 16127 is gone, post 21877 lost its CD32 download.
+https://amigaland.de/wp-json/wp/v2/categories?parent=25&per_page=100&_fields=id ../categories.http
+https://amigaland.de/wp-json/wp/v2/posts?categories=53,26,28,29,65,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,54&per_page=1&orderby=modified&order=desc&_fields=id,modified_gmt check.http
+https://amigaland.de/wp-json/wp/v2/posts?categories=53,26,28,29,65,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,54&per_page=100&page=1&orderby=id&order=asc&_fields=id,link,modified_gmt,title,featured_media,categories,content ../page1.http
+https://amigaland.de/wp-json/wp/v2/posts?categories=53,26,28,29,65,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,54&per_page=100&page=2&orderby=id&order=asc&_fields=id,link,modified_gmt,title,featured_media,categories,content page2.http
+https://amigaland.de/wp-json/wp/v2/media?include=1029,1550,7179,23244&per_page=100&_fields=id,source_url,title ../media1.http
+https://amigaland.de/wp-json/wp/v2/media?include=21887,22813,22906,22907,24952&per_page=100&_fields=id,source_url,title ../media2-later.http
+https://amigaland.de/wp-json/wp/v2/posts/1545?_fields=id,link,modified_gmt,title,featured_media,categories,content ../post1545.http
+https://amigaland.de/wp-json/wp/v2/media?include=1546,1547,1548,1549,1550,1551,1552,23244,24106,24107,24108,24109,24110&per_page=100&_fields=id,source_url,title ../media1545.http
+https://amigaland.de/wp-json/wp/v2/posts/16127?_fields=id,link,modified_gmt,title,featured_media,categories,content !404
+https://amigaland.de/wp-json/wp/v2/posts/3896?_fields=id,link,modified_gmt,title,featured_media,categories,content !404
+https://amigaland.de/wp-content/uploads/2018/05/blackviper.zip ../range-blackviper.http
+https://amigaland.de/wp-content/uploads/2023/05/Kings-Quest-II-Romancing-the-Throne-1987Sierra.zip ../range-kq2.http
+https://amigaland.de/wp-content/uploads/2023/05/Kings-Quest-II-Romancing-the-Throne-1987Sierrasave-disk.zip ../range-kq2save.http
+https://amigaland.de/wp-content/uploads/2018/05/Black_Viper.zip !404
+https://amigaland.de/wp-json/wp/v2/posts/21877?_fields=id,link,modified_gmt,title,featured_media,categories,content post21877.http

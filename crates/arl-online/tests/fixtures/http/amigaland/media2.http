@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+X-WP-Total: 6
+X-WP-TotalPages: 1
+
+[{"id":24952,"title":{"rendered":"4855205-advanced-destroyer-simulator-amiga-front-cover"},"source_url":"https:\/\/amigaland.de\/wp-content\/uploads\/2025\/11\/4855205-advanced-destroyer-simulator-amiga-front-cover.jpg"},{"id":22907,"title":{"rendered":"englisch \/ franz\u00f6sisch"},"source_url":"https:\/\/amigaland.de\/wp-content\/uploads\/2024\/12\/englisch-fran.png"},{"id":22906,"title":{"rendered":"Flag_of_France1"},"source_url":"https:\/\/amigaland.de\/wp-content\/uploads\/2024\/12\/Flag_of_France1.png"},{"id":22813,"title":{"rendered":"flag_en"},"source_url":"https:\/\/amigaland.de\/wp-content\/uploads\/2024\/11\/flag_en.gif"},{"id":21887,"title":{"rendered":"jamabala1"},"source_url":"https:\/\/amigaland.de\/wp-content\/uploads\/2024\/09\/jamabala1.jpg"},{"id":16130,"title":{"rendered":"2462732-kings-quest-ii-romancing-the-throne-amiga-front-cover"},"source_url":"https:\/\/amigaland.de\/wp-content\/uploads\/2023\/05\/2462732-kings-quest-ii-romancing-the-throne-amiga-front-cover.jpg"}]

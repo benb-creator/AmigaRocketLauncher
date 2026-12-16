@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+X-WP-Total: 6
+X-WP-TotalPages: 6
+
+[{"id":21877,"modified_gmt":"2026-12-20T10:00:00"}]

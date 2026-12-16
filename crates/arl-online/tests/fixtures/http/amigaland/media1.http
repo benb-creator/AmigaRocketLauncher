@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=UTF-8
+X-WP-Total: 4
+X-WP-TotalPages: 1
+
+[{"id":23244,"title":{"rendered":"englisch deu"},"source_url":"https:\/\/amigaland.de\/wp-content\/uploads\/2024\/12\/englisch-deu.png"},{"id":7179,"title":{"rendered":"magellan3"},"source_url":"https:\/\/amigaland.de\/wp-content\/uploads\/2020\/09\/magellan3.jpg"},{"id":1550,"title":{"rendered":"black_viper_cd32_front"},"source_url":"https:\/\/amigaland.de\/wp-content\/uploads\/2018\/05\/black_viper_cd32_front.jpg"},{"id":1029,"title":{"rendered":"airborne ranger"},"source_url":"https:\/\/amigaland.de\/wp-content\/uploads\/2018\/05\/airborne-ranger.jpg"}]
