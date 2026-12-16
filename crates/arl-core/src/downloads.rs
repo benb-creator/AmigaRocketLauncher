@@ -76,6 +76,18 @@ impl Download {
         })
     }
 
+    /// Keeps the job that works on the download now; its states go to the log.
+    fn set_job(&self, job: Rc<Job>, step: &'static str) {
+        let (title, watched) = (self.game.title(), Rc::downgrade(&job));
+        log::info!("download of {title}: {step} {:?}", job.state());
+        job.changed().attach(move |change| {
+            if let (JobChange::State, Some(job)) = (change, watched.upgrade()) {
+                log::info!("download of {title}: {step} {:?}", job.state());
+            }
+        });
+        *self.job.borrow_mut() = Some(job);
+    }
+
     /// Shows phase and progress as the online copy's availability, and so on the game.
     fn set_availability(&self) {
         let progress = match self.bytes_total() {
@@ -369,7 +381,10 @@ impl Downloads {
                     return;
                 };
                 match step {
-                    Step::Phase(phase) => download.set_phase(phase),
+                    Step::Phase(phase) => {
+                        log::info!("download of {}: {phase:?}", download.game().title());
+                        download.set_phase(phase);
+                    }
                     Step::Total(total) => download.set_bytes_total(Some(total)),
                 }
                 download.set_availability();
@@ -393,7 +408,7 @@ impl Downloads {
                 download.set_availability();
             }
         });
-        *download.job.borrow_mut() = Some(job);
+        download.set_job(job, "fetch");
         let id = *variant.id();
         self.ctx.db.read(
             move |db| db.online_entry(id),
@@ -432,6 +447,10 @@ impl Downloads {
 
     /// Scans the game's new folder as a source's scan does; its copies join the game. When the
     /// scan finds no game or does not end well, the folder goes again.
+    ///
+    /// This and the rest of the download's work on the target run on the CPU lane, not on the
+    /// target's disk lane: a scan or hash job of the target holds that one for minutes, while
+    /// these touch only the new folder.
     fn scan(&self, download: &Rc<Download>, landed: Landed) {
         let target = download.target().id().clone();
         let order = ScanOrder {
@@ -444,7 +463,7 @@ impl Downloads {
         let spec = JobSpec {
             kind: JobKind::Download,
             subject: JobSubject::Source(target.clone()),
-            lane: Lane::Disk(target.clone()),
+            lane: Lane::Cpu,
             priority: Priority::Interactive,
             visible: true,
             can_pause: false,
@@ -488,7 +507,10 @@ impl Downloads {
             };
             let (this, weak, folder) = (downloads.this.clone(), weak, landed.folder);
             downloads.ctx.jobs.start(
-                JobSpec::internal(Lane::Disk(target)),
+                JobSpec {
+                    priority: Priority::Interactive,
+                    ..JobSpec::internal(Lane::Cpu)
+                },
                 Call(move || {
                     if let Err(error) = fs::remove_dir_all(&folder)
                         && error.kind() != ErrorKind::NotFound
@@ -511,11 +533,11 @@ impl Downloads {
             .ctx
             .jobs
             .start(spec, Scanner::new(order), on_update, on_done);
-        *download.job.borrow_mut() = Some(job);
+        download.set_job(job, "scan");
     }
 
-    /// Adds the copies found in a download's folder to its game and stores them with the files
-    /// the scan read and a Pegasus file; the download is done.
+    /// Writes the Pegasus file of the copies found in a download's folder, then adds them to the
+    /// game and stores them with the files the scan read; the download is done.
     fn add(
         &self,
         download: &Rc<Download>,
@@ -534,20 +556,14 @@ impl Downloads {
                     Ok(next) => downloads.ctx.ids.count_from(next),
                     Err(error) => log::warn!("no next ids from the database: {error}"),
                 }
-                let (library, variant) = (&downloads.ctx.library, download.variant());
-                let target = download.target().id().clone();
+                let variant = download.variant();
                 let now = Timestamp(downloads.ctx.environment.clock.now());
                 let pegasus = landed.pegasus(&download.game().title(), &copies, now);
-                // A stick pulled out meanwhile shows the copies when it is back.
-                let sources = library.sources().snapshot();
-                let connected = sources.iter().any(|source| *source.id() == target);
-                // The user who chose the online copy gets the downloaded one.
-                let chosen = download.game().row().chosen == Some(*variant.id());
-                let (mut owner, mut stored) = (download.game().clone(), Vec::new());
-                for copy in copies {
-                    let row = VariantRow {
+                let rows: Vec<VariantRow> = copies
+                    .into_iter()
+                    .map(|copy| VariantRow {
                         id: downloads.ctx.ids.variant(),
-                        source: target.clone(),
+                        source: download.target().id().clone(),
                         folder: copy.folder,
                         languages: copy.name.languages.clone().into(),
                         media: copy.media,
@@ -557,32 +573,15 @@ impl Downloads {
                         embedded_ids: landed.entry.record.ids.clone(),
                         // What the source tells about its copy holds for the files.
                         settings: variant.settings().layers(),
-                    };
-                    if connected {
-                        let (game, added) = library.add(row.clone(), owner.row());
-                        if chosen && stored.is_empty() {
-                            game.choose(&added);
-                        }
-                        owner = game;
-                    }
-                    stored.push((*owner.id(), row));
-                }
-                // Listed under "Recently added".
-                owner.set_added(now);
-                let row = owner.row();
-                downloads.ctx.db.write({
-                    let target = target.clone();
-                    move |db| {
-                        db.set_games(&[row])?;
-                        db.set_variants(&stored)?;
-                        db.set_fingerprints(&target, &prints)
-                    }
-                });
+                    })
+                    .collect();
                 // The download ends once its Pegasus file is written, so no eject comes between.
+                // The copies join the game after it: the blocks the library writes for them then
+                // go into the file as it is.
                 let spec = JobSpec {
                     kind: JobKind::Download,
-                    subject: JobSubject::Source(target.clone()),
-                    lane: Lane::Disk(target),
+                    subject: JobSubject::Source(download.target().id().clone()),
+                    lane: Lane::Cpu,
                     priority: Priority::Interactive,
                     visible: true,
                     can_pause: false,
@@ -630,26 +629,65 @@ impl Downloads {
                     write,
                     |()| {},
                     move |_| {
-                        let (Some(downloads), Some(download)) = (this.upgrade(), weak.upgrade())
-                        else {
-                            return;
-                        };
-                        downloads.close(&download);
-                        downloads.ctx.notices.emit(Notice {
-                            kind: NoticeKind::DownloadFinished {
-                                game: owner.clone(),
-                            },
-                            technical: None,
-                            actions: vec![NoticeAction::ShowGame(owner)],
-                        });
+                        if let (Some(downloads), Some(download)) = (this.upgrade(), weak.upgrade())
+                        {
+                            downloads.join(&download, rows, prints, now);
+                        }
                     },
                 );
-                *download.job.borrow_mut() = Some(job);
+                download.set_job(job, "write");
             },
         );
     }
 
+    /// Adds the copies of a download to its game, as added `now`, and stores them; the download is
+    /// done.
+    fn join(
+        &self,
+        download: &Rc<Download>,
+        rows: Vec<VariantRow>,
+        prints: Vec<Fingerprint>,
+        now: Timestamp,
+    ) {
+        let library = &self.ctx.library;
+        let target = download.target().id().clone();
+        // A stick pulled out meanwhile shows the copies when it is back.
+        let sources = library.sources().snapshot();
+        let connected = sources.iter().any(|source| *source.id() == target);
+        // The user who chose the online copy gets the downloaded one.
+        let chosen = download.game().row().chosen == Some(*download.variant().id());
+        let (mut owner, mut stored) = (download.game().clone(), Vec::new());
+        for row in rows {
+            if connected {
+                let (game, added) = library.add(row.clone(), owner.row());
+                if chosen && stored.is_empty() {
+                    game.choose(&added);
+                }
+                owner = game;
+            }
+            stored.push((*owner.id(), row));
+        }
+        // Listed under "Recently added".
+        owner.set_added(now);
+        let row = owner.row();
+        self.ctx.db.write(move |db| {
+            db.set_games(&[row])?;
+            db.set_variants(&stored)?;
+            db.set_fingerprints(&target, &prints)
+        });
+        self.close(download);
+        self.ctx.notices.emit(Notice {
+            kind: NoticeKind::DownloadFinished {
+                game: owner.clone(),
+            },
+            technical: None,
+            actions: vec![NoticeAction::ShowGame(owner)],
+        });
+    }
+
     fn fail(&self, download: &Rc<Download>, failure: DownloadFailure, technical: Option<String>) {
+        let title = download.game().title();
+        log::warn!("download of {title} failed: {failure:?} {technical:?}");
         let technical: Option<Arc<str>> = technical.map(Arc::from);
         download.set_failure(Some(failure));
         download.set_technical(technical.clone());
@@ -668,6 +706,7 @@ impl Downloads {
 
     /// Takes an ended download from the list; its online copy shows as online again.
     fn close(&self, download: &Rc<Download>) {
+        log::info!("download of {}: closed", download.game().title());
         self.list.remove(download);
         let variant = download.variant();
         let sources = self.ctx.library.sources().snapshot();
@@ -966,7 +1005,7 @@ impl Fetch {
         Ok(downloaded)
     }
 
-    /// Compares each file with the size and MD5 the source names.
+    /// Compares each file with the size and MD5 the source names; a web page is no file of a game.
     fn check(
         &self,
         downloaded: &[(PathBuf, u64)],
@@ -978,6 +1017,18 @@ impl Fetch {
         for ((path, size), file) in downloaded.iter().zip(files) {
             if let Some(expected) = file.size.filter(|expected| expected != size) {
                 let technical = format!("{}: {size} bytes, the source names {expected}", file.name);
+                return Err(Stop::Failed(DownloadFailure::FileDamaged, technical));
+            }
+            // A login or error page that a server sends with status 200.
+            let mut head = Vec::new();
+            File::open(path)
+                .and_then(|file| file.take(64).read_to_end(&mut head))
+                .map_err(|error| self.writing(error, 0))?;
+            let head = String::from_utf8_lossy(&head)
+                .trim_start()
+                .to_ascii_lowercase();
+            if head.starts_with("<!doctype html") || head.starts_with("<html") {
+                let technical = format!("{}: a web page instead of the file", file.name);
                 return Err(Stop::Failed(DownloadFailure::FileDamaged, technical));
             }
             let Some(expected) = file.md5 else {
@@ -1256,7 +1307,10 @@ mod tests {
     use std::sync::{Condvar, Mutex};
     use std::time::Instant;
 
-    use arl_model::{Kind, MetadataRecord, OnlineKey, PartialDate, ProviderId, WhdloadPacking};
+    use arl_model::{
+        AmigaModel, Kickstart, KickstartRom, KickstartVersion, Kind, MetadataRecord, OnlineKey,
+        PartialDate, ProviderId, RomIdentity, RomRole, WhdloadPacking,
+    };
     use arl_observable::Subscription;
     use arl_online::{Catalog, ListState};
     use arl_platform::FakePlatform;
@@ -1265,7 +1319,9 @@ mod tests {
     use super::*;
     use crate::context::TestHome;
     use crate::sync::Scan;
-    use crate::{DatabasePlace, EjectRefusal, Environment};
+    use crate::{
+        DatabasePlace, EjectRefusal, Environment, LaunchCheck, LaunchPhase, Launcher, Metadata,
+    };
 
     /// The clock of every run starts here (2026-01-01).
     const START: i64 = 1_767_225_600;
@@ -1689,6 +1745,77 @@ mod tests {
         assert_eq!(*game.chosen().unwrap().id(), copy_id);
     }
 
+    /// Holds its lane until it is cancelled, as a long scan of the target does.
+    struct Busy;
+
+    impl Task for Busy {
+        type Update = ();
+        type Done = ();
+
+        fn run(self: Box<Self>, ctx: &TaskContext<()>) {
+            while ctx.checkpoint().is_ok() {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+    }
+
+    /// The whole way while scans hold the disk lanes of the target and of the game folders:
+    /// download, add, Play.
+    #[test]
+    fn a_download_becomes_a_game_to_play_while_its_target_is_busy() {
+        let home = TestHome::new("downloads-busy");
+        let adf = AdfBuilder::new().bootable().build();
+        let site = Site::new(vec![remote("NebulaRun.adf", &adf, true)]);
+        let world = World::start(home.path(), &site);
+        world.serve("NebulaRun.adf", &adf);
+        let stick = world.stick().unwrap();
+        world.sources.set_download_target(&stick);
+        let launcher = Launcher::new(&world.ctx, &Metadata::new(&world.ctx));
+        let kickstart = home.path().join("kick13.rom");
+        fs::write(&kickstart, b"rom").unwrap();
+        world.ctx.roms.list().push(Rc::new(KickstartRom {
+            identity: RomIdentity {
+                kickstart: Kickstart {
+                    version: KickstartVersion::V1_3,
+                    revision: (34, 5),
+                },
+                models: vec![AmigaModel::A500],
+                role: RomRole::Kickstart,
+                crc32: 0,
+                sha1: [0; 20],
+            },
+            source: SourceId::Device,
+            path: kickstart.into(),
+            encoded: false,
+            from_thea1200: false,
+        }));
+        // Scans of the stick and of the user's game folders.
+        let scans = [stick.id().clone(), SourceId::Device].map(|source| {
+            let spec = JobSpec {
+                can_cancel: true,
+                ..JobSpec::internal(Lane::Disk(source))
+            };
+            world.ctx.jobs.start(spec, Busy, |()| {}, |_| {})
+        });
+        let game = world.game().unwrap();
+        assert_eq!(launcher.check(&game), LaunchCheck::FilesUnreachable);
+
+        let download = world.downloads.start(&game).unwrap();
+        world.wait_for(&download);
+        assert_eq!(download.failure(), None, "{:?}", download.technical());
+        assert!(scans.iter().all(|scan| !scan.state().is_ended()));
+        assert_eq!(game.availability(), Availability::Local);
+        assert_eq!(launcher.check(&game), LaunchCheck::Ok);
+        let folder = home.path().join("stick/Amiga/Nebula Run (1991)");
+        assert!(folder.join(PegasusFile::NAME).is_file());
+        // Its first start hashes its disks before it hands over, also while the scan runs.
+        let launch = launcher.play(&game);
+        world.pump_until(|| launch.phase().get() == LaunchPhase::ReadyForDisplay);
+        assert!(scans.iter().all(|scan| !scan.state().is_ended()));
+        launch.cancel();
+        scans.iter().for_each(|scan| scan.cancel());
+    }
+
     #[test]
     fn a_whdload_archive_inside_a_zip_is_unpacked() {
         let home = TestHome::new("downloads-unpack");
@@ -1789,6 +1916,18 @@ mod tests {
         world.serve("NebulaRun.txt", &text);
         world.downloads.retry(&download);
         check(&download, DownloadFailure::FileDamaged);
+        // A page in place of the file, where the source names no size.
+        let page = b"\n<!DOCTYPE html><html><body>Please log in</body></html>";
+        let listed = RemoteFile {
+            size: None,
+            ..remote("NebulaRun.adf", page, false)
+        };
+        site.set_files(Ok(vec![listed]));
+        world.serve("NebulaRun.adf", page);
+        world.downloads.retry(&download);
+        check(&download, DownloadFailure::FileDamaged);
+        let technical = download.technical().unwrap_or_default();
+        assert!(technical.contains("web page"), "{technical}");
 
         // The first of two files came, the second is gone: the first is removed too.
         site.set_files(Ok(vec![

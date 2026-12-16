@@ -320,22 +320,19 @@ impl Metadata {
         }
         let ids: Vec<VariantId> = missing.iter().map(|variant| *variant.id()).collect();
         self.hash_waits.borrow_mut().push((ids, Box::new(then)));
-        // Copies not handed to a job yet get a job of their own; the others are on their way.
+        // Each copy gets a job of its own, also one that a background job holds: that one may
+        // wait for a scan of its drive.
         let mut per_source: HashMap<SourceId, Vec<VariantId>> = HashMap::new();
         for variant in missing {
             let id = *variant.id();
-            let mut to_hash = self.to_hash.borrow_mut();
-            let queued = to_hash.get_mut(variant.source()).is_some_and(|queued| {
-                let before = queued.len();
+            if let Some(queued) = self.to_hash.borrow_mut().get_mut(variant.source()) {
                 queued.retain(|other| *other != id);
-                queued.len() < before
-            });
-            if self.hashing.borrow_mut().insert(id) || queued {
-                per_source
-                    .entry(variant.source().clone())
-                    .or_default()
-                    .push(id);
             }
+            self.hashing.borrow_mut().insert(id);
+            per_source
+                .entry(variant.source().clone())
+                .or_default()
+                .push(id);
         }
         for (source, ids) in per_source {
             self.start_hashing(source, ids, Priority::Interactive);
@@ -1185,10 +1182,16 @@ impl Metadata {
     }
 
     fn hash_job(&self, source: SourceId, orders: Vec<HashOrder>, priority: Priority) {
+        // The user waits for an interactive job: not on the disk lane, which a scan holds for
+        // minutes.
+        let lane = match priority {
+            Priority::Interactive => Lane::Cpu,
+            Priority::Normal | Priority::Background => Lane::Disk(source.clone()),
+        };
         let spec = JobSpec {
             kind: JobKind::Hash,
             subject: JobSubject::Source(source.clone()),
-            lane: Lane::Disk(source.clone()),
+            lane,
             priority,
             visible: true,
             can_pause: true,

@@ -420,7 +420,6 @@ impl Launcher {
             details: self.metadata.details(game),
             pieces,
             key,
-            lane: Lane::Disk(variant.source().clone()),
             rom_folder,
         })
     }
@@ -433,8 +432,6 @@ struct Draft {
     /// What goes into the extraction cache under `key`.
     pieces: Vec<Piece>,
     key: String,
-    /// The disk lane of the game's source, which unpacking reads.
-    lane: Lane,
     rom_folder: RomFolder,
     /// Amiberry's controller folder, which gets ARL's gamepad mappings before the start.
     controllers: ControllerFiles,
@@ -577,7 +574,8 @@ impl Launch {
         };
         let (this, that) = (self.this.clone(), self.this.clone());
         let job = launcher.ctx.jobs.start(
-            self.spec(draft.lane.clone()),
+            // Not the source's disk lane: a scan holds that for minutes while the user waits.
+            self.spec(Lane::Cpu),
             task,
             move |progress| {
                 if let Some(launch) = this.upgrade()
@@ -669,7 +667,8 @@ impl Launch {
         );
         let this = self.this.clone();
         let job = launcher.ctx.jobs.start(
-            self.spec(Lane::Disk(SourceId::Device)),
+            // Not the disk lane of the user's game folders, which their scan holds for minutes.
+            self.spec(Lane::Cpu),
             Call(move || {
                 // Without them a pad may have another name in the game and miss its controller file.
                 if let Err(error) = controllers.set_mappings(&bundled, &user) {

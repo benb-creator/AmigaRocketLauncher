@@ -215,7 +215,7 @@ pub struct DownloadButton {
     download: Option<Rc<Download>>,
     /// The game came onto a drive while it was downloading.
     finished: bool,
-    /// The bar pulses while the download unpacks.
+    /// The bar pulses while the files are checked, unpacked and added.
     pulsing: bool,
     /// A pulse ended: the next update starts another.
     pulsed: Rc<Cell<bool>>,
@@ -545,18 +545,23 @@ impl DownloadButton {
         }
         stage.scene().node(self.second.root()).visible = second.is_some();
 
-        let (progress, unpacking) = match availability {
-            Availability::Downloading { progress, phase } => {
-                (Some(progress), phase == DownloadPhase::Unpacking)
-            }
+        // Checking, unpacking and adding have no progress of their own: the full bar pulses.
+        let (progress, pulsing) = match availability {
+            Availability::Downloading { progress, phase } => (
+                Some(progress),
+                matches!(
+                    phase,
+                    DownloadPhase::Checking | DownloadPhase::Unpacking | DownloadPhase::Adding
+                ),
+            ),
             _ => (None, false),
         };
         self.main.set_progress(stage, progress);
-        if unpacking != self.pulsing {
-            self.pulsing = unpacking;
+        if pulsing != self.pulsing {
+            self.pulsing = pulsing;
             stage.animator().stop(self.main.fill);
             stage.scene().node(self.main.fill).opacity = 1.0;
-            if unpacking {
+            if pulsing {
                 self.pulse(stage);
             }
         }
@@ -609,7 +614,8 @@ impl DownloadButton {
                 [
                     Some(name),
                     licence.map(|licence| licence.to_string()),
-                    Some(words.size(*size)),
+                    // Many sources name the size only when the download starts.
+                    (*size > 0).then(|| words.size(*size)),
                     target,
                 ]
                 .into_iter()
@@ -1032,6 +1038,12 @@ pub(crate) mod tests {
         });
         assert!(page.button.text().starts_with("Unpacking"));
         assert!(page.button.pulsing, "the bar pulses");
+        page.set(Availability::Downloading {
+            progress: 1.0,
+            phase: Phase::Adding,
+        });
+        assert!(page.button.text().starts_with("Adding"));
+        assert!(page.button.pulsing, "the bar pulses on");
         // Cancel: the download leaves (its job has ended already) and the game is online again.
         download.set_failure(Some(DownloadFailure::FileGone));
         page.act(Action::Right);

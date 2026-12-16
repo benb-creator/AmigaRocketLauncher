@@ -299,7 +299,7 @@ Sub-screens:
 ### 2.6 Downloading an online game – `components.svg`
 
 1. A on an online tile opens Details (never downloads directly: Details shows size, source, licence note and target stick first).
-2. **Download and play** (first focus). The button keeps its place and shows the phase: `Downloading · 42 %` with a 6-high amber bar along its bottom edge → `Unpacking …` → `Play`, then the game starts by itself. Below the row: `510 KB of 1.2 MB · from Amigaland · to GAMES-1`. A second button "Cancel" appears while it runs.
+2. **Download and play** (first focus). The button keeps its place and shows the phase: `Downloading · 42 %` with a 6-high amber bar along its bottom edge → `Checking …`, `Unpacking …` (only archives Amiberry can't open) and `Adding …`, with the full bar pulsing, as these have no progress of their own → `Play`, then the game starts by itself. Adding scans only the game's new folder and does not wait for a scan of the drive; it takes well under a second. Below the row, in place of the source line and its icon: `510 KB of 1.2 MB · from Amigaland · to GAMES-1`. A second button "Cancel" appears while it runs.
 3. Leaving Details does not stop the download. The tile shows a progress ring, the top bar the activity. When it finishes away from Details, the game does not start; a toast says "Nebula Run is ready" and the tile loses its badge.
 4. **Target:** the stick set under Settings › Library › Save downloads to (default: first writable stick, else the first of your game folders). With several writable sticks and no choice made yet, a dialog asks once.
 5. **Failure:** the button becomes "Retry download" (label in `error`), with the reason below in plain words: no internet / the source does not answer / the file is no longer there / the stick is full (needs x MB, y MB free) / the stick was removed / the file is damaged / the stick is read-only. "Details" shows the technical message. Partial files are removed. The tile gets a red badge until retried or dismissed (Menu › Remove failed download).
@@ -485,7 +485,7 @@ All animations are time-based (the display may run at 50 or 60 Hz) and can be re
 | 20 | Screenshot slideshow / image viewer | Slideshow: cross-fade 500 ms every 5 s. Viewer: images slide by one screen width, 250 ms `standard` | – | as noted |
 | 21 | Cover image arrives | Generated cover → real cover, cross-fade | 200 | `linear` |
 | 22 | Tile added / removed | Added: opacity 0→1, scale 0.9→1 (250 ms, `enter`). Removed: opacity → 0 (200 ms). Others move to their new place (300 ms, `standard`) | 300 | as noted |
-| 23 | Download progress | Ring arc and button bar follow the value, eased over 200 ms between reports. Done: ring fills, badge scale 1→1.3→0 (400 ms, `out-back` then `exit`). "Unpacking": bar opacity pulses 1↔0.5 every 800 ms | – | `linear` |
+| 23 | Download progress | Ring arc and button bar follow the value, eased over 200 ms between reports. Done: ring fills, badge scale 1→1.3→0 (400 ms, `out-back` then `exit`). "Checking", "Unpacking", "Adding": bar opacity pulses 1↔0.5 every 800 ms | – | `linear` |
 | 24 | Favourite toggled | Star scale 1→1.35→1, colour → `accent` | 300 | `out-back` |
 | 25 | Toast | In: 32 from the right + fade (200 ms, `enter`); stays 5 s; out: fade (150 ms, `exit`) | – | as noted |
 | 26 | Dialog | Scrim 0→70 % (150 ms); dialog scale 0.94→1 and opacity 0→1 (200 ms, `enter`); close 120 ms `exit` | 200 | as noted |
