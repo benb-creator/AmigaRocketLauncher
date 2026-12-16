@@ -772,7 +772,8 @@ impl Context {
         after: Option<GameId>,
         then: Box<dyn FnOnce()>,
     ) {
-        const BATCH: usize = 1000;
+        // A batch is one message of the main loop: 200 games take about 3 ms on a desktop.
+        const BATCH: usize = 200;
         let id = source.id().clone();
         let (ctx, weak) = (self.clone(), Rc::downgrade(source));
         self.db.read(
