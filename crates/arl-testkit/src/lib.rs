@@ -9,3 +9,17 @@ pub mod seven_zip;
 pub mod slave;
 pub mod stick;
 pub mod zip_archive;
+
+#[cfg(test)]
+mod check;
+mod util;
+
+pub use adf::AdfBuilder;
+pub use dms::DmsBuilder;
+pub use iso::IsoBuilder;
+pub use lha::{Lh5Sample, LhaBuilder};
+pub use rom::{RomBuilder, RomKey};
+pub use seven_zip::SevenZipBuilder;
+pub use slave::SlaveBuilder;
+pub use stick::StickTree;
+pub use zip_archive::ZipBuilder;
