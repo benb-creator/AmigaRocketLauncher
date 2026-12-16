@@ -10,7 +10,7 @@ use arl_model::{
 use arl_model::{CategoryName, KickstartVersion, TreeId};
 use arl_platform::{FakePlatform, VolumeInfo};
 use arl_store::catalog::{CatalogLaunch, Returns, TreeKind};
-use arl_store::stick_state::StickState;
+use arl_store::stick_state::{StateGame, StickState};
 use arl_testkit::{AdfBuilder, DmsBuilder, LhaBuilder, SlaveBuilder, StickTree, ZipBuilder};
 
 use super::*;
@@ -1069,4 +1069,101 @@ fn descriptions_with_their_credit() {
         "Alpha is a game.\nIt has two paragraphs."
     );
     assert_eq!(alpha.credit, "From Wikipedia, CC BY-SA 4.0");
+}
+
+/// R07: what the front end recorded comes into the library once, and a launch record that failed
+/// there is not written again.
+#[test]
+fn takes_back_what_the_front_end_recorded() {
+    let f = Fixture::new("arl-state");
+    arl_sample(&f);
+    let plan = f.plan();
+    f.run(plan);
+    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
+    let id = |title: &str| {
+        catalog
+            .games
+            .iter()
+            .find(|game| game.title == title)
+            .unwrap()
+            .id
+    };
+    let state = StickState {
+        catalog: Some(catalog.created),
+        last_start: 3,
+        games: vec![
+            StateGame {
+                id: id("Alpha"),
+                last_start: Some(3),
+                starts: 2,
+                result: 0,
+                launch: Some(0),
+                ..StateGame::default()
+            },
+            StateGame {
+                id: id("Beta"),
+                favourite: Some(true),
+                ..StateGame::default()
+            },
+            StateGame {
+                id: id("Gamma"),
+                last_start: Some(1),
+                starts: 1,
+                result: 109,
+                launch: Some(0),
+                ..StateGame::default()
+            },
+        ],
+        ..StickState::default()
+    };
+    // Torn while the front end wrote it: the new copy counts.
+    let folder = f.thea.path(StickState::FOLDER);
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("state.dat"), &state.encode()[..20]).unwrap();
+    fs::write(folder.join("state.new"), state.encode()).unwrap();
+
+    let plan = f.plan();
+    let failed: Vec<_> = (plan.cannot_start.iter())
+        .filter(|(_, obstacle)| *obstacle == StartObstacle::FailedOnDevice)
+        .map(|(game, _)| game.title().to_string())
+        .collect();
+    assert_eq!(failed, ["Gamma"]);
+    f.run(plan);
+    let game = |title: &str| {
+        let games = f.ctx.library.games().snapshot();
+        games
+            .into_iter()
+            .find(|game| &*game.title() == title)
+            .unwrap()
+    };
+    assert_eq!(game("Alpha").play_count(), 2);
+    assert_eq!(game("Gamma").play_count(), 1);
+    assert!(game("Alpha").last_played() > game("Gamma").last_played());
+    assert!(game("Beta").favourite() && !game("Alpha").favourite());
+    assert!(!folder.join("state.dat").exists() && !folder.join("state.new").exists());
+    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
+    let record = |title: &str| {
+        catalog
+            .games
+            .iter()
+            .find(|game| game.title == title)
+            .unwrap()
+            .clone()
+    };
+    assert!(record("Beta").favourite);
+    assert_eq!((record("Alpha").recent, record("Gamma").recent), (1, 2));
+    assert!(record("Gamma").launches.is_empty());
+    assert_eq!(record("Gamma").reason, "FailedOnDevice");
+
+    // Once: a preparation without a state file changes nothing, and Gamma still does not start.
+    let plan = f.plan();
+    f.run(plan);
+    assert_eq!(game("Alpha").play_count(), 2);
+    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
+    let gamma = catalog
+        .games
+        .iter()
+        .find(|game| game.title == "Gamma")
+        .unwrap();
+    assert!(gamma.launches.is_empty());
 }

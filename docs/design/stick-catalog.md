@@ -36,6 +36,7 @@ Writer: `StickCatalog::write` (`crates/arl-store/src/catalog.rs`), called by `St
 | `tiles.dat` | Tile pictures | by slot |
 | `covers.dat` | Detail covers | by slot |
 | `tiles.idx`, `covers.idx` | What each slot shows, for ARL on the PC only (7) | not read |
+| `failed.txt` | Launch records that did not start on the THEA1200, for ARL on the PC only: per line game id, drawer and slave, separated by tabs (`thea1200-frontend.md` A, R07) | not read |
 
 A catalog without `catalog.hdr` does not exist. The writer removes the header first and writes it last. The small files are written to `<name>.arl-tmp` and renamed. The two picture packs are changed in place while the header is absent: a slot is written only when its picture changed, and freed slots are used again, so a second preparation writes little. A reader that finds no header shows no catalog.
 

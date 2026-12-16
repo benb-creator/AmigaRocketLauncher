@@ -56,6 +56,7 @@ impl PrepareLook {
             }
             StartObstacle::KickstartFiles(None) => Word::StartAnyKickstartFiles,
             StartObstacle::Unreadable => Word::StartUnreadable,
+            StartObstacle::FailedOnDevice => Word::StartFailed,
         };
         texts.get(word).to_owned()
     }

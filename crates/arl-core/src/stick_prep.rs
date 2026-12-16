@@ -40,7 +40,7 @@ use arl_store::catalog::{CatalogGame, CatalogMedia, PicturePack, StickCatalog};
 use arl_store::safe_file::SafeFile;
 
 use crate::whdload_kit::WhdloadKit;
-use arl_target::{ArlPart, DeviceState, Drawer, Install};
+use arl_target::{ArlPart, DeviceState, Drawer, Install, Played};
 pub use arl_target::{GameArt, GamePictures, StartObstacle, StickLook, StickPainter};
 
 use crate::{
@@ -269,7 +269,7 @@ impl StickPrep {
     }
 
     /// Writes what the plan lists; for ARL also the catalog of all games the plan puts on the
-    /// stick.
+    /// stick, and takes back what its front end recorded there.
     pub fn start(&self, plan: PrepPlan) -> Rc<Job> {
         let mut pairs = plan.works;
         pairs.sort_by(|a, b| a.1.entry.sort_title.cmp(&b.1.entry.sort_title));
@@ -306,6 +306,19 @@ impl StickPrep {
                 let (JobEnd::Done(report), Some(this)) = (end, this.upgrade()) else {
                     return;
                 };
+                let ctx = &this.ctx;
+                for played in &report.played {
+                    let Some(game) = ctx.library.game(GameId(played.game)) else {
+                        continue;
+                    };
+                    if let Some(favourite) = played.favourite {
+                        game.set_favourite(favourite);
+                    }
+                    if played.starts > 0 {
+                        game.set_play_count(game.play_count() + u32::from(played.starts));
+                        game.set_last_played(played.last_played.max(game.last_played()));
+                    }
+                }
                 let failed = report
                     .failed
                     .into_iter()
@@ -569,6 +582,8 @@ struct Report {
     failed: Vec<(usize, PrepObstacle)>,
     failure: Option<JobFailure>,
     cannot_start: u32,
+    /// What the front end recorded, now taken from the stick.
+    played: Vec<Played>,
 }
 
 /// Why writing a game stopped.
@@ -658,6 +673,7 @@ impl Entry {
         folder: String,
         names: &mut Names,
         root: &Path,
+        failed: &std::collections::BTreeSet<(u32, String, String)>,
     ) -> Work {
         let Candidate { media, machine, .. } = &self.candidates[candidate];
         let game = &mut self.game;
@@ -688,7 +704,16 @@ impl Entry {
                         (format!("{folder}/{name}"), folder)
                     }
                 };
-                drawer = Some(Ok(install.drawer(path, root)));
+                let made = install.drawer(path, root);
+                let key = (
+                    game.id,
+                    made.launch.drawer.clone(),
+                    made.launch.slave.clone(),
+                );
+                drawer = Some(match failed.contains(&key) {
+                    true => Err(StartObstacle::FailedOnDevice),
+                    false => Ok(made),
+                });
                 folder
             }
             Shape::Install(Err(obstacle)) => {
@@ -994,7 +1019,12 @@ impl Task for Planning {
         };
         let device = match &arl {
             None => DeviceState::default(),
-            Some(_) => DeviceState::read(&root),
+            Some(_) => {
+                let titles = (entries.iter())
+                    .map(|entry| (entry.game.id, entry.game.title.as_str()))
+                    .collect();
+                DeviceState::read(&root, &titles)
+            }
         };
 
         // Files that stay where they are keep their names.
@@ -1096,7 +1126,9 @@ impl Task for Planning {
             .into_iter()
             .zip(shapes)
             .zip(folder_of)
-            .map(|((entry, shape), folder)| Ok(entry.work(shape?, folder, &mut names, &root)))
+            .map(|((entry, shape), folder)| {
+                Ok(entry.work(shape?, folder, &mut names, &root, &device.failed))
+            })
             .collect();
         Planned {
             works,
@@ -1185,7 +1217,8 @@ impl Task for Preparation {
             })
             .and_then(|()| match arl {
                 Some(arl) => {
-                    report.cannot_start = arl.write(&root, &works, &broken, &mut written)?;
+                    (report.played, report.cannot_start) =
+                        arl.write(&root, &works, &broken, &mut written)?;
                     Ok(())
                 }
                 None => Ok(()),

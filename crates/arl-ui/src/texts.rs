@@ -444,6 +444,7 @@ words! {
     StartKickstartFiles => "It needs WHDLoad's files for Kickstart {}, which ARL fetches when it is online.",
     StartAnyKickstartFiles => "It needs WHDLoad's files for its Kickstart, which ARL fetches when it is online.",
     StartUnreadable => "Its files can't be read.",
+    StartFailed => "It did not start on the THEA1200.",
     // The Activity panel (`ux.md` 2.12).
     NothingRunning => "Nothing is running.",
     Finished => "Finished",

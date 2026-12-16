@@ -2,10 +2,10 @@
 //! end there (`thea1200-frontend.md`). WHDLoad drawers made from the user's installs, with their
 //! launch records; the catalog 2.0 in the user's language, with pictures, descriptions and the
 //! reason of every game that cannot start; `ARL/` with the program, its scripts and UI data,
-//! WHDLoad and the Kickstarts.
+//! WHDLoad and the Kickstarts. It takes back what the front end recorded in `ARL/state/` (R07).
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -24,7 +24,7 @@ use arl_store::catalog::{
     TreeKind,
 };
 use arl_store::safe_file::SafeFile;
-use arl_store::stick_state::StickState;
+use arl_store::stick_state::{StateGame, StickState};
 
 use super::{Candidate, Entry, KitSources, Origin, PrepObstacle, Shape, Stop, Work, Written};
 use crate::Context;
@@ -118,6 +118,8 @@ pub enum StartObstacle {
     KickstartFiles(Option<KickstartVersion>),
     /// Its files cannot be read.
     Unreadable,
+    /// It was started on the THEA1200 and did not start there.
+    FailedOnDevice,
 }
 
 /// A WHDLoad install of the user as the stick gets it.
@@ -164,6 +166,8 @@ pub(super) struct ArlPart {
     front_end: Vec<(String, PathBuf)>,
     kit: KitSources,
     device: DeviceState,
+    /// The play data of the front end for the library, given once the state files are gone.
+    played: Vec<Played>,
 }
 
 /// The sentences the worker may still need.
@@ -182,9 +186,25 @@ struct TileOrder {
     all: Option<String>,
 }
 
-/// What an earlier preparation left on the stick.
+/// What the front end recorded for one game, for the library.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Played {
+    pub(super) game: u32,
+    pub(super) starts: u16,
+    /// Placed by its start number before the time of the preparation: the device's clock is not
+    /// known to be right.
+    pub(super) last_played: Option<Timestamp>,
+    pub(super) favourite: Option<bool>,
+}
+
+/// What the front end recorded on the THEA1200 (`stick-catalog.md` 8), matched to this
+/// preparation's games, and the launch records that did not start there.
 #[derive(Clone, Debug, Default)]
 pub(super) struct DeviceState {
+    state: StickState,
+    /// Game id, drawer and slave of every launch record that failed on the THEA1200, also those of
+    /// earlier preparations (`ARL/catalog/failed.txt`, for ARL on the PC).
+    pub(super) failed: BTreeSet<(u32, String, String)>,
     /// The ambient colour of each game in the catalog on the stick, for pictures not drawn again.
     ambient: HashMap<u32, u16>,
 }
@@ -413,8 +433,8 @@ impl Drawer {
 impl ArlPart {
     /// The catalog of `works` in the user's words (`stick-catalog.md` 6): trees and tabs as the
     /// Library has them, categories by the Library's classifiers, the stick's own folders; the
-    /// reasons of the games that cannot start; favourites and recent ranks. `games` and `works` are
-    /// in the order of their sort titles.
+    /// reasons of the games that cannot start; favourites and recent ranks with what the front end
+    /// recorded. `games` and `works` are in the order of their sort titles.
     pub(super) fn new(
         look: &dyn StickLook,
         games: &[Rc<Game>],
@@ -425,6 +445,7 @@ impl ArlPart {
         // Trees the front end leaves out (`thea1200-frontend.md` 1.4).
         const LEFT_OUT: [TreeId; 3] = [TreeId::RecentlyAdded, TreeId::Controls, TreeId::Languages];
         let created = Timestamp(ctx.environment.clock.now());
+        let played = device.played(created);
         let mut catalog = StickCatalog::new(created);
         let mut last_played: Vec<Option<Timestamp>> = Vec::with_capacity(games.len());
         for (game, work) in games.iter().zip(works) {
@@ -433,7 +454,14 @@ impl ArlPart {
                 Some(Err(obstacle)) => look.reason(*obstacle),
                 _ => String::new(),
             };
-            last_played.push(game.last_played());
+            let mine = played.iter().find(|played| played.game == record.id);
+            record.favourite = mine
+                .and_then(|played| played.favourite)
+                .unwrap_or(record.favourite);
+            last_played.push(
+                mine.and_then(|played| played.last_played)
+                    .or(game.last_played()),
+            );
             catalog.games.push(record);
         }
         let mut ranked: Vec<usize> = (0..games.len())
@@ -531,6 +559,7 @@ impl ArlPart {
             front_end: Self::front_end(&ctx.environment.install.root),
             kit: KitSources::of(ctx),
             device,
+            played,
         }
     }
 
@@ -636,16 +665,16 @@ impl ArlPart {
         files.iter().any(|(name, _)| name == "arl")
     }
 
-    /// Writes what the stick gets besides the drawers: pictures, `ARL/` and the catalog.
-    /// `broken`: the games whose drawers could not be written. Gives the number of games that
-    /// cannot start.
+    /// Writes what the stick gets besides the drawers: pictures, `ARL/` and the catalog, then
+    /// takes back the front end's state. `broken`: the games whose drawers could not be written.
+    /// Gives the play data for the library.
     pub(super) fn write(
         mut self,
         root: &Path,
         works: &[Work],
         broken: &HashSet<usize>,
         written: &mut Written,
-    ) -> Result<u32, Stop> {
+    ) -> Result<(Vec<Played>, u32), Stop> {
         let folder = root.join(StickCatalog::FOLDER);
         let mut stuck = Vec::new();
         for (index, work) in works.iter().enumerate() {
@@ -790,7 +819,8 @@ impl ArlPart {
         }
 
         self.catalog.write(&folder)?;
-        Ok(cannot)
+        self.device.take(root)?;
+        Ok((self.played, cannot))
     }
 }
 
@@ -878,13 +908,90 @@ impl Key {
 }
 
 impl DeviceState {
-    /// What the catalog on the stick at `root` says, if there is one.
-    pub(super) fn read(root: &Path) -> DeviceState {
-        let old = StickCatalog::read(&root.join(StickCatalog::FOLDER)).ok();
+    const FAILED: &'static str = "failed.txt";
+
+    /// The state on the stick at `root`, matched to the catalog it was written with: a game whose
+    /// title there differs from `titles` (by id) is another game, as after a new database.
+    pub(super) fn read(root: &Path, titles: &HashMap<u32, &str>) -> DeviceState {
+        let folder = root.join(StickCatalog::FOLDER);
+        let mut state = StickState::read(&root.join(StickState::FOLDER));
+        let old = StickCatalog::read(&folder).ok();
+        let old_games: HashMap<u32, _> = (old.iter().flat_map(|old| &old.games))
+            .map(|game| (game.id, game))
+            .collect();
+        state.games.retain(|game| {
+            let stored = titles
+                .get(&game.id)
+                .map(|title| StickCatalog::stored(title));
+            old_games
+                .get(&game.id)
+                .is_some_and(|old| Some(&old.title) == stored.as_ref())
+        });
+        let mut failed: BTreeSet<(u32, String, String)> =
+            (fs::read_to_string(folder.join(Self::FAILED))
+                .unwrap_or_default()
+                .lines())
+            .filter_map(|line| {
+                let mut parts = line.split('\t');
+                let id = parts.next()?.parse().ok()?;
+                Some((id, parts.next()?.to_string(), parts.next()?.to_string()))
+            })
+            .collect();
+        // Launch records count from 0 in the catalog the state was written with.
+        let same = old
+            .as_ref()
+            .is_some_and(|old| state.catalog == Some(old.created));
+        for game in state
+            .games
+            .iter()
+            .filter(|game| same && !matches!(game.result, 0 | 5))
+        {
+            let launch = (game.launch)
+                .and_then(|launch| old_games.get(&game.id)?.launches.get(usize::from(launch)));
+            if let Some(launch) = launch {
+                failed.insert((game.id, launch.drawer.clone(), launch.slave.clone()));
+            }
+        }
         DeviceState {
-            ambient: (old.iter().flat_map(|old| &old.games))
+            failed,
+            ambient: (old_games.values())
                 .map(|game| (game.id, game.ambient))
                 .collect(),
+            state,
         }
+    }
+
+    /// The library's play data of the state's games: starts are counted, not dated, so the last
+    /// start gets `now` and each one before it a second less.
+    fn played(&self, now: Timestamp) -> Vec<Played> {
+        let last = self
+            .state
+            .games
+            .iter()
+            .filter_map(|game| game.last_start)
+            .max()
+            .unwrap_or(0);
+        (self.state.games.iter())
+            .map(|game: &StateGame| Played {
+                game: game.id,
+                starts: game.starts,
+                last_played: (game.last_start)
+                    .map(|start| Timestamp(now.0 - i64::from(last - start.min(last)))),
+                favourite: game.favourite,
+            })
+            .collect()
+    }
+
+    /// Keeps the failed launch records and removes the state files: their content is in the
+    /// library and the new catalog now, and must not be counted twice.
+    fn take(&self, root: &Path) -> Result<(), StoreError> {
+        let text: String = (self.failed.iter())
+            .map(|(id, drawer, slave)| format!("{id}\t{drawer}\t{slave}\n"))
+            .collect();
+        let path = root.join(StickCatalog::FOLDER).join(Self::FAILED);
+        if fs::read_to_string(&path).unwrap_or_default() != text {
+            SafeFile::save(&path, text.as_bytes())?;
+        }
+        StickState::remove(&root.join(StickState::FOLDER))
     }
 }

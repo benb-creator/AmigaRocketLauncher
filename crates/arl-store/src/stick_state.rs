@@ -2,9 +2,12 @@
 //! writes it; ARL on the PC reads it when it prepares the stick again.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use arl_model::Timestamp;
+
+use crate::StoreError;
 
 /// The state file of a stick.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -67,6 +70,17 @@ impl StickState {
             .iter()
             .find_map(|name| StickState::parse(&fs::read(folder.join(name)).ok()?))
             .unwrap_or_default()
+    }
+
+    /// Removes the state files from `folder`, once ARL on the PC has taken them into its library.
+    pub fn remove(folder: &Path) -> Result<(), StoreError> {
+        for name in ["state.dat", "state.new"] {
+            match fs::remove_file(folder.join(name)) {
+                Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// A sound file: magic, major version, size and checksum fit. Fields and records of a later
@@ -253,6 +267,16 @@ mod tests {
         let folder = folder("round-trip");
         fs::write(folder.0.join("state.dat"), sample().encode()).unwrap();
         assert_eq!(StickState::read(&folder.0), sample());
+    }
+
+    #[test]
+    fn removed_once_taken_in() {
+        let folder = folder("removed");
+        fs::write(folder.0.join("state.dat"), sample().encode()).unwrap();
+        fs::write(folder.0.join("state.new"), sample().encode()).unwrap();
+        StickState::remove(&folder.0).unwrap();
+        assert_eq!(StickState::read(&folder.0), StickState::default());
+        StickState::remove(&folder.0).unwrap();
     }
 
     #[test]

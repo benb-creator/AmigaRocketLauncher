@@ -769,6 +769,13 @@ impl StickCatalog {
     }
 }
 
+impl StickCatalog {
+    /// `text` as the catalog stores it: in ISO-8859-1, as `read` gives it back.
+    pub fn stored(text: &str) -> String {
+        latin1(text, true).into_iter().map(char::from).collect()
+    }
+}
+
 impl CategoryNode {
     /// Lists `game` in the last category of `path` below this one, adding the categories that
     /// are missing; with an empty path in this one.
