@@ -1090,7 +1090,6 @@ mod tests {
     /// The `Scanner` of task T28 finds the games of a generated stick; a new run after the database
     /// is deleted restores the user's data from the Pegasus files it wrote.
     #[test]
-    #[ignore = "needs the Scanner of task T28"]
     fn a_real_scan_restores_favourites_from_pegasus_files() {
         let home = TestHome::new("sources-scanner");
         let tree = StickTree::at(&home.path().join("stick"));

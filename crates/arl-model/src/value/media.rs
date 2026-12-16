@@ -54,19 +54,22 @@ impl Media {
     /// True if Amiberry cannot open the files where they are.
     pub fn needs_extraction(&self) -> bool {
         let files = self.files();
+        let named = |file: &FileRef, extensions: &[&str]| {
+            let path = file.path.folded();
+            extensions.contains(&path.rsplit_once('.').map_or("", |(_, extension)| extension))
+        };
         match self {
             // Amiberry reads disk images inside one ZIP, 7z or LHA archive by member path.
             Media::Floppies(_) => files.iter().any(|file| match file.inner.len() {
                 0 => false,
-                1 => !matches!(
-                    file.path
-                        .folded()
-                        .rsplit_once('.')
-                        .map_or("", |(_, extension)| extension),
-                    "zip" | "7z" | "lha" | "lzh"
-                ),
+                1 => !named(file, &["zip", "7z", "lha", "lzh"]),
                 _ => true,
             }),
+            // An install at the root of an archive has the archive as its folder, with no member.
+            Media::Whdload(package) if package.packed == WhdloadPacking::Folder => {
+                !package.file.inner.is_empty()
+                    || named(&package.file, &["zip", "rp9", "7z", "lha", "lzh", "iso"])
+            }
             _ => files.iter().any(|file| !file.inner.is_empty()),
         }
     }
@@ -318,6 +321,24 @@ mod tests {
         for media in loose {
             assert!(!media.needs_extraction(), "{media:?}");
             assert!(packed(media).needs_extraction());
+        }
+    }
+
+    #[test]
+    fn extraction_of_whdload_folders() {
+        let folder = |path: &str, inner: &[&str]| {
+            let Media::Whdload(mut package) = whdload(path) else {
+                unreachable!()
+            };
+            package.packed = WhdloadPacking::Folder;
+            package.file.inner = inner.iter().map(|member| member.to_string()).collect();
+            Media::Whdload(package)
+        };
+        assert!(!folder("Games/Agony", &[]).needs_extraction());
+        assert!(!folder("Games/Agony_v1.1", &[]).needs_extraction());
+        assert!(folder("Games/WHDLoad.zip", &["Agony"]).needs_extraction());
+        for root in ["Games/Agony.zip", "Games/Agony.7z", "Discs/Agony.ISO"] {
+            assert!(folder(root, &[]).needs_extraction(), "{root}");
         }
     }
 

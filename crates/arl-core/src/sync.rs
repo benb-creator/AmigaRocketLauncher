@@ -20,12 +20,13 @@ use arl_store::files::UserData;
 use arl_store::pegasus::PegasusFile;
 
 use crate::jobs::task::Call;
+use crate::scan::Scanner;
 use crate::{
     Context, Job, JobChange, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane, Notice,
     NoticeKind, Priority, Task, TaskContext,
 };
 
-/// What the scan of one local source needs; the `Scanner` (task T28) is made from it.
+/// What the scan of one local source needs; the `Scanner` is made from it.
 #[derive(Clone, Debug)]
 pub struct ScanOrder {
     pub source: SourceId,
@@ -99,19 +100,6 @@ impl Task for Waiting {
     }
 }
 
-/// Stands in for the `Scanner` until task T28 provides it: finds nothing.
-struct NoScanner;
-
-impl Task for NoScanner {
-    type Update = ScanUpdate;
-    type Done = ScanEnd;
-
-    fn run(self: Box<Self>, _ctx: &TaskContext<ScanUpdate>) -> ScanEnd {
-        log::warn!("scanning is not available yet");
-        Ok(())
-    }
-}
-
 /// Keeps the library, the database and the Pegasus files of the local sources in step: loads the
 /// known games of a source, runs its scan and applies what it finds, stores the user's data of
 /// games when it changes.
@@ -139,8 +127,7 @@ impl LibrarySync {
     pub(crate) fn new(ctx: &Context) -> Rc<LibrarySync> {
         let sync = Rc::new_cyclic(|this| LibrarySync {
             ctx: ctx.clone(),
-            // The `Scanner` of task T28 replaces this.
-            scanner: RefCell::new(Rc::new(|_| Scan::new(NoScanner))),
+            scanner: RefCell::new(Rc::new(|order| Scan::new(Scanner::new(order)))),
             next_game: Cell::new(1),
             next_variant: Cell::new(1),
             scans: RefCell::new(HashMap::new()),

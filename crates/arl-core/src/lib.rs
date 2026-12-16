@@ -37,6 +37,7 @@ pub use notices::{
 };
 pub use online::Online;
 pub use roms::Roms;
+pub use scan::Scanner;
 pub use session::Session;
 pub use settings::{
     AnySetting, ConfirmButton, ControllerSettings, EmulationSettings, LibrarySettings,

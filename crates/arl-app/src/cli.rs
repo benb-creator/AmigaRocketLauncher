@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use arl_core::{App, LaunchCheck, LaunchOutcome, LaunchPhase, PromptChoice, PromptKind, Startup};
-use arl_model::{Game, SourceKind, TitleKey};
+use arl_model::{Game, SourceKind, SourceState, TitleKey};
 use arl_observable::{List, ListChange, Subscriptions};
 
 /// The command line as a client of `App` without UI: notices go to standard error, prompts are answered.
@@ -50,11 +50,24 @@ impl Cli {
         for source in &local {
             sources.rescan(source);
         }
-        self.wait_until(|| self.app.jobs().running().is_empty());
+        // A source is ready once the games found are in the library, after its scan job ended.
+        self.wait_until(|| {
+            self.app.jobs().running().is_empty()
+                && sources
+                    .list()
+                    .snapshot()
+                    .iter()
+                    .all(|source| !matches!(source.state(), SourceState::Scanning { .. }))
+        });
         let mut out = io::stdout().lock();
         for source in &local {
+            // This device has no name of its own.
+            let name = match source.kind() {
+                SourceKind::Device => "This device".into(),
+                _ => source.name(),
+            };
             // A closed pipe ends the listing, nothing else.
-            if writeln!(out, "{}\t{}", source.name(), source.game_count()).is_err() {
+            if writeln!(out, "{name}\t{}", source.game_count()).is_err() {
                 break;
             }
         }

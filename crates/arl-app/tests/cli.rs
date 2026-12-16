@@ -58,10 +58,18 @@ fn list_on_an_empty_home_prints_nothing() {
 }
 
 #[test]
-fn scan_on_an_empty_home_finds_no_source() {
+fn scan_on_an_empty_home_finds_no_game_on_this_device() {
     let output = Home::new("scan").arl(&["scan"]);
     assert!(output.status.success(), "{}", text(&output.stderr));
-    assert!(output.stdout.is_empty());
+    let stdout = text(&output.stdout);
+    let lines: Vec<(&str, &str)> = stdout
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .collect();
+    assert_eq!(lines.len(), 1, "{stdout}");
+    let (name, games) = lines[0];
+    assert!(!name.is_empty());
+    assert_eq!(games, "0");
 }
 
 #[test]
