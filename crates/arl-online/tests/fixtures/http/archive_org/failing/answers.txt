@@ -1,0 +1,4 @@
+# The second list page times out; the metadata address answers with an error page instead of JSON.
+https://archive.org/services/search/v1/scrape?q=collection%3Asoftwarelibrary_amiga_pd%20AND%20mediatype%3Asoftware&fields=identifier,description,collection,oai_updatedate&count=1000 ../list-1.json
+https://archive.org/services/search/v1/scrape?q=collection%3Asoftwarelibrary_amiga_pd%20AND%20mediatype%3Asoftware&fields=identifier,description,collection,oai_updatedate&count=1000&cursor=W3siaWRlbnRpZmllclNvcnRlciI6IkdvcmRpYW5fVG9tYl8xOTkwX1hhbXBsZSJ9XQ%3D%3D !timeout
+https://archive.org/metadata/Deluxe_Galaga_v1.9_1994-04-25_Vigdal_Edgar_SW error.html

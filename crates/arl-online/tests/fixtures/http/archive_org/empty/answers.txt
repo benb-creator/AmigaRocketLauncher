@@ -1,0 +1,2 @@
+# A search index in trouble: a well-formed answer without items.
+https://archive.org/services/search/v1/scrape?q=collection%3Asoftwarelibrary_amiga_pd%20AND%20mediatype%3Asoftware&fields=identifier,description,collection,oai_updatedate&count=1000 list-1.json

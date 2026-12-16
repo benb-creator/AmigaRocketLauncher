@@ -1,0 +1,6 @@
+# The list a week later: Zyrad II has left the collection. Its metadata answer is the one archive.org
+# gave for a missing item.
+https://archive.org/services/search/v1/scrape?q=collection%3Asoftwarelibrary_amiga_pd%20AND%20mediatype%3Asoftware&fields=identifier,description,collection,oai_updatedate&count=1000 ../list-1.json
+https://archive.org/services/search/v1/scrape?q=collection%3Asoftwarelibrary_amiga_pd%20AND%20mediatype%3Asoftware&fields=identifier,description,collection,oai_updatedate&count=1000&cursor=W3siaWRlbnRpZmllclNvcnRlciI6IkdvcmRpYW5fVG9tYl8xOTkwX1hhbXBsZSJ9XQ%3D%3D ../list-2.json
+https://archive.org/services/search/v1/scrape?q=collection%3Asoftwarelibrary_amiga_pd%20AND%20mediatype%3Asoftware&fields=identifier,description,collection,oai_updatedate&count=1000&cursor=W3siaWRlbnRpZmllclNvcnRlciI6IlNjaG5lYml0el9JbmMuXzE5eHhfQ3Jld19BVl9QRF9BTU9TIn1d list-3.json
+https://archive.org/metadata/Zyrad_II_1994_Scougall_Steven_PD ../metadata-missing.json

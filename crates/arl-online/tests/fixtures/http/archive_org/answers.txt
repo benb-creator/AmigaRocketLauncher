@@ -1,0 +1,6 @@
+# Recorded from archive.org on 2026-12-16. The three list pages of 1,000, 1,000 and 206 items are cut to a
+# few items each; the metadata answer keeps 13 of its 61 files and two of its headers.
+https://archive.org/services/search/v1/scrape?q=collection%3Asoftwarelibrary_amiga_pd%20AND%20mediatype%3Asoftware&fields=identifier,description,collection,oai_updatedate&count=1000 list-1.json
+https://archive.org/services/search/v1/scrape?q=collection%3Asoftwarelibrary_amiga_pd%20AND%20mediatype%3Asoftware&fields=identifier,description,collection,oai_updatedate&count=1000&cursor=W3siaWRlbnRpZmllclNvcnRlciI6IkdvcmRpYW5fVG9tYl8xOTkwX1hhbXBsZSJ9XQ%3D%3D list-2.json
+https://archive.org/services/search/v1/scrape?q=collection%3Asoftwarelibrary_amiga_pd%20AND%20mediatype%3Asoftware&fields=identifier,description,collection,oai_updatedate&count=1000&cursor=W3siaWRlbnRpZmllclNvcnRlciI6IlNjaG5lYml0el9JbmMuXzE5eHhfQ3Jld19BVl9QRF9BTU9TIn1d list-3.json
+https://archive.org/metadata/Deluxe_Galaga_v1.9_1994-04-25_Vigdal_Edgar_SW metadata-galaga.txt
