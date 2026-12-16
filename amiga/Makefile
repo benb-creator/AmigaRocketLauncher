@@ -46,8 +46,14 @@ dist: build/arl
 	rm -rf dist && mkdir -p dist/ARL
 	cp build/arl $(wildcard scripts/*) dist/ARL/
 
-e2e:
-	@echo "make e2e runs in Amiberry from B02 on."; false
+# The local runs in Amiberry with the user's Workbench image and ROM (tools/amiga-run.sh); seldom,
+# as the machine is shared.
+e2e: dist build/e2e/wbmode
+	tests/e2e/hook.sh
+
+build/e2e/%: tests/e2e/%.c
+	@mkdir -p $(@D)
+	$(AMIGA_CC) $(AMIGA_FLAGS) -o $@ $<
 
 slave:
 	@echo "make slave builds the generic slave from B12 on."; false

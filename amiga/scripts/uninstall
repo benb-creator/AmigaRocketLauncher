@@ -1,0 +1,13 @@
+; Amiga Rocket Launcher: ARL no longer starts with the Workbench.
+; Type in a Shell: execute DH2:ARL/uninstall
+; It puts back S:User-Startup as it was before install; the file as it was with ARL stays
+; as S:User-Startup.with-arl, in case something else added lines to it since.
+FailAt 21
+If EXISTS S:User-Startup.pre-arl
+  Copy S:User-Startup S:User-Startup.with-arl
+  Copy S:User-Startup.pre-arl S:User-Startup
+  Delete >NIL: S:User-Startup.pre-arl
+  Echo "Done. ARL no longer starts with the Workbench."
+Else
+  Echo "ARL is not in S:User-Startup."
+EndIf

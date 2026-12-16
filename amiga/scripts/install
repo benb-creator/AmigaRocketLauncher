@@ -1,0 +1,21 @@
+; Amiga Rocket Launcher: makes ARL start with the Workbench of the THEA1200.
+; Type once in a Shell: execute DH2:ARL/install
+; It adds a block to S:User-Startup, once, after copying that file to S:User-Startup.pre-arl.
+; No Quit here: in a script run from another one, it would end both.
+FailAt 21
+If NOT EXISTS S:User-Startup
+  Echo >S:User-Startup NOLINE ""
+EndIf
+Search >NIL: S:User-Startup ";ARL begin" QUIET
+If WARN
+  Copy S:User-Startup S:User-Startup.pre-arl
+  Echo >>S:User-Startup ""
+  Echo >>S:User-Startup ";ARL begin"
+  Echo >>S:User-Startup "If EXISTS DH2:ARL/start"
+  Echo >>S:User-Startup "  Execute DH2:ARL/start"
+  Echo >>S:User-Startup "EndIf"
+  Echo >>S:User-Startup ";ARL end"
+  Echo "Done. ARL starts whenever the Workbench starts."
+Else
+  Echo "ARL is already in S:User-Startup."
+EndIf

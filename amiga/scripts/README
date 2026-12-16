@@ -1,0 +1,29 @@
+Amiga Rocket Launcher (ARL) on the THEA1200
+
+This folder holds ARL for the THEA1200: a game launcher that starts
+instead of the Workbench. ARL on a PC or Raspberry Pi wrote it, with the
+list of games, their pictures and WHDLoad.
+
+Once, in the THEA1200's Workbench: open the Shell (System, System,
+Shell), type   execute DH2:ARL/install   and set Options, Device options,
+Boot mode to Workbench. From then on ARL appears when the THEA1200 starts
+with this stick. "Quit to Workbench" in ARL's menu goes on to the
+Workbench.
+
+execute DH2:ARL/uninstall   takes ARL out of S:User-Startup again.
+Without this folder nothing of ARL runs; deleting ARL/start on a PC is
+enough to get the plain Workbench back.
+
+Files
+  arl          the program
+  start        run by S:User-Startup; starts arl
+  install      adds the start to S:User-Startup
+  uninstall    takes it out again
+  catalog/     the list of games, written by ARL on the PC
+  state/       favourites and recently played, written here
+
+Licences
+  Amiga Rocket Launcher: EUPL 1.2.
+  Fonts Inter and Barlow Condensed: SIL Open Font License 1.1.
+  Game descriptions from Wikipedia: CC BY-SA 4.0.
+  WHDLoad by Bert Jahn, from whdload.de; not part of ARL.
