@@ -31,9 +31,14 @@ pub enum DownloadFailure {
     NoNetwork,
     SourceNotAnswering,
     FileGone,
-    TargetFull { needed: u64, free: u64 },
-    /// A file of `size` bytes is more than the target's file system holds in one file (4 GiB on FAT).
-    FileTooLarge { size: u64 },
+    TargetFull {
+        needed: u64,
+        free: u64,
+    },
+    /// A file of `size` bytes is too large for the target (4 GiB or more on FAT).
+    FileTooLarge {
+        size: u64,
+    },
     TargetRemoved,
     FileDamaged,
     TargetReadOnly,

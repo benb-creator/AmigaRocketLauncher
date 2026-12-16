@@ -151,10 +151,7 @@ fn the_users_kickstarts_are_found_and_identified() {
         assert!(rom.path.starts_with(&folder), "{name} is used in place");
     }
     // Each machine the launcher starts most often finds its Kickstart.
-    for profile in [
-        MachineProfile::A500,
-        MachineProfile::A1200,
-    ] {
+    for profile in [MachineProfile::A500, MachineProfile::A1200] {
         assert!(set.best_for(&profile.machine()).is_some(), "{profile:?}");
     }
     app.shutdown();
