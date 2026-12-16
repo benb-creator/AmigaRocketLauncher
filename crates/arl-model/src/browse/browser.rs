@@ -153,12 +153,16 @@ impl Browser {
 
     /// Made at the first call.
     pub fn filters(&self) -> &Rc<Filters> {
-        self.filters.get_or_init(|| Filters::new(&self.library))
+        self.filters
+            .get_or_init(|| Filters::new(&self.library, &self.visibility, &self.turn))
     }
 
-    /// Made at the first call.
+    /// Made at the first call; it finds publishers and years.
     pub fn search(&self) -> &Rc<Search> {
-        self.search.get_or_init(|| Search::new(&self.library))
+        self.search.get_or_init(|| {
+            let trees = [TreeId::Publishers, TreeId::Years].map(|id| self.tree(id).clone());
+            Search::new(&self.library, &self.visibility, &trees, &self.turn)
+        })
     }
 
     /// Replaced when tree or node changes.
@@ -229,22 +233,10 @@ impl Browser {
             },
             |wanted| (wanted.tree, wanted.path),
         );
-        let filters = self.filters.get().map_or_else(Vec::new, |filters| {
-            filters
-                .list()
-                .snapshot()
-                .iter()
-                .map(|filter| {
-                    let values = filter.values().snapshot();
-                    let ticked = values.iter().filter(|value| value.ticked());
-                    (
-                        filter.id(),
-                        ticked.map(|value| value.value().clone()).collect(),
-                    )
-                })
-                .filter(|(_, ticked): &(FilterId, Vec<FacetValue>)| !ticked.is_empty())
-                .collect()
-        });
+        let filters = self
+            .filters
+            .get()
+            .map_or_else(Vec::new, |filters| filters.ticked());
         BrowserState {
             tree,
             path,
@@ -259,14 +251,11 @@ impl Browser {
     pub fn restore(&self, state: &BrowserState) {
         self.visibility.show_online().set(state.show_online);
         self.sorts.replace(state.sorts.clone());
-        if !state.filters.is_empty() {
-            for filter in self.filters().list().snapshot() {
-                let ticked = state.filters.iter().find(|(id, _)| *id == filter.id());
-                for value in filter.values().snapshot() {
-                    value.set_ticked(
-                        ticked.is_some_and(|(_, values)| values.contains(value.value())),
-                    );
-                }
+        if !state.filters.is_empty() || self.filters.get().is_some() {
+            let filters = self.filters();
+            for &id in FilterId::all() {
+                let ticked = state.filters.iter().find(|(other, _)| *other == id);
+                filters.set_ticked(id, ticked.map_or(&[], |(_, values)| values));
             }
         }
         self.wanted.replace(Some(state.clone()));
@@ -365,6 +354,9 @@ impl Browser {
         for tree in &self.every {
             tree.add(game, verdict);
         }
+        if let Some(filters) = self.filters.get() {
+            filters.update(game, None);
+        }
         if self.wanted.borrow().is_some() {
             let this = self.this.clone();
             self.turn.defer(TurnKey::new(self, 1), move || {
@@ -379,6 +371,9 @@ impl Browser {
         self.watched.borrow_mut().remove(game.id());
         for tree in &self.every {
             tree.remove(game);
+        }
+        if let Some(filters) = self.filters.get() {
+            filters.remove(game);
         }
     }
 
@@ -410,6 +405,9 @@ impl Browser {
         }
         for tree in &self.every {
             tree.update(game, change, verdict);
+        }
+        if let Some(filters) = self.filters.get() {
+            filters.update(game, change);
         }
         self.view.get().refresh(game);
     }
@@ -464,7 +462,7 @@ pub(crate) mod tests {
     };
 
     /// xorshift64*: the same games in every run.
-    pub(crate) struct Random(u64);
+    pub(crate) struct Random(pub(crate) u64);
 
     impl Random {
         fn next(&mut self) -> u64 {
@@ -474,15 +472,15 @@ pub(crate) mod tests {
             self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
         }
 
-        fn below(&mut self, n: usize) -> usize {
+        pub(crate) fn below(&mut self, n: usize) -> usize {
             (self.next() % n.max(1) as u64) as usize
         }
 
-        fn chance(&mut self, percent: u64) -> bool {
+        pub(crate) fn chance(&mut self, percent: u64) -> bool {
             self.next() % 100 < percent
         }
 
-        fn pick<T: Clone>(&mut self, items: &[T]) -> T {
+        pub(crate) fn pick<T: Clone>(&mut self, items: &[T]) -> T {
             items[self.below(items.len())].clone()
         }
     }
@@ -590,7 +588,7 @@ pub(crate) mod tests {
         "Dreams", "Sensible", "Soccer", "Elite", "Ultima", "Beast", "Lemmings",
     ];
 
-    struct Generator {
+    pub(crate) struct Generator {
         random: Random,
         next_game: u32,
         next_variant: u32,
@@ -599,7 +597,7 @@ pub(crate) mod tests {
     }
 
     impl Generator {
-        fn new() -> Generator {
+        pub(crate) fn new() -> Generator {
             Generator {
                 random: Random(0x9e37_79b9_7f4a_7c15),
                 next_game: 0,
@@ -683,7 +681,7 @@ pub(crate) mod tests {
             }
         }
 
-        fn add(&mut self, library: &Library) -> Rc<Game> {
+        pub(crate) fn add(&mut self, library: &Library) -> Rc<Game> {
             self.next_game += 1;
             let title = self.title();
             let copies: Vec<_> = (0..1 + self.random.below(2))
@@ -742,7 +740,7 @@ pub(crate) mod tests {
         }
 
         /// One random change of the library, a game, a tick, the switch or the filter.
-        fn change(&mut self, library: &Library, browser: &Browser, turn: &Turn) {
+        pub(crate) fn change(&mut self, library: &Library, browser: &Browser, turn: &Turn) {
             let games = library.games();
             let game = games.get(self.random.below(games.len())).unwrap();
             let copies = game.variants().snapshot();
