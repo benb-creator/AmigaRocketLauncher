@@ -73,9 +73,11 @@ version = "0.1.0"
 dependencies = [
  "arl-core",
  "arl-emulator",
+ "arl-media",
  "arl-model",
  "arl-observable",
  "arl-platform",
+ "arl-testkit",
 ]
 
 [[package]]

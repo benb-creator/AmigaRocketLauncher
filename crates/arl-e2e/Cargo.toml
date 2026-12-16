@@ -12,6 +12,8 @@ arl-model.workspace = true
 arl-emulator.workspace = true
 arl-platform.workspace = true
 arl-core.workspace = true
+arl-media.workspace = true
+arl-testkit.workspace = true
 
 [lints]
 workspace = true
