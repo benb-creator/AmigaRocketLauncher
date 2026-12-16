@@ -160,3 +160,16 @@ Do not pursue: Pandory-style exploits, firmware-update files, UART/FEL (out of s
 6. RGL's RTG driver API and depth; `Version picture.datatype` on the device.
 7. Does RGL's WHDLoad copy run from Workbench outside its booter?
 8. Will RGL publish the GPL source and fix `uae-configuration` (AGS contact)? Re-check https://github.com/retro-games-ltd.
+
+## 9. Result of the user's test (2026-12-16)
+
+The user ran `execute DH2:probe` (tools/thea1200-probe) on their THEA1200 in Workbench mode:
+
+| Command | RC | Output |
+|---|---|---|
+| `host-config get *` | 10 | `Amiberry could not read its configuration (code 0)` |
+| `host-run sh DH2:ARL-Probe/arl-probe.sh` | 10 | `Failed to run on host: sh` |
+
+- `uae.resource` exists (otherwise RC 2), but host execution is refused: Native Code is off or compiled out, as on THEA500 Mini. **Route A (native Linux program started from Workbench via Host-Tools) is closed** with the device's default settings. `arl-probe.txt` was not written.
+- `host-config` cannot read the emulator configuration either, which matches AGS's note that RGL changed this interface.
+- `S:Startup-Sequence` on the THEA1200's Workbench is Cloanto's Amiga Forever edition (`Startup-Sequence_HardDrive 46.1 (20.6.11)`). It runs `S:User-Startup` if present, then `S:AFShared-Startup`, then `LoadWB`. So **an `S:User-Startup` hook in the stick's System image starts a program at boot (route B works as designed).**
