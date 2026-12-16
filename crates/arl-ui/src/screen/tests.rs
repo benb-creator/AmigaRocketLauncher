@@ -851,6 +851,81 @@ fn a_click_on_a_hint_does_what_it_says() {
 }
 
 #[test]
+fn full_screens_with_a_parent_have_a_back_button() {
+    use crate::screen::controllers::ControllersScreen;
+    use crate::screen::help::HelpScreen;
+    use crate::screen::reader::Reader;
+    use crate::screen::search::SearchScreen;
+    use crate::screen::settings::tests::Bench;
+    use crate::screen::settings::{LogScreen, SettingsScreen};
+    use crate::screen::viewer::ImageViewer;
+    use crate::widget::back::BackButton;
+    let mut bench = Bench::new("navigation-back-buttons");
+    let ui = &mut bench.ui;
+    let titled = BackButton::beside_title(96.0, theme::DISPLAY_L);
+    let picture: std::sync::Arc<std::path::Path> = std::path::Path::new("/nowhere/a.png").into();
+    let check = |ui: &mut Ui, name: &str, mut screen: Box<dyn Screen>, (x, y): (f32, f32)| {
+        screen.enter(ui);
+        // Settings' sections slide in.
+        let mut scene = std::mem::take(ui.scene());
+        let start = Instant::now();
+        ui.animator().advance(start, &mut scene);
+        ui.animator()
+            .advance(start + Duration::from_secs(1), &mut scene);
+        *ui.scene() = scene;
+        screen.act(&Action::Point(x + 10.0, y + 10.0), ui);
+        let clicked = screen.act(&Action::Click, ui);
+        assert!(matches!(clicked, Transition::Pop), "{name}");
+    };
+    let screen = Box::new(SearchScreen::new(ui, ""));
+    check(ui, "search", screen, BackButton::PLACE);
+    let screen = Box::new(Reader::text("Manual", "Fire to jump."));
+    check(ui, "reader", screen, BackButton::PLACE);
+    let screen = Box::new(ImageViewer::new(vec![picture], 0));
+    check(ui, "viewer", screen, BackButton::PLACE);
+    let screen = Box::new(HelpScreen::new(ui));
+    check(ui, "help", screen, titled);
+    let screen = Box::new(LogScreen::new(ui));
+    check(ui, "log", screen, titled);
+    let screen = Box::new(ControllersScreen::new(ui));
+    check(ui, "controllers", screen, titled);
+    let screen = Box::new(SettingsScreen::new(ui));
+    check(ui, "settings", screen, (theme::SAFE_X, 106.0));
+}
+
+#[test]
+fn a_panel_has_a_back_button_above_its_first_row() {
+    let mut ui = TestHost::new("navigation-panel-back");
+    let root = ui.scene().root();
+    let mut panel = Panel::new(&mut ui, root, Side::Right, 600.0, "View", None);
+    panel.add_back(&mut ui);
+    panel.open(&mut ui);
+    finish(&mut ui.kit);
+    let first = panel.add_row(&mut ui, "Browse by");
+    panel.add_row(&mut ui, "Sort by");
+    panel.push_list(&mut ui, "Browse by");
+    panel.add_row(&mut ui, "Genres");
+    // Up from the first row: the Back button; A on it goes back a level and keeps the focus.
+    assert_eq!(panel.act(&Action::Up, &mut ui), PanelEvent::Used);
+    assert!(panel.back_focused());
+    assert_eq!(panel.act(&Action::Accept, &mut ui), PanelEvent::Used);
+    assert_eq!(panel.depth(), 1);
+    assert!(panel.back_focused());
+    // Down gives the focus back to the row; at the top level A on the button closes.
+    panel.act(&Action::Down, &mut ui);
+    assert!(!panel.back_focused());
+    assert_eq!(panel.focus(), Some(first));
+    panel.act(&Action::Up, &mut ui);
+    assert_eq!(panel.act(&Action::Accept, &mut ui), PanelEvent::Close);
+    // A click on it closes too.
+    finish(&mut ui.kit);
+    let x = ui.node(panel.root()).x + 40.0 + 10.0;
+    panel.act(&Action::Point(x, 120.0), &mut ui);
+    assert!(panel.back_focused());
+    assert_eq!(panel.act(&Action::Click, &mut ui), PanelEvent::Close);
+}
+
+#[test]
 fn a_long_path_folds_its_middle_parts_next_to_the_tree() {
     use crate::widget::location::{LocationLine, Spot};
     let mut ui = TestHost::new("navigation-path");

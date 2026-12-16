@@ -16,6 +16,7 @@ use crate::screen::{Hint, Screen, Transition, canvas_width};
 use crate::text::{Label, Picture, Stage};
 use crate::texts::Word;
 use crate::texture::{ImagePriority, ImageRequest, ImageSource, ImageState};
+use crate::widget::back::{BackButton, BackUse};
 use crate::widget::button::{add_rect, set_area, set_position};
 use crate::{Action, NodeId, NodeKind, Recipe, theme};
 
@@ -48,6 +49,7 @@ pub struct Reader {
 
 struct Nodes {
     root: NodeId,
+    back: BackButton,
     /// Scrolls in a group that clips it below the title.
     content: NodeId,
     title: Label,
@@ -274,9 +276,11 @@ impl<U: Player + 'static> Screen<U> for Reader {
             );
             scene.node(window).clip = true;
             let content = scene.add(window, NodeKind::Group);
+            let back = BackButton::new(scene, root, BackButton::PLACE);
             title.set_text(ui, &self.title, None);
             self.nodes = Some(Nodes {
                 root,
+                back,
                 content,
                 title,
                 counter,
@@ -330,6 +334,15 @@ impl<U: Player + 'static> Screen<U> for Reader {
     fn act(&mut self, action: &Action, ui: &mut U) -> Transition<U> {
         let screen = Self::BOTTOM - Self::TOP - Self::STEP;
         let pages = matches!(self.body, Body::Pages(_));
+        // Up at the top of the text reaches the Back button.
+        let at_top = self.scroll <= 0.0;
+        if let Some(nodes) = &mut self.nodes {
+            match nodes.back.act(action, ui, at_top) {
+                BackUse::Back => return Transition::Pop,
+                BackUse::Used => return Transition::Stay,
+                BackUse::Pass => {}
+            }
+        }
         match action {
             Action::Up => self.scroll_by(ui, -Self::STEP),
             Action::Down => self.scroll_by(ui, Self::STEP),
@@ -358,6 +371,13 @@ impl<U: Player + 'static> Screen<U> for Reader {
     fn hints(&self) -> Vec<Hint> {
         let [scroll, fit, previous, next, close] = self.words;
         let hint = |action, label| Hint { action, label };
+        if self
+            .nodes
+            .as_ref()
+            .is_some_and(|nodes| nodes.back.is_focused())
+        {
+            return vec![hint(Action::Accept, close), hint(Action::Back, close)];
+        }
         let mut hints = vec![hint(Action::Up, scroll), hint(Action::Down, scroll)];
         if let Body::Pages(pages) = &self.body {
             hints.push(hint(Action::Accept, fit));

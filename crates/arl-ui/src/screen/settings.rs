@@ -21,6 +21,7 @@ use crate::bind::Watch;
 use crate::text::Label;
 use crate::texts::{Texts, Word};
 use crate::texture::Icon;
+use crate::widget::back::{BackButton, BackUse};
 use crate::widget::button::{add_rect, set_position};
 use crate::widget::folder_picker::FolderPicker;
 use crate::widget::panel::{Panel, PanelEvent, Side as Edge};
@@ -206,6 +207,7 @@ impl SettingsScreen {
         let root = scene.add(parent, NodeKind::Group);
         let title = texts.get(Word::Settings);
         let mut sections = Panel::new(ui, root, Edge::Left, Self::SECTIONS_WIDTH, title, None);
+        sections.add_back(ui);
         for section in Section::ALL {
             let at = sections.add_row(ui, texts.get(section.word()));
             sections.row(at).set_icon(ui, Some(section.icon()));
@@ -799,13 +801,16 @@ impl SettingsScreen {
     }
 
     fn act_on_sections(&mut self, action: &Action, ui: &mut Ui) -> Transition {
+        let on_back = self.sections.back_focused();
         match action {
             Action::Back => return Transition::Pop,
-            Action::Right | Action::Accept => self.set_side(ui, Side::Options),
+            Action::Right | Action::Accept if !on_back => self.set_side(ui, Side::Options),
+            // The Back button: A, or a click on it.
             _ => match self.sections.act(action, ui) {
                 PanelEvent::Chosen(_) => self.set_side(ui, Side::Options),
                 PanelEvent::Pass => return Transition::Pass,
-                PanelEvent::Used | PanelEvent::Close => {}
+                PanelEvent::Close => return Transition::Pop,
+                PanelEvent::Used => {}
             },
         }
         let focus = self.sections.focus().unwrap_or(0);
@@ -915,6 +920,9 @@ impl Screen for SettingsScreen {
         };
         let mut hints = Vec::new();
         match self.side {
+            Side::Sections if self.sections.back_focused() => {
+                hints.push(hint(Action::Accept, Word::Back))
+            }
             Side::Sections => hints.push(hint(Action::Accept, Word::Open)),
             Side::Options => {
                 let row = self.options.focus().and_then(|at| self.lines.get(at));
@@ -942,6 +950,7 @@ impl Screen for SettingsScreen {
 pub struct LogScreen {
     texts: Texts,
     root: NodeId,
+    back: BackButton,
     title: Label,
     lines: Vec<String>,
     /// One per line on the screen.
@@ -972,9 +981,11 @@ impl LogScreen {
             theme::BG,
             [0.0, 0.0, theme::MAX_WIDTH, theme::HEIGHT],
         );
+        let place = BackButton::beside_title(Self::TITLE_Y, theme::DISPLAY_L);
+        let back = BackButton::new(scene, root, place);
         let mut title = Label::new(scene, root, theme::DISPLAY_L, Fit::default());
         title.set_text(ui, texts.get(Word::Log), None);
-        set_position(ui.scene(), title.root(), theme::SAFE_X, Self::TITLE_Y);
+        set_position(ui.scene(), title.root(), BackButton::TITLE_X, Self::TITLE_Y);
         let fit = Fit {
             width,
             lines: 1,
@@ -994,6 +1005,7 @@ impl LogScreen {
             top: lines.len().saturating_sub(Self::SHOWN),
             texts,
             root,
+            back,
             title,
             lines,
             labels,
@@ -1042,6 +1054,11 @@ impl Screen for LogScreen {
     }
 
     fn act(&mut self, action: &Action, ui: &mut Ui) -> Transition {
+        match self.back.act(action, ui, self.top == 0) {
+            BackUse::Back => return Transition::Pop,
+            BackUse::Used => return Transition::Stay,
+            BackUse::Pass => {}
+        }
         let page = Self::SHOWN as isize;
         let by = match action {
             Action::Up => -1,
@@ -1060,16 +1077,22 @@ impl Screen for LogScreen {
     }
 
     fn hints(&self) -> Vec<Hint> {
-        [
-            (Action::Up, Word::Scroll),
-            (Action::Down, Word::Scroll),
-            (Action::Back, Word::Back),
-        ]
-        .map(|(action, word)| Hint {
-            action,
-            label: self.texts.get(word),
-        })
-        .to_vec()
+        let hints = match self.back.is_focused() {
+            true => [(Action::Accept, Word::Back), (Action::Back, Word::Back)].to_vec(),
+            false => [
+                (Action::Up, Word::Scroll),
+                (Action::Down, Word::Scroll),
+                (Action::Back, Word::Back),
+            ]
+            .to_vec(),
+        };
+        hints
+            .into_iter()
+            .map(|(action, word)| Hint {
+                action,
+                label: self.texts.get(word),
+            })
+            .collect()
     }
 }
 

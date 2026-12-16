@@ -13,6 +13,7 @@ use crate::screen::{Hint, Screen, Transition, canvas_width};
 use crate::text::{Label, Picture};
 use crate::texts::Word;
 use crate::texture::{ImagePriority, ImageRequest, ImageSource, ImageState};
+use crate::widget::back::{BackButton, BackUse};
 use crate::widget::button::{add_rect, set_area, set_position};
 use crate::{Action, NodeId, NodeKind, Recipe, theme};
 
@@ -30,6 +31,7 @@ struct Nodes {
     root: NodeId,
     shown: Shown,
     counter: Label,
+    back: BackButton,
 }
 
 /// The picture shown, in its own group that slides.
@@ -188,10 +190,12 @@ impl<U: Player + 'static> Screen<U> for ImageViewer {
             let x = width - theme::SAFE_X - counter.size().0;
             set_position(ui.scene(), counter.root(), x, theme::SAFE_Y);
             let shown = self.add(ui, root, 0.0);
+            let back = BackButton::new(ui.scene(), root, BackButton::PLACE);
             self.nodes = Some(Nodes {
                 root,
                 shown,
                 counter,
+                back,
             });
         }
         let root = Screen::<U>::root(self);
@@ -217,6 +221,13 @@ impl<U: Player + 'static> Screen<U> for ImageViewer {
     }
 
     fn act(&mut self, action: &Action, ui: &mut U) -> Transition<U> {
+        if let Some(nodes) = &mut self.nodes {
+            match nodes.back.act(action, ui, true) {
+                BackUse::Back => return Transition::Pop,
+                BackUse::Used => return Transition::Stay,
+                BackUse::Pass => {}
+            }
+        }
         match action {
             Action::Left | Action::PreviousSection => self.flip(ui, false),
             Action::Right | Action::NextSection => self.flip(ui, true),
@@ -239,6 +250,17 @@ impl<U: Player + 'static> Screen<U> for ImageViewer {
             false => exact,
         };
         let mut hints = Vec::new();
+        if self
+            .nodes
+            .as_ref()
+            .is_some_and(|nodes| nodes.back.is_focused())
+        {
+            hints.push(Hint {
+                action: Action::Accept,
+                label: close,
+            });
+            return hints;
+        }
         if self.pictures.len() > 1 {
             hints.push(Hint {
                 action: Action::Left,
@@ -286,5 +308,9 @@ mod tests {
         assert_eq!(viewer.shown(), (1, true));
         assert_eq!(viewer.nodes.as_ref().unwrap().counter.text(), "2 / 3");
         assert!(matches!(act(&mut viewer, Action::Back), Transition::Pop));
+        // The Back button: Up takes the focus, A goes back.
+        act(&mut viewer, Action::Up);
+        assert!(matches!(act(&mut viewer, Action::Accept), Transition::Pop));
+        assert_eq!(viewer.shown(), (1, true));
     }
 }

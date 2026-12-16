@@ -19,6 +19,7 @@ use super::{Hint, Screen, Transition, canvas_width};
 use crate::anim::{Animation, Target};
 use crate::text::{Label, Stage};
 use crate::texts::{Texts, Word};
+use crate::widget::back::{BackButton, BackUse};
 use crate::widget::button::{Button, Look, add_rect, set_position};
 use crate::{Action, GamepadInfo, InputDevice, NodeId, NodeKind, Scene, Ui, theme};
 
@@ -257,6 +258,29 @@ fn add_label(ui: &mut Ui, parent: NodeId, style: TextStyle, y: f32) -> Label {
     label
 }
 
+/// The page's title in display style, after the Back button.
+fn add_title(ui: &mut Ui, parent: NodeId, text: &str) -> (BackButton, Label) {
+    let place = BackButton::beside_title(TITLE_Y, theme::DISPLAY_L);
+    let back = BackButton::new(ui.scene(), parent, place);
+    let mut title = add_label(ui, parent, theme::DISPLAY_L, TITLE_Y);
+    title.set_text(ui, text, None);
+    ui.scene().node(title.root()).x = BackButton::TITLE_X;
+    (back, title)
+}
+
+/// The Back button of a page whose pad buttons are tested or remapped: only for the pointer.
+fn act_on_back(back: &mut BackButton, action: &Action, ui: &mut Ui) -> Option<Transition> {
+    if !matches!(action, Action::Point(..) | Action::Click) {
+        back.set_focus(ui, false);
+        return None;
+    }
+    match back.act(action, ui, false) {
+        BackUse::Back => Some(Transition::Pop),
+        BackUse::Used => Some(Transition::Stay),
+        BackUse::Pass => None,
+    }
+}
+
 /// A full-screen page with a plain background.
 fn add_page(ui: &mut Ui) -> NodeId {
     let scene = ui.scene();
@@ -294,6 +318,7 @@ pub struct ControllersScreen {
     texts: Texts,
     confirm: ConfirmButton,
     root: NodeId,
+    back: BackButton,
     title: Label,
     /// The connected pads.
     pads: Label,
@@ -313,8 +338,7 @@ impl ControllersScreen {
         let confirm = ui.app().settings().controllers.confirm_with.value().get();
         let xbox = ui.input().device().get() == InputDevice::Xbox;
         let root = add_page(ui);
-        let mut title = add_label(ui, root, theme::DISPLAY_L, TITLE_Y);
-        title.set_text(ui, texts.get(Word::TestControllers), None);
+        let (back, title) = add_title(ui, root, texts.get(Word::TestControllers));
         let mut pads = add_label(ui, root, theme::BODY, PADS_Y);
         pads.set_colour(ui.scene(), theme::TEXT_DIM);
         let pad = PadDrawing::new(ui, root, (theme::SAFE_X, PAD_Y), xbox);
@@ -337,6 +361,7 @@ impl ControllersScreen {
             texts,
             confirm,
             root,
+            back,
             title,
             pads,
             pad,
@@ -402,6 +427,9 @@ impl Screen for ControllersScreen {
     }
 
     fn act(&mut self, action: &Action, ui: &mut Ui) -> Transition {
+        if let Some(transition) = act_on_back(&mut self.back, action, ui) {
+            return transition;
+        }
         match action {
             Action::Back if self.closing => return Transition::Pop,
             Action::Fullscreen => return Transition::Pass,
@@ -601,6 +629,7 @@ pub struct RemapScreen {
     /// The pad's mappings found; none: it cannot be remapped here.
     mappings: Vec<PadMapping>,
     root: NodeId,
+    back: BackButton,
     title: Label,
     prompt: Label,
     pad: PadDrawing,
@@ -626,8 +655,7 @@ impl RemapScreen {
         let confirm = ui.app().settings().controllers.confirm_with.value().get();
         let mappings = files.find(pad);
         let root = add_page(ui);
-        let mut title = add_label(ui, root, theme::DISPLAY_L, TITLE_Y);
-        title.set_text(ui, &texts.fill(Word::RemapPad, &[&pad.name]), None);
+        let (back, title) = add_title(ui, root, &texts.fill(Word::RemapPad, &[&pad.name]));
         let drawing = PadDrawing::new(ui, root, (theme::SAFE_X, PAD_Y), false);
         let prompt = add_label(ui, root, theme::HEADING, TEXT_Y);
         let mut screen = RemapScreen {
@@ -636,6 +664,7 @@ impl RemapScreen {
             files,
             mappings,
             root,
+            back,
             title,
             prompt,
             pad: drawing,
@@ -769,6 +798,9 @@ impl Screen for RemapScreen {
             ui.input().device().get(),
             InputDevice::Keyboard | InputDevice::Mouse
         );
+        if let Some(transition) = act_on_back(&mut self.back, action, ui) {
+            return transition;
+        }
         match action {
             Action::Back if !pad => return Transition::Pop,
             Action::Fullscreen => return Transition::Pass,

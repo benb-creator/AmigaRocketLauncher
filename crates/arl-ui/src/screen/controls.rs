@@ -15,6 +15,7 @@ use crate::screen::launch::Player;
 use crate::screen::{Hint, Screen, Transition, canvas_width};
 use crate::text::Label;
 use crate::texts::{Texts, Word};
+use crate::widget::back::{BackButton, BackUse};
 use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
 use crate::{Action, NodeId, NodeKind, theme};
 
@@ -37,6 +38,7 @@ pub struct ControlsSheet {
 
 struct Nodes {
     root: NodeId,
+    back: BackButton,
     title: Label,
     buttons: Vec<Button>,
     /// The labels of the tab shown.
@@ -240,9 +242,11 @@ impl<U: Player + 'static> Screen<U> for ControlsSheet {
             let root = scene.add(parent, NodeKind::Group);
             set_area(scene, root, [0.0, 0.0, width, theme::HEIGHT]);
             add_rect(scene, root, theme::BG, [0.0, 0.0, width, theme::HEIGHT]);
+            let place = BackButton::beside_title(Self::TITLE_Y, theme::DISPLAY_L);
+            let back = BackButton::new(scene, root, place);
             let mut title = Label::new(scene, root, theme::DISPLAY_L, Fit::default());
             title.set_text(ui, title_word, None);
-            set_position(ui.scene(), title.root(), theme::SAFE_X, Self::TITLE_Y);
+            set_position(ui.scene(), title.root(), BackButton::TITLE_X, Self::TITLE_Y);
             let mut x = theme::SAFE_X;
             let buttons = names
                 .into_iter()
@@ -260,6 +264,7 @@ impl<U: Player + 'static> Screen<U> for ControlsSheet {
             ui.scene().node(pad.root()).scale = Self::PAD_SCALE;
             self.nodes = Some(Nodes {
                 root,
+                back,
                 title,
                 buttons,
                 table,
@@ -295,6 +300,22 @@ impl<U: Player + 'static> Screen<U> for ControlsSheet {
     }
 
     fn act(&mut self, action: &Action, ui: &mut U) -> Transition<U> {
+        // Nothing is above the tabs: Up reaches the Back button; the tab shown looks focused again
+        // when the button lets the focus go.
+        if let Some(nodes) = &mut self.nodes {
+            let used = nodes.back.act(action, ui, true);
+            let on_back = nodes.back.is_focused();
+            if let Some(tab) = nodes.buttons.get_mut(self.tab)
+                && on_back == tab.is_focused()
+            {
+                tab.set_focus(ui, !on_back);
+            }
+            match used {
+                BackUse::Back => return Transition::Pop,
+                BackUse::Used => return Transition::Stay,
+                BackUse::Pass => {}
+            }
+        }
         match action {
             Action::Left | Action::PreviousSection => self.set_tab(ui, self.tab.saturating_sub(1)),
             Action::Right | Action::NextSection => self.set_tab(ui, self.tab + 1),
@@ -318,7 +339,16 @@ impl<U: Player + 'static> Screen<U> for ControlsSheet {
     fn hints(&self) -> Vec<Hint> {
         let [device, close] = self.words;
         let mut hints = Vec::new();
-        if self.tabs.len() > 1 {
+        if self
+            .nodes
+            .as_ref()
+            .is_some_and(|nodes| nodes.back.is_focused())
+        {
+            hints.push(Hint {
+                action: Action::Accept,
+                label: close,
+            });
+        } else if self.tabs.len() > 1 {
             hints.push(Hint {
                 action: Action::Left,
                 label: device,
@@ -358,6 +388,13 @@ mod tests {
         let ui = &mut bench.ui;
         Screen::<Ui>::enter(&mut sheet, ui);
         assert_eq!(sheet.device(), ControlDevice::Joystick);
+        // Up reaches the Back button above the tabs; A on it closes the sheet.
+        Screen::<Ui>::act(&mut sheet, &Action::Up, ui);
+        assert_eq!(Screen::<Ui>::hints(&sheet)[0].action, Action::Accept);
+        assert!(matches!(
+            Screen::<Ui>::act(&mut sheet, &Action::Accept, ui),
+            Transition::Pop
+        ));
         let lines = sheet.lines();
         assert!(lines.iter().any(|line| line.contains("D-pad moves")));
         assert!(

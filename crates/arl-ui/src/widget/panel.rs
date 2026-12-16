@@ -1,13 +1,15 @@
-//! `Panel`: the shell of the side panels (Browse by, View, Menu, Activity, version list, game chooser):
-//! the surface at a screen edge, a title, a list of rows that may open sub-lists, focus, scrolling, and
-//! the slide in and out (`ux.md` 2.2, 2.3, 2.8; `ux.md` 4, row 10). The overlay that uses it fills the
-//! lists and decides what a chosen row does.
+//! `Panel`: the shell of the side panels (View, Menu, Activity, version list, game chooser, emulator
+//! settings) and of Settings' sections: the surface at a screen edge, the Back button and a title, a
+//! list of rows that may open sub-lists, focus, scrolling, and the slide in and out (`ux.md` 2.3, 2.8,
+//! 2.13; `ux.md` 4, row 10). The overlay that uses it fills the lists and decides what a chosen row
+//! does.
 
 use arl_media::text::Fit;
 
 use crate::anim::{Animation, Target, Timeline};
 use crate::screen::canvas_width;
 use crate::text::{Label, Stage};
+use crate::widget::back::BackButton;
 use crate::widget::button::{add_rect, set_area, set_position};
 use crate::widget::row::Row;
 use crate::widget::switch::Switch;
@@ -43,6 +45,8 @@ pub struct Panel {
     overlay: bool,
     root: NodeId,
     lists: Vec<List>,
+    /// Left of the title, once added; A on it does what B does.
+    back: Option<BackButton>,
     /// The last pointer position, in canvas units.
     pointer: (f32, f32),
 }
@@ -156,6 +160,7 @@ impl Panel {
             overlay: false,
             root,
             lists: Vec::new(),
+            back: None,
             pointer: (-1.0, -1.0),
         };
         let closed = panel.closed_x(scene);
@@ -172,6 +177,25 @@ impl Panel {
     /// Marks the panel as one over the screen, before its rows are added.
     pub fn set_overlay(&mut self) {
         self.overlay = true;
+    }
+
+    /// Adds the Back button left of the title, which moves right; Up from the first row focuses it.
+    pub fn add_back(&mut self, stage: &mut impl Stage) {
+        let place = (
+            self.content_x(),
+            Self::TITLE_Y + (theme::HEADING.line - BackButton::SIZE) / 2.0,
+        );
+        self.back = Some(BackButton::new(stage.scene(), self.root, place));
+        let (x, fit) = (self.title_x(), self.title_fit());
+        for list in &mut self.lists {
+            list.title.set_fit(stage, fit.clone());
+            stage.scene().node(list.title.root()).x = x;
+        }
+    }
+
+    /// Whether the Back button has the focus.
+    pub fn back_focused(&self) -> bool {
+        self.back.as_ref().is_some_and(BackButton::is_focused)
     }
 
     /// 1 at the top level, more in sub-lists.
@@ -387,6 +411,9 @@ impl Panel {
             Side::Left => Action::Right,
             Side::Right => Action::Left,
         };
+        if let Some(event) = self.act_on_back(action, stage) {
+            return event;
+        }
         match action {
             Action::Up => self.move_focus(stage, -1),
             Action::Down => self.move_focus(stage, 1),
@@ -429,10 +456,79 @@ impl Panel {
     }
 
     fn back(&mut self, stage: &mut impl Stage) -> PanelEvent {
-        if self.pop_list(stage) {
-            PanelEvent::Used
-        } else {
-            PanelEvent::Close
+        if !self.pop_list(stage) {
+            return PanelEvent::Close;
+        }
+        // The Back button keeps the focus: A, A climbs.
+        if self.back_focused() {
+            self.show_item_focus(stage, false);
+        }
+        PanelEvent::Used
+    }
+
+    /// What the Back button makes of an action: Up from the first row focuses it; while focused, A
+    /// goes back and Down leaves it; the pointer focuses it and a click on it goes back. None: the
+    /// action is the list's.
+    fn act_on_back(&mut self, action: &Action, stage: &mut impl Stage) -> Option<PanelEvent> {
+        let back = self.back.as_ref()?;
+        let focused = back.is_focused();
+        let (x, y) = self.pointer;
+        let panel_x = stage.scene().get(self.root).map_or(0.0, |root| root.x);
+        let over = |pointer: (f32, f32), scene: &Scene| {
+            back.contains(scene, (pointer.0 - panel_x, pointer.1))
+        };
+        match action {
+            Action::Up if !focused => {
+                let list = self.top();
+                let first = (0..list.items.len()).find(|&at| list.items[at].item.can_focus());
+                if list.focus.is_some() && list.focus != first {
+                    return None;
+                }
+                self.set_back_focus(stage, true);
+            }
+            Action::Up => {}
+            Action::Accept if focused => {
+                if let Some(back) = &self.back {
+                    back.press(stage);
+                }
+                return Some(self.back(stage));
+            }
+            Action::Point(px, py) => {
+                self.pointer = (*px, *py);
+                let on = over(self.pointer, stage.scene());
+                if on != focused {
+                    self.set_back_focus(stage, on);
+                }
+                if !on {
+                    return None;
+                }
+            }
+            Action::Click if over((x, y), stage.scene()) => return Some(self.back(stage)),
+            Action::Back => return None,
+            _ if focused => {
+                self.set_back_focus(stage, false);
+                return match action {
+                    Action::Down => Some(PanelEvent::Used),
+                    _ => None,
+                };
+            }
+            _ => return None,
+        }
+        Some(PanelEvent::Used)
+    }
+
+    /// Focuses the Back button, the focused row looking unfocused meanwhile, or gives the focus back.
+    fn set_back_focus(&mut self, stage: &mut impl Stage, focused: bool) {
+        if let Some(back) = &mut self.back {
+            back.set_focus(stage, focused);
+        }
+        self.show_item_focus(stage, !focused);
+    }
+
+    fn show_item_focus(&mut self, stage: &mut impl Stage, shown: bool) {
+        let list = self.top_mut();
+        if let Some(at) = list.focus {
+            list.items[at].item.set_focus(stage, shown);
         }
     }
 
@@ -487,7 +583,7 @@ impl Panel {
             lines: 1,
             ..Fit::default()
         };
-        let mut title_label = Label::new(scene, root, theme::HEADING, fit.clone());
+        let mut title_label = Label::new(scene, root, theme::HEADING, self.title_fit());
         let mut trail_label = Label::new(scene, root, theme::META, fit);
         trail_label.set_colour(scene, theme::TEXT_DIM);
         let body = scene.add(root, NodeKind::Group);
@@ -498,7 +594,7 @@ impl Panel {
         title_label.set_text(stage, title, None);
         trail_label.set_text(stage, trail, None);
         let scene = stage.scene();
-        set_position(scene, title_label.root(), x, Self::TITLE_Y);
+        set_position(scene, title_label.root(), self.title_x(), Self::TITLE_Y);
         set_position(scene, trail_label.root(), x, Self::TRAIL_Y);
         List {
             root,
@@ -530,6 +626,23 @@ impl Panel {
 
     fn content_width(&self) -> f32 {
         self.width - theme::SAFE_X - Self::INNER
+    }
+
+    /// One line up to the content's end.
+    fn title_fit(&self) -> Fit {
+        Fit {
+            width: self.content_width() - (self.title_x() - self.content_x()),
+            lines: 1,
+            ..Fit::default()
+        }
+    }
+
+    /// The title starts after the Back button, as the Library's path does.
+    fn title_x(&self) -> f32 {
+        match self.back {
+            Some(_) => self.content_x() + BackButton::TITLE_X - theme::SAFE_X,
+            None => self.content_x(),
+        }
     }
 
     /// The x of the panel outside the canvas.

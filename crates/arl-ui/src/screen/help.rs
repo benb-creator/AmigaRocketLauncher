@@ -8,6 +8,7 @@ use super::{Hint, Screen, Transition, canvas_width};
 use crate::anim::{Animation, Target};
 use crate::text::Label;
 use crate::texts::{Texts, Word};
+use crate::widget::back::{BackButton, BackUse};
 use crate::widget::button::{Button, Look, add_rect, set_position};
 use crate::{Action, InputDevice, NodeId, NodeKind, Ui, theme};
 
@@ -16,6 +17,7 @@ pub struct HelpScreen {
     texts: Texts,
     confirm: ConfirmButton,
     root: NodeId,
+    back: BackButton,
     title: Label,
     /// One per device of `DEVICES`; the one shown has the focus.
     tabs: Vec<Button>,
@@ -53,9 +55,11 @@ impl HelpScreen {
             theme::BG,
             [0.0, 0.0, theme::MAX_WIDTH, theme::HEIGHT],
         );
+        let place = BackButton::beside_title(Self::TITLE_Y, theme::DISPLAY_L);
+        let back = BackButton::new(scene, root, place);
         let mut title = Label::new(scene, root, theme::DISPLAY_L, Fit::default());
         title.set_text(ui, texts.get(Word::Help), None);
-        set_position(ui.scene(), title.root(), theme::SAFE_X, Self::TITLE_Y);
+        set_position(ui.scene(), title.root(), BackButton::TITLE_X, Self::TITLE_Y);
         let mut x = theme::SAFE_X;
         let tabs = Self::DEVICES
             .iter()
@@ -77,6 +81,7 @@ impl HelpScreen {
             texts,
             confirm,
             root,
+            back,
             title,
             tabs,
             tab: 0,
@@ -224,6 +229,18 @@ impl Screen for HelpScreen {
 
     fn act(&mut self, action: &Action, ui: &mut Ui) -> Transition {
         let last = Self::DEVICES.len() - 1;
+        // Nothing is above the tabs: Up reaches the Back button; the tab shown looks focused again
+        // when the button lets the focus go.
+        let used = self.back.act(action, ui, true);
+        let on_back = self.back.is_focused();
+        if on_back == self.tabs[self.tab].is_focused() {
+            self.tabs[self.tab].set_focus(ui, !on_back);
+        }
+        match used {
+            BackUse::Back => return Transition::Pop,
+            BackUse::Used => return Transition::Stay,
+            BackUse::Pass => {}
+        }
         match action {
             Action::Left | Action::PreviousSection => self.set_tab(ui, self.tab.saturating_sub(1)),
             Action::Right | Action::NextSection => self.set_tab(ui, (self.tab + 1).min(last)),
@@ -242,16 +259,21 @@ impl Screen for HelpScreen {
     }
 
     fn hints(&self) -> Vec<Hint> {
-        [
-            (Action::Left, Word::Device),
-            (Action::Right, Word::Device),
-            (Action::Back, Word::Close),
-        ]
-        .map(|(action, word)| Hint {
-            action,
-            label: self.texts.get(word),
-        })
-        .to_vec()
+        let hints = match self.back.is_focused() {
+            true => vec![(Action::Accept, Word::Close), (Action::Back, Word::Close)],
+            false => vec![
+                (Action::Left, Word::Device),
+                (Action::Right, Word::Device),
+                (Action::Back, Word::Close),
+            ],
+        };
+        hints
+            .into_iter()
+            .map(|(action, word)| Hint {
+                action,
+                label: self.texts.get(word),
+            })
+            .collect()
     }
 }
 
@@ -330,6 +352,16 @@ mod tests {
         ));
         assert!(matches!(
             help.act(&Action::Back, &mut bench.ui),
+            Transition::Pop
+        ));
+        // The Back button: Up takes the focus from the tab, Down gives it back, A goes back.
+        help.act(&Action::Up, &mut bench.ui);
+        assert!(help.back.is_focused() && !help.tabs[help.tab].is_focused());
+        help.act(&Action::Down, &mut bench.ui);
+        assert!(!help.back.is_focused() && help.tabs[help.tab].is_focused());
+        help.act(&Action::Up, &mut bench.ui);
+        assert!(matches!(
+            help.act(&Action::Accept, &mut bench.ui),
             Transition::Pop
         ));
     }

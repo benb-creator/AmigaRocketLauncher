@@ -162,6 +162,7 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
         let parent = ui.scene().root();
         let mut panel = Panel::new(ui, parent, side, width, title, closes_with);
         panel.set_overlay();
+        panel.add_back(ui);
         Sheet {
             panel,
             levels: vec![(level, Vec::new())],
@@ -266,12 +267,17 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
         self.panel.update(ui);
     }
 
-    /// Accept with `accept`; Back closes at the top level and goes back below.
+    /// Accept with `accept`; Back closes at the top level and goes back below. On the Back button,
+    /// Accept does what Back does.
     pub(crate) fn hints(&self, texts: &Texts, accept: Word) -> Vec<Hint> {
         let back = if self.levels.len() > 1 {
             Word::Back
         } else {
             Word::Close
+        };
+        let accept = match self.panel.back_focused() {
+            true => back,
+            false => accept,
         };
         vec![
             Hint {

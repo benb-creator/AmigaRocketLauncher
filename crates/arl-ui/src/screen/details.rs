@@ -38,6 +38,7 @@ use crate::screen::{Hint, Screen, Transition, canvas_width};
 use crate::text::{CrossFade, Label, Picture};
 use crate::texts::{Texts, Word};
 use crate::texture::{Icon, ImagePriority, ImageRequest, ImageSource};
+use crate::widget::back::BackButton;
 use crate::widget::backdrop::Backdrop;
 use crate::widget::button::{
     Button, CLEAR, Look, Ring, add_icon, add_plate, add_rect, set_area, set_position,
@@ -149,6 +150,8 @@ impl DetailsHost for Ui {
 /// Where the page has the focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Focus {
+    /// The Back button at the top left, above the page.
+    Back,
     Description,
     /// The row of buttons; `DetailsScreen::action` says which.
     Actions,
@@ -250,6 +253,8 @@ struct Nodes {
     screen: Option<Slideshow>,
     sections: Sections,
     header: Header,
+    /// Above the compact header; it does not scroll.
+    back: BackButton,
 }
 
 /// The screenshots right of the text, one after the other, with dots below.
@@ -505,6 +510,7 @@ impl DetailsScreen {
             [0.0, solid, theme::MAX_WIDTH, theme::HEIGHT - solid],
         );
         let header = Self::header(ui, root, width, &source, &self.game);
+        let back = BackButton::new(ui.scene(), root, BackButton::PLACE);
         cover.show(
             ui,
             request.clone(),
@@ -581,6 +587,7 @@ impl DetailsScreen {
             screen,
             sections,
             header,
+            back,
         });
         self.refresh(ui);
         self.start_slides(ui, Self::FIRST_SLIDE);
@@ -606,16 +613,18 @@ impl DetailsScreen {
             theme::BG,
             [0.0, 0.0, width, TOP + HEIGHT + 16.0],
         );
+        // After the Back button, as the Library's path is.
+        let left = BackButton::TITLE_X;
         let mut cover = Picture::new(scene, root, 48.0, 60.0);
-        set_position(scene, cover.root(), theme::SAFE_X, TOP + 2.0);
+        set_position(scene, cover.root(), left, TOP + 2.0);
         let fit = Fit {
-            width: width - 2.0 * theme::SAFE_X - 72.0 - 280.0,
+            width: width - left - theme::SAFE_X - 72.0 - 280.0,
             lines: 1,
             ..Fit::default()
         };
         let mut title = Label::new(scene, root, theme::HEADING, fit);
         let title_y = TOP + (HEIGHT - theme::HEADING.line) / 2.0;
-        set_position(scene, title.root(), theme::SAFE_X + 72.0, title_y);
+        set_position(scene, title.root(), left + 72.0, title_y);
         title.set_text(ui, &game.title(), None);
         cover.show(
             ui,
@@ -1163,6 +1172,7 @@ impl DetailsScreen {
             button.set_focus(ui, action == Some(at + 1));
         }
         nodes.choose.set_focus(ui, focus == Focus::Choose);
+        nodes.back.set_focus(ui, focus == Focus::Back);
         let section = match focus {
             Focus::Sections => section.or(Some(0)),
             _ => None,
@@ -1186,6 +1196,11 @@ impl DetailsScreen {
             .is_some_and(|node| node.visible);
         let (sections, at) = (nodes.sections.len(), nodes.sections.focus());
         let (focus, section) = match (self.focus, down) {
+            // Nothing is above the description, or the buttons without one, but the Back button.
+            (Focus::Back, true) if has_description => (Focus::Description, None),
+            (Focus::Back, true) => (Focus::Actions, None),
+            (Focus::Description, false) => (Focus::Back, None),
+            (Focus::Actions, false) if !has_description => (Focus::Back, None),
             (Focus::Description, true) => (Focus::Actions, None),
             (Focus::Actions, false) if has_description => (Focus::Description, None),
             (Focus::Actions, true) if unsure => (Focus::Choose, None),
@@ -1233,7 +1248,8 @@ impl DetailsScreen {
             Focus::Sections => {
                 nodes.sections.step(ui, forward);
             }
-            Focus::Description | Focus::Choose => {}
+            Focus::Back if forward => self.set_focus(ui, Focus::Actions, None),
+            Focus::Back | Focus::Description | Focus::Choose => {}
         }
     }
 
@@ -1249,6 +1265,10 @@ impl DetailsScreen {
             return Transition::Stay;
         };
         match self.focus {
+            Focus::Back => {
+                nodes.back.press(ui);
+                Transition::Pop
+            }
             Focus::Description => {
                 let Some(text) = self.details.description().map(|text| text.value) else {
                     return Transition::Stay;
@@ -1402,6 +1422,10 @@ impl DetailsScreen {
                 && y >= top
                 && y < top + height
         };
+        if nodes.back.contains(scene, (x, y)) {
+            self.show_focus(ui, Focus::Back, None);
+            return true;
+        }
         let buttons = [&nodes.play]
             .into_iter()
             .chain(nodes.extras.iter().map(|(_, _, button)| button));
@@ -1675,6 +1699,7 @@ impl<U: DetailsHost + 'static> Screen<U> for DetailsScreen {
             .and_then(|nodes| nodes.download.as_ref())
             .is_some_and(DownloadButton::is_shown);
         let accept = match self.focus {
+            Focus::Back => back,
             Focus::Actions if self.action == 0 && online => download,
             Focus::Actions if self.action == 0 => play,
             _ => open,
@@ -2189,6 +2214,35 @@ pub(crate) mod tests {
         );
         let again = Screen::<TestPlayer>::next(&mut screen, &mut player);
         assert!(matches!(again, Transition::Stay));
+    }
+
+    #[test]
+    fn the_back_button_is_above_the_page_and_goes_back() {
+        let mut player = TestPlayer::new("navigation-details-back");
+        let game = player.add_game("Nebula Run", "Games/Nebula Run/Disk1.adf", &[]);
+        let mut screen = DetailsScreen::new(game.clone(), Details::new(*game.id()));
+        Screen::<TestPlayer>::enter(&mut screen, &mut player);
+        let mut act = |screen: &mut DetailsScreen, action| {
+            Screen::<TestPlayer>::act(screen, &action, &mut player)
+        };
+        // Without a description the buttons are the top of the page: Up reaches the Back button.
+        assert_eq!(screen.focus, Focus::Actions);
+        act(&mut screen, Action::Up);
+        assert_eq!(screen.focus, Focus::Back);
+        assert_eq!(Screen::<TestPlayer>::hints(&screen)[0].label, "Back");
+        act(&mut screen, Action::Down);
+        assert_eq!(screen.focus, Focus::Actions);
+        act(&mut screen, Action::Up);
+        assert!(matches!(act(&mut screen, Action::Accept), Transition::Pop));
+        // A click on it, where the screens with a parent have it.
+        let (x, y) = BackButton::PLACE;
+        act(&mut screen, Action::Point(x + 10.0, y + 10.0));
+        assert_eq!(screen.focus, Focus::Back);
+        assert!(matches!(act(&mut screen, Action::Click), Transition::Pop));
+        // The compact header starts after it.
+        let header = &screen.nodes.as_ref().unwrap().header;
+        let cover = player.scene().get(header.cover.root()).unwrap().x;
+        assert!(cover >= x + BackButton::SIZE);
     }
 
     #[test]

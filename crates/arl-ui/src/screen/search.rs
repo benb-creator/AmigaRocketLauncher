@@ -23,6 +23,7 @@ use crate::text::Label;
 use crate::texts::{Texts, Word};
 use crate::texture::Icon;
 use crate::theme::{GAP_X, HEIGHT, ROW_PITCH, TILE_HEIGHT, TILE_WIDTH};
+use crate::widget::back::BackButton;
 use crate::widget::badge::Badges;
 use crate::widget::button::{Button, Look, add_icon, add_plate, add_rect, set_area, set_position};
 use crate::widget::grid::Grid;
@@ -38,6 +39,7 @@ pub struct SearchScreen {
     captions: Rc<Captions>,
     texts: Texts,
     root: NodeId,
+    back: BackButton,
     /// Field, keyboard and note; they come in from the left.
     left: NodeId,
     field: Label,
@@ -83,6 +85,8 @@ pub struct SearchScreen {
 /// The part of the screen with the focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
+    /// The Back button, above the keys.
+    Back,
     Keys,
     Chip(usize),
     Local,
@@ -249,6 +253,7 @@ impl SearchScreen {
         nothing.set_colour(scene, theme::TEXT_DIM);
         let at = Self::HEADING_Y - Self::RESULTS_Y;
         set_position(scene, nothing.root(), Self::RESULTS_X, at);
+        let back = BackButton::new(scene, root, BackButton::PLACE);
         let fade = scene.add(root, NodeKind::Group);
         let (top, solid) = Self::FADE;
         let ramp = scene.add(fade, NodeKind::Fade(theme::BG));
@@ -276,6 +281,7 @@ impl SearchScreen {
             captions,
             texts,
             root,
+            back,
             left,
             field,
             placeholder,
@@ -455,7 +461,7 @@ impl SearchScreen {
     /// Whether a part is there to take the focus.
     fn has(&self, part: Part) -> bool {
         match part {
-            Part::Keys => true,
+            Part::Back | Part::Keys => true,
             Part::Chip(at) => at < self.chips.len(),
             Part::Local => !self.local.list.is_empty(),
             Part::Online => !self.online.list.is_empty(),
@@ -470,6 +476,7 @@ impl SearchScreen {
         }
         for (part, active) in [(self.focus, false), (part, true)] {
             match part {
+                Part::Back => self.back.set_focus(ui, active),
                 Part::Keys => self.keyboard.set_active(ui, active),
                 Part::Chip(at) => {
                     if let Some((button, _)) = self.chips.get_mut(at) {
@@ -530,6 +537,10 @@ impl SearchScreen {
     /// Does what the focused part stands for: types a key, opens a category, shows online games.
     fn accept(&mut self, ui: &mut Ui) -> Transition {
         match self.focus {
+            Part::Back => {
+                self.back.press(ui);
+                return Transition::Pop;
+            }
             Part::Keys => {
                 self.keyboard.act(&Action::Accept, ui);
                 let stroke = self.keyboard.focused();
@@ -631,7 +642,9 @@ impl SearchScreen {
     fn point(&mut self, ui: &mut Ui) -> bool {
         let (x, y) = self.pointer;
         let left = ui.scene().get(self.left).map_or(0.0, |node| node.x);
-        let part = if self.keyboard.act(&Action::Point(x - left, y), ui) == Handled::Yes {
+        let part = if self.back.contains(ui.scene(), (x, y)) {
+            Some(Part::Back)
+        } else if self.keyboard.act(&Action::Point(x - left, y), ui) == Handled::Yes {
             Some(Part::Keys)
         } else if let Some(at) =
             (self.chips.iter()).position(|(button, _)| button.contains(ui.scene(), (x, y)))
@@ -807,11 +820,16 @@ impl Screen for SearchScreen {
                 return Transition::Pass;
             }
             _ => match self.focus {
-                Part::Keys => {
-                    if self.keyboard.act(action, ui) == Handled::No && *action == Action::Right {
-                        self.focus_results(ui);
-                    }
+                Part::Back if matches!(action, Action::Down | Action::Right) => {
+                    self.set_part(ui, Part::Keys)
                 }
+                Part::Back => {}
+                Part::Keys => match self.keyboard.act(action, ui) {
+                    Handled::No if *action == Action::Right => self.focus_results(ui),
+                    // Nothing is above the keys but the Back button.
+                    Handled::No if *action == Action::Up => self.set_part(ui, Part::Back),
+                    _ => {}
+                },
                 Part::Chip(at) => self.act_on_chips(action, ui, at),
                 Part::Local | Part::Online => self.act_on_grid(action, ui),
                 Part::ShowOnline => self.act_on_show_online(action, ui),
@@ -826,6 +844,7 @@ impl Screen for SearchScreen {
             label: self.texts.get(word),
         };
         let accept = match self.focus {
+            Part::Back => Word::Close,
             Part::Keys => Word::Type,
             Part::Chip(_) => Word::Open,
             Part::Local | Part::Online => Word::Details,
@@ -837,7 +856,7 @@ impl Screen for SearchScreen {
             hint(Action::Delete, Word::Delete),
             hint(Action::Search, Word::Space),
         ];
-        if self.focus != Part::Keys {
+        if !matches!(self.focus, Part::Keys | Part::Back) {
             hints.push(hint(Action::PreviousSection, Word::Keys));
         } else if self.has(Part::Local) || self.has(Part::Online) {
             hints.push(hint(Action::NextSection, Word::Results));
