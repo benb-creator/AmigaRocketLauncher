@@ -14,5 +14,7 @@ typedef struct {
 void log_init(Log *log);
 /* Adds one line; a line that doesn't fit any more is dropped. */
 void log_add(Log *log, const char *format, ...) __attribute__((format(printf, 2, 3)));
+/* Writes the lines as log.txt in folder (ARL/state, made by ARL on the PC). */
+bool log_save(const Log *log, const char *folder);
 
 #endif

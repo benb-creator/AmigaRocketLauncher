@@ -1,11 +1,77 @@
 /* arl, the front end on the THEA1200 (thea1200-frontend.md). */
+#include "base/clock.h"
 #include "cli.h"
+#include "sys/display.h"
+#include "ui/bench.h"
 
 #include <dos/dosextens.h>
+#include <exec/memory.h>
+#include <proto/dos.h>
 #include <proto/exec.h>
+
+#include <string.h>
 
 /* For AmigaOS's Version command. */
 __attribute__((used)) static const char version_tag[] = "$VER: arl " ARL_VERSION " (" ARL_DATE ")";
+
+/* The optional libraries. Their bases are defined here, so that libnix does not open them itself
+   and end the program when one is missing. */
+struct Library *P96Base, *CyberGfxBase, *LowLevelBase, *KeymapBase;
+
+/* Opens the optional libraries; system gets what was found and the free memory, for the log. */
+static void open_libraries(char *system, size_t size)
+{
+    P96Base = OpenLibrary((CONST_STRPTR) "Picasso96API.library", 2);
+    CyberGfxBase = OpenLibrary((CONST_STRPTR) "cybergraphics.library", 40);
+    LowLevelBase = OpenLibrary((CONST_STRPTR) "lowlevel.library", 40);
+    KeymapBase = OpenLibrary((CONST_STRPTR) "keymap.library", 37);
+    struct Library *found[] = {P96Base, CyberGfxBase, LowLevelBase};
+    const char *names[] = {"Picasso96API", "cybergraphics", "lowlevel"};
+    size_t used = (size_t)snprintf(system, size, "Kickstart %u.%u, libraries:", SysBase->LibNode.lib_Version,
+        SysBase->SoftVer);
+    for (int i = 0; i < 3 && used < size; i++)
+        used += (size_t)(found[i] ? snprintf(system + used, size - used, " %s %u.%u", names[i], found[i]->lib_Version,
+            found[i]->lib_Revision) : snprintf(system + used, size - used, " no %s", names[i]));
+    if (used < size)
+        snprintf(system + used, size - used, "; free memory %lu, chip %lu, largest block %lu",
+            (unsigned long)AvailMem(MEMF_ANY), (unsigned long)AvailMem(MEMF_CHIP),
+            (unsigned long)AvailMem(MEMF_ANY | MEMF_LARGEST));
+}
+
+static void close_libraries(void)
+{
+    struct Library *all[] = {P96Base, CyberGfxBase, LowLevelBase, KeymapBase};
+    for (int i = 0; i < 4; i++)
+        if (all[i])
+            CloseLibrary(all[i]);
+}
+
+static void pause_ms(uint32_t ms)
+{
+    Delay((LONG)(ms / 20));
+}
+
+/* arl bench [p96 | cgx | chunky8]: with one backend only when named. */
+static int bench(int argc, char **argv)
+{
+    static const DisplayKind *const all[] = {&display_p96, &display_cgx, &display_chunky8, NULL};
+    const DisplayKind *one[2] = {NULL, NULL};
+    for (int i = 0; argc > 2 && all[i]; i++)
+        if (strcmp(argv[2], all[i]->name) == 0)
+            one[0] = all[i];
+    if (argc > 2 && !one[0]) {
+        printf("Unknown backend \"%s\". Backends: p96, cgx, chunky8\n", argv[2]);
+        return 10;
+    }
+    char system[256];
+    open_libraries(system, sizeof system);
+    Mem mem;
+    mem_init(&mem, UINT32_MAX);
+    int code = clock_open() ? bench_run(argc > 2 ? one : all, &mem, "PROGDIR:", system, pause_ms, stdout) : 20;
+    clock_close();
+    close_libraries();
+    return code;
+}
 
 int main(int argc, char **argv)
 {
@@ -13,7 +79,7 @@ int main(int argc, char **argv)
     struct Process *self = (struct Process *)FindTask(NULL);
     APTR window = self->pr_WindowPtr;
     self->pr_WindowPtr = (APTR)-1;
-    int code = cli_run(argc, argv, stdout);
+    int code = argc > 1 && strcmp(argv[1], "bench") == 0 ? bench(argc, argv) : cli_run(argc, argv, stdout);
     self->pr_WindowPtr = window;
     return code;
 }

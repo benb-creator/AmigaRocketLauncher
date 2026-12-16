@@ -216,6 +216,7 @@ int cli_run(int argc, char **argv, FILE *out)
     }
     if (strcmp(command, "list") == 0)
         return cli_list(argc > 2 ? argv[2] : "PROGDIR:catalog", out);
-    fprintf(out, "Unknown command \"%s\". Commands: version, list [folder of the catalog]\n", command);
+    fprintf(out, "Unknown command \"%s\". Commands: version, list [folder of the catalog], "
+        "bench [p96|cgx|chunky8]\n", command);
     return 10;
 }

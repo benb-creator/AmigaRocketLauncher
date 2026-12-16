@@ -46,10 +46,10 @@ dist: build/arl
 	rm -rf dist && mkdir -p dist/ARL
 	cp build/arl $(wildcard scripts/*) dist/ARL/
 
-# The local runs in Amiberry with the user's Workbench image and ROM (tools/amiga-run.sh); seldom,
-# as the machine is shared.
+# The local runs in Amiberry with the user's Workbench image and ROM (tools/amiga-run.sh), one after
+# the other; seldom, as the machine is shared.
 e2e: dist build/e2e/wbmode
-	tests/e2e/hook.sh
+	for test in tests/e2e/*.sh; do $$test || exit 1; done
 
 build/e2e/%: tests/e2e/%.c
 	@mkdir -p $(@D)

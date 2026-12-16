@@ -1,6 +1,7 @@
 #include "base/log.h"
 
 #include "base/clock.h"
+#include "base/file.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -27,4 +28,11 @@ void log_add(Log *log, const char *format, ...)
         return;
     line[length - 1] = '\n';
     log->used += length;
+}
+
+bool log_save(const Log *log, const char *folder)
+{
+    char path[256], tmp[256];
+    return file_join(path, sizeof path, folder, "log.txt")
+        && file_join(tmp, sizeof tmp, folder, "log.new") && file_replace(path, tmp, log->text, log->used);
 }

@@ -22,6 +22,8 @@
 #   --shot FILE      save a screenshot as PNG
 # Options:
 #   --timeout SECONDS  for the whole run, default 300; a run that times out fails
+#   --conf LINE        a line for the machine's configuration (not the preparation's), e.g.
+#                      cachesize=16384 for the JIT
 # Environment: AMIGA_HDF, AMIGA_ROM (defaults: the user's files below); AMIGA_RUN_LOGS, a folder
 # that gets Amiberry's logs of the run.
 set -euo pipefail
@@ -30,13 +32,14 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 hdf=${AMIGA_HDF:-/workspace/arl-workbench/workbench-311.hdf}
 rom=${AMIGA_ROM:-/workspace/arl-roms/amiga-os-310-a1200.rom}
 amiberry=/workspace/arl-cache/amiberry/amiberry.sh
-stick='' prep='' timeout=300 steps=()
+stick='' prep='' timeout=300 steps=() conf=()
 
 while [ $# -gt 0 ]; do
     case $1 in
         --stick) stick=$(cd "$2" && pwd); shift 2 ;;
         --prep) prep=$(realpath "$2"); shift 2 ;;
         --timeout) timeout=$2; shift 2 ;;
+        --conf) conf+=("$2"); shift 2 ;;
         --until | --sleep | --key | --shot) steps+=("${1#--}" "$2"); shift 2 ;;
         *) echo "amiga-run: unknown argument $1" >&2; exit 2 ;;
     esac
@@ -158,7 +161,7 @@ wait_for "$run/prep/done" || fail "the preparation boot did not finish"
 echo "amiga-run: prepared; Workbench screen: $(tail -n 1 "$run/prep/wbmode.txt")"
 quit
 
-boot system
+boot system "${conf[@]}"
 set -- "${steps[@]}"
 while [ $# -gt 0 ]; do
     case $1 in
