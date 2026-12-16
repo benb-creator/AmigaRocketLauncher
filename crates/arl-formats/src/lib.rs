@@ -23,9 +23,14 @@ pub use container::{
     Container, ContainerEntry, ContainerError, Containers, FolderContainer, Limits,
 };
 pub use cue::{CueFile, CueSheet, CueTrack, TrackMode};
+pub use group::{DiskGrouper, DiskSet, SetDisk};
+pub use local_media::LocalMedia;
 pub use m3u::Playlist;
 pub use name::{DiskMarker, FileName, MarkerKind};
-pub use recognise::{Claims, Listing, ListingEntry, Recogniser, Recognisers};
+pub use recognise::{
+    CdRecogniser, Claims, FloppyRecogniser, HardFileRecogniser, Listing, ListingEntry, Recogniser,
+    Recognisers, WhdloadRecogniser,
+};
 pub use rom::{RomError, RomImage, RomTable};
 pub use slave::Slave;
 pub use sniff::FileType;
