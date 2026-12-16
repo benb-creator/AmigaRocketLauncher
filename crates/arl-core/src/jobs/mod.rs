@@ -402,6 +402,23 @@ impl Jobs {
         }
     }
 
+    /// Runs `work` in a later `pump()`, after the results that wait now: long work on the main
+    /// thread goes in parts, and the loop draws frames between them.
+    pub fn later(&self, work: impl FnOnce() + 'static) {
+        let id = self.next_id();
+        self.handlers.borrow_mut().insert(
+            id,
+            Handler {
+                job: None,
+                visible: false,
+                on_update: Box::new(|_| {}),
+                on_done: Box::new(move |_| work()),
+            },
+        );
+        self.lanes
+            .send(id, Event::End(JobState::Done, Box::new(())));
+    }
+
     /// The visible jobs that have not ended.
     pub fn running(&self) -> &Rc<ObservableVec<Rc<Job>>> {
         &self.running

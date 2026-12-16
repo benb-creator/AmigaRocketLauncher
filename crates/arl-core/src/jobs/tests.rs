@@ -635,6 +635,30 @@ fn a_feed_brings_volume_events_to_the_main_thread_in_order() {
 }
 
 #[test]
+fn work_for_later_runs_in_later_pumps_one_part_each() {
+    // A part of long work that goes on later.
+    fn part(jobs: &Rc<Jobs>, log: &Rc<RefCell<Vec<u32>>>, number: u32) {
+        log.borrow_mut().push(number);
+        if number < 3 {
+            let (more, log) = (jobs.clone(), log.clone());
+            jobs.later(move || part(&more, &log, number + 1));
+        }
+    }
+    let jobs = jobs();
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let (more, later) = (jobs.clone(), log.clone());
+    jobs.later(move || part(&more, &later, 1));
+    assert!(log.borrow().is_empty(), "not at once");
+    assert!(jobs.pump(Duration::ZERO));
+    assert_eq!(*log.borrow(), [1]);
+    assert!(jobs.pump(Duration::ZERO));
+    assert_eq!(*log.borrow(), [1, 2], "one part per message");
+    pump_until(&jobs, || log.borrow().len() == 3);
+    assert_eq!(*log.borrow(), [1, 2, 3]);
+    assert!(jobs.handlers.borrow().is_empty());
+}
+
+#[test]
 fn shutdown_cancels_what_it_can_and_lets_the_rest_finish() {
     let jobs = jobs();
     let (written, stopped) = (

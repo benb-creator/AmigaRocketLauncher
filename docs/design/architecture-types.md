@@ -1880,4 +1880,6 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 
 | Where | Appendix | Compiled | Reason |
 |---|---|---|---|
-| `Browser` (T22) | K.36 | `active_filters() -> &Value<u32>` (the filters' `active_count` once made, 0 before) and `made_filters() -> Option<&Rc<Filters>>`. `Filtering` (View button, empty state) uses them, so the library screen no longer makes the filters; the View panel does | Making them counts every game: 9 ms of the 10 ms of "Start browsing" with 9,400 games |
+| `Browser` (T22) | D | `active_filters() -> &Value<u32>` (the filters' `active_count` once made, 0 before) and `made_filters() -> Option<&Rc<Filters>>`. `Filtering` (View button, empty state) uses them, so the library screen no longer makes the filters; the View panel does | Making them counts every game: 9 ms of the 10 ms of "Start browsing" with 9,400 games |
+| `Jobs` (T20) | F | `later(work)`: runs `work` on the main thread in a later `pump()`, as a message of its own after those waiting, so the pump's budget and the frames come between the parts of long work | Long work on the main thread in parts |
+| `Online` (T47) | K.34 | A fetched list goes into the library 50 entries per message (`jobs.later`); the database gets it, the list state and the vanished entries after the last part. `update` fetches nothing while a list is being added | Aminet's 5,116 entries took 156 ms in one message with the grid open (release build, desktop CPU) |

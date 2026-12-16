@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::vec;
 
 use arl_model::{
     AmigaModel, Availability, CatalogEntry, CdFormat, CdImage, Disk, DiskImage, FileRef, FloppySet,
@@ -48,6 +49,8 @@ struct Site {
     job: Option<Rc<Job>>,
     /// The last fetch got no answer; the copies show `SourceOffline`.
     offline: bool,
+    /// The entries of a fetched list are on their way into the library.
+    adding: bool,
 }
 
 impl Site {
@@ -84,7 +87,7 @@ impl Online {
         }
     }
 
-    /// Fetches the list of a source that is on, unless it is being fetched.
+    /// Fetches the list of a source that is on, unless it is being fetched or added.
     pub fn update(&self, source: &Rc<Source>) {
         let SourceId::Online(key) = source.id() else {
             return;
@@ -93,7 +96,7 @@ impl Online {
             return;
         }
         let task = match self.sites.borrow().get(key) {
-            Some(site) if site.job.is_none() => Fetch {
+            Some(site) if site.job.is_none() && !site.adding => Fetch {
                 client: site.client.clone(),
                 previous: site.state.clone(),
             },
@@ -208,6 +211,7 @@ impl Online {
                         state,
                         job: None,
                         offline: false,
+                        adding: false,
                     };
                     source.set_state(site.idle());
                     online.watch(&source);
@@ -491,18 +495,49 @@ impl Online {
     /// Adds new and changed entries to the library as copies of the games with their keys, removes
     /// the copies of vanished entries, and stores all of it with the list state.
     fn add(&self, source: &Rc<Source>, delta: Delta, state: ListState) {
+        let SourceId::Online(key) = source.id() else {
+            return;
+        };
+        self.ctx.ids.count_from(delta.next);
+        if let Some(site) = self.sites.borrow_mut().get_mut(key) {
+            site.adding = true;
+        }
+        self.add_part(
+            source.clone(),
+            Adding {
+                changes: delta.changes.into_iter(),
+                gone: delta.gone,
+                state,
+                rows: Vec::new(),
+                variants: Vec::new(),
+                entries: Vec::new(),
+            },
+        );
+    }
+
+    /// Adds the next changes of a list, as many as one pass of the main loop takes, and the rest
+    /// in later passes; Aminet's list has over 5,000 entries. After the last part the vanished
+    /// entries go and the database gets the list.
+    fn add_part(&self, source: Rc<Source>, mut adding: Adding) {
+        // Each costs about 30 µs on a desktop with the grid open (13 trees, filters, metadata).
+        const PART: usize = 50;
         let SourceId::Online(key) = source.id().clone() else {
             return;
         };
+        // Switched off meanwhile: the list counts as not fetched.
+        if !self.is_listed(&source) {
+            if let Some(site) = self.sites.borrow_mut().get_mut(&key) {
+                site.adding = false;
+            }
+            return;
+        }
         let library = &self.ctx.library;
         let now = Timestamp(self.ctx.environment.clock.now());
-        self.ctx.ids.count_from(delta.next);
-        let (mut rows, mut variants, mut entries) = (Vec::new(), Vec::new(), Vec::new());
         for Change {
             entry,
             variant,
             game,
-        } in delta.changes
+        } in adding.changes.by_ref().take(PART)
         {
             let key = entry.game_key();
             let row = match (library.game_by_key(&key), game) {
@@ -511,18 +546,34 @@ impl Online {
                 (None, Some(row)) => row,
                 (None, None) => {
                     let row = entry.game_row(self.ctx.ids.game(), key, now);
-                    rows.push(row.clone());
+                    adding.rows.push(row.clone());
                     row
                 }
             };
             let id = variant.unwrap_or_else(|| self.ctx.ids.variant());
             let variant = entry.variant_row(id);
             let (owner, _) = library.add(variant.clone(), row);
-            variants.push((*owner.id(), variant));
-            entries.push(OnlineEntry { variant: id, entry });
+            adding.variants.push((*owner.id(), variant));
+            adding.entries.push(OnlineEntry { variant: id, entry });
         }
-        let gone: Vec<String> = delta
-            .gone
+        if adding.changes.len() > 0 {
+            let this = self.this.clone();
+            self.ctx.jobs.later(move || {
+                if let Some(online) = this.upgrade() {
+                    online.add_part(source, adding);
+                }
+            });
+            return;
+        }
+        let Adding {
+            gone,
+            state,
+            rows,
+            variants,
+            entries,
+            ..
+        } = adding;
+        let gone: Vec<String> = gone
             .into_iter()
             .map(|stored| {
                 library.remove_variant(stored.variant);
@@ -531,6 +582,7 @@ impl Online {
             .collect();
         if let Some(site) = self.sites.borrow_mut().get_mut(&key) {
             site.state = Some(state.clone());
+            site.adding = false;
         }
         source.set_list_age(Some(state.fetched));
         // Entries first: an entry whose variant was not stored counts as new the next time.
@@ -541,9 +593,9 @@ impl Online {
             db.remove_online_entries(&key, &gone)?;
             db.set_online_list(&key, &state)
         });
-        self.set_offline(source, false);
+        self.set_offline(&source, false);
         source.set_state(SourceState::Ready);
-        self.count(source);
+        self.count(&source);
     }
 
     /// Marks the copies of a source as offline, or as online again.
@@ -628,6 +680,18 @@ struct Delta {
     gone: Vec<OnlineEntry>,
     /// The database's next game and variant ids.
     next: (GameId, VariantId),
+}
+
+/// The changes of a fetched list on their way into the library, and what the database gets once
+/// they are all in.
+struct Adding {
+    changes: vec::IntoIter<Change>,
+    /// Stored entries a whole list no longer has.
+    gone: Vec<OnlineEntry>,
+    state: ListState,
+    rows: Vec<GameRow>,
+    variants: Vec<(GameId, VariantRow)>,
+    entries: Vec<OnlineEntry>,
 }
 
 /// An entry that is new or changed, with what the database knows of it.
@@ -1179,6 +1243,40 @@ mod tests {
         variants.sort();
         variants.dedup();
         assert_eq!((ids.len(), variants.len()), (4, 4));
+    }
+
+    #[test]
+    fn a_long_list_goes_into_the_library_in_parts() {
+        let home = TestHome::new("online-parts");
+        let entries = (0..120)
+            .map(|n| entry(&format!("game/actio/G{n}.lha"), &format!("Game {n}"), None))
+            .collect();
+        let client = Scripted::new(vec![whole(entries)]);
+        let world = World::start(home.path(), 0, Vec::new(), &client, false);
+        let source = world.aminet();
+        world.online.update(&source);
+        // The games after each message, as the main loop applies them between frames.
+        let mut counts = vec![0];
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while matches!(source.state(), SourceState::Scanning { .. }) {
+            assert!(Instant::now() < deadline, "timed out");
+            world.ctx.jobs.wait(Some(Duration::from_millis(10)));
+            world.ctx.jobs.pump(Duration::ZERO);
+            world.ctx.turn.flush();
+            counts.push(world.ctx.library.games().len());
+            // Asking again while the parts go in fetches nothing.
+            if counts.last() == Some(&50) {
+                world.online.update(&source);
+            }
+        }
+        let most = counts.windows(2).map(|pair| pair[1] - pair[0]).max();
+        assert_eq!(most, Some(50), "games added by one message: {counts:?}");
+        assert_eq!(world.titles().len(), 120);
+        assert_eq!(client.fetches(), 1);
+        drop(world);
+
+        let world = World::start(home.path(), 1, Vec::new(), &client, false);
+        assert_eq!(world.titles().len(), 120, "all parts are stored");
     }
 
     #[test]
