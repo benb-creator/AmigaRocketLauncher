@@ -8,7 +8,7 @@ use arl_model::{
     CatalogEntry, Format, ImageKind, ImageRef, Kind, Language, Link, MachineProfile,
     MetadataRecord, OnlineKey, PartialDate, ProviderId, RemoteFile, Timestamp, Year,
 };
-use arl_net::{HttpError, Request, WorkContext};
+use arl_net::{Request, WorkContext};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -113,7 +113,7 @@ impl OnlineSource for ArchiveOrg {
         let mut listed = 0;
         let mut address = LIST.to_string();
         for _ in 0..PAGES {
-            ctx.checkpoint().map_err(|_| HttpError::Stopped)?;
+            ctx.checkpoint()?;
             let body = ctx.http().get(&Request::new(address))?.body;
             let page: Page = serde_json::from_slice(&body)
                 .map_err(|error| SourceError::Format(format!("archive.org list: {error}")))?;
@@ -555,7 +555,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
-    use arl_net::{Cancelled, Http, Proceed, ReplayHttp, Response};
+    use arl_net::{Cancelled, Http, HttpError, Proceed, ReplayHttp, Response};
 
     use super::*;
 
@@ -863,7 +863,7 @@ mod tests {
         };
         assert_eq!(
             archive_org.list(None, &cancelled),
-            Err(SourceError::Http(HttpError::Stopped))
+            Err(SourceError::Cancelled)
         );
         assert!(cancelled.asked().is_empty());
     }

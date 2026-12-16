@@ -131,19 +131,21 @@ CREATE TABLE details (
     details TEXT NOT NULL
 );
 
+-- The entries of the online lists by the key of their source ("aminet"): the catalog entry and
+-- the variant it is in the library.
 CREATE TABLE online_entry (
     source TEXT NOT NULL,
     entry TEXT NOT NULL,
+    variant INTEGER NOT NULL,
     record TEXT NOT NULL,
-    updated INTEGER,
-    seen INTEGER NOT NULL,
     PRIMARY KEY (source, entry)
 ) WITHOUT ROWID;
+CREATE INDEX online_entry_variant ON online_entry (variant);
 
+-- Where the last fetch of each online list ended.
 CREATE TABLE online_list (
     source TEXT PRIMARY KEY,
-    state TEXT NOT NULL,
-    fetched INTEGER NOT NULL
+    state TEXT NOT NULL
 ) WITHOUT ROWID;
 
 CREATE TABLE known_game (

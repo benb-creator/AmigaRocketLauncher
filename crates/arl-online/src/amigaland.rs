@@ -38,7 +38,7 @@ impl Amigaland {
 
     /// An answer of the site; a cancelled job stops before asking.
     fn get(&self, request: Request, ctx: &dyn WorkContext) -> Result<Response, SourceError> {
-        ctx.checkpoint().map_err(|_| HttpError::Stopped)?;
+        ctx.checkpoint()?;
         Ok(ctx.http().get(&request)?)
     }
 
@@ -1642,7 +1642,7 @@ mod tests {
         };
         assert_eq!(
             Amigaland::new().list(None, &ctx),
-            Err(SourceError::Http(HttpError::Stopped))
+            Err(SourceError::Cancelled)
         );
         assert!(ctx.asked().is_empty());
     }

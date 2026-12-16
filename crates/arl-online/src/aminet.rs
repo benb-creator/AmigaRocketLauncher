@@ -37,8 +37,8 @@ impl Aminet {
         Aminet { clock }
     }
 
-    /// The readme of an entry. `Gone` when there is none, or when it names only systems other than
-    /// the classic Amiga; such a package is noted and left out of later lists.
+    /// The readme of an entry. `Gone` when there is none; `NotForThisMachine` when it names only
+    /// systems other than the classic Amiga, and the package is noted and left out of later lists.
     fn readme(&self, entry: &CatalogEntry, ctx: &dyn WorkContext) -> Result<Readme, SourceError> {
         let (dir, name) = entry.entry.rsplit_once('/').unwrap_or(("", &entry.entry));
         let address = format!("{SITE}/{dir}/{}.readme", FileName(name).stem());
@@ -59,7 +59,7 @@ impl Aminet {
         if let Err(error) = noted {
             log::warn!("cannot note {} in {}: {error}", entry.entry, file.display());
         }
-        Err(SourceError::Gone)
+        Err(SourceError::NotForThisMachine)
     }
 
     /// A failed request; a missing file means the package is gone.
@@ -148,7 +148,7 @@ impl OnlineSource for Aminet {
         for (index, line) in body.split(|&byte| byte == b'\n').enumerate() {
             // About 86,000 lines: a cancelled job stops between chunks.
             if index % 1000 == 0 {
-                ctx.checkpoint().map_err(|_| HttpError::Stopped)?;
+                ctx.checkpoint()?;
             }
             let line = decode(line);
             if let Some(package) = Package::parse(&line)
@@ -939,8 +939,14 @@ mod tests {
         let work = Work::new("", false);
         let first = aminet.list(None, &work).unwrap();
         let boing = entry(&first, "game/2play/BoingPairs1.1.lha");
-        assert_eq!(aminet.details(boing, &work), Err(SourceError::Gone));
-        assert_eq!(aminet.files(boing, &work), Err(SourceError::Gone));
+        assert_eq!(
+            aminet.details(boing, &work),
+            Err(SourceError::NotForThisMachine)
+        );
+        assert_eq!(
+            aminet.files(boing, &work),
+            Err(SourceError::NotForThisMachine)
+        );
         let second = aminet.list(None, &work).unwrap();
         assert!(!ids(&second).contains(&"game/2play/BoingPairs1.1.lha"));
         assert_eq!(second.entries.len(), first.entries.len() - 1);
@@ -981,10 +987,7 @@ mod tests {
 
         work.checkpoints.set(0);
         work.cancel_at = Some(2);
-        assert_eq!(
-            aminet.list(None, &work),
-            Err(SourceError::Http(HttpError::Stopped))
-        );
+        assert_eq!(aminet.list(None, &work), Err(SourceError::Cancelled));
         assert_eq!(work.checkpoints.get(), 2);
     }
 

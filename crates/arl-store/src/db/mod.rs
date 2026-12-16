@@ -34,7 +34,7 @@ pub struct CacheDb {
 
 impl CacheDb {
     /// Raised with every change of `schema.sql`; a file of another version is rebuilt.
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
 
     /// Opens the file, or creates it; a file of another schema version is deleted and created anew.
     /// A file that fails the integrity check is reported as `Damaged` and left alone: see `create`.
