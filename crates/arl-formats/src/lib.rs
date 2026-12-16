@@ -17,7 +17,9 @@ pub mod slave;
 pub mod sniff;
 pub mod text;
 
-pub use bytes::ByteSource;
-pub use container::{Container, ContainerEntry, ContainerError, Containers, Limits};
+pub use bytes::{ByteSource, FileSource, RangeSource};
+pub use container::{
+    Container, ContainerEntry, ContainerError, Containers, FolderContainer, Limits,
+};
 pub use recognise::{Claims, Listing, ListingEntry, Recogniser, Recognisers};
 pub use sniff::FileType;

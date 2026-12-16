@@ -177,6 +177,7 @@ dependencies = [
 name = "arl-testkit"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "sevenz-rust2",
  "zip",
 ]

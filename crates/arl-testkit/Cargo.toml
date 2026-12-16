@@ -8,6 +8,8 @@ license.workspace = true
 
 [dependencies]
 zip.workspace = true
+# The zip crate's deflate needs a flate2 back end, which flate2's default features bring.
+flate2.workspace = true
 sevenz-rust2 = { workspace = true, features = ["compress"] }
 
 [lints]
