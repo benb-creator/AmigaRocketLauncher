@@ -590,7 +590,12 @@ fn the_waker_is_called_and_wait_returns_when_a_result_is_there() {
 
     let (job, _) = start(&jobs, spec(Lane::Cpu, Priority::Normal), || 0);
     jobs.wait(None);
-    assert!(woken.load(Ordering::SeqCst) >= 1);
+    // The worker calls the waker after sending, so `wait` may return first.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while woken.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < deadline, "the waker was not called");
+        thread::yield_now();
+    }
     assert!(jobs.pump(Duration::from_secs(1)));
     pump_until(&jobs, || job.state().is_ended());
 }

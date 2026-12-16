@@ -39,7 +39,9 @@ impl HeadlessDisplay {
         let state = State {
             input: VecDeque::new(),
             woken: false,
+            wakes: 0,
             polls: 0,
+            asleep: false,
             drawn: Vec::new(),
             frames: 0,
             next_id: 1,
@@ -76,6 +78,7 @@ impl Display for HeadlessDisplay {
         let deadline = wait.map(|wait| Instant::now() + wait);
         let mut state = self.shared.state();
         state.polls += 1;
+        state.asleep = deadline.is_none();
         while state.input.is_empty() && !state.woken {
             state = match deadline {
                 None => self
@@ -93,6 +96,7 @@ impl Display for HeadlessDisplay {
                 }
             };
         }
+        state.asleep = false;
         let first = events.len();
         events.extend(state.input.drain(..));
         if std::mem::take(&mut state.woken) {
@@ -111,7 +115,10 @@ impl Display for HeadlessDisplay {
     fn waker(&self) -> Arc<dyn Fn() + Send + Sync> {
         let shared = self.shared.clone();
         Arc::new(move || {
-            shared.state().woken = true;
+            let mut state = shared.state();
+            state.woken = true;
+            state.wakes += 1;
+            drop(state);
             shared.changed.notify_all();
         })
     }
@@ -258,6 +265,16 @@ impl HeadlessProbe {
         self.shared.state().polls
     }
 
+    /// Whether `poll()` waits without a deadline now: only input or the waker end it.
+    pub fn is_asleep(&self) -> bool {
+        self.shared.state().asleep
+    }
+
+    /// Calls of the waker so far.
+    pub fn wakes(&self) -> u32 {
+        self.shared.state().wakes
+    }
+
     /// Textures that exist now.
     pub fn textures(&self) -> usize {
         self.shared.state().textures.len()
@@ -299,7 +316,10 @@ impl Shared {
 struct State {
     input: VecDeque<InputEvent>,
     woken: bool,
+    wakes: u32,
     polls: u32,
+    /// `poll()` waits without a deadline.
+    asleep: bool,
     drawn: Vec<DrawCall>,
     frames: u32,
     /// Texture and sound ids; unique also across `release()` and `acquire()`.
@@ -347,15 +367,19 @@ mod tests {
     #[test]
     fn waker_ends_a_waiting_poll() {
         let mut display = HeadlessDisplay::new(1920, 1080);
-        let waker = display.waker();
+        let (waker, probe) = (display.waker(), display.probe());
         let thread = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(20));
+            while !probe.is_asleep() {
+                thread::yield_now();
+            }
             waker();
+            probe
         });
         let mut events = Vec::new();
         display.poll(None, &mut events);
-        thread.join().unwrap();
+        let probe = thread.join().unwrap();
         assert_eq!(events, vec![InputEvent::Woken]);
+        assert_eq!((probe.is_asleep(), probe.wakes()), (false, 1));
     }
 
     #[test]

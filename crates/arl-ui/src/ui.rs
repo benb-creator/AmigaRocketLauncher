@@ -447,11 +447,10 @@ impl Ui {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
     use std::path::{Path, PathBuf};
     use std::sync::mpsc;
 
-    use arl_core::{JobSpec, Lane, Notice, NoticeKind, Task, TaskContext};
+    use arl_core::{JobSpec, Lane, Notice, NoticeKind, Startup, Task, TaskContext};
 
     use super::*;
     use crate::{HeadlessDisplay, HeadlessProbe};
@@ -486,20 +485,22 @@ mod tests {
         )
     }
 
-    /// Blocks its lane until the test opens the gate.
-    struct Gate(mpsc::Receiver<()>);
+    /// A worker that sends a result for each signal of the test, until the test drops its end.
+    struct Relay(mpsc::Receiver<()>);
 
-    impl Task for Gate {
+    impl Task for Relay {
         type Update = ();
         type Done = ();
-        fn run(self: Box<Self>, _ctx: &TaskContext<()>) {
-            let _ = self.0.recv();
+        fn run(self: Box<Self>, ctx: &TaskContext<()>) {
+            for () in self.0 {
+                ctx.send(());
+            }
         }
     }
 
-    /// Waits up to five seconds for `done`.
+    /// Waits for `done`, long enough for a machine under load; false if it never holds.
     fn wait_for(done: impl Fn() -> bool) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while !done() {
             if Instant::now() > deadline {
                 return false;
@@ -509,57 +510,62 @@ mod tests {
         true
     }
 
+    /// Without timing: the loop is seen asleep in a poll without deadline, and a round counts only when the
+    /// worker's result was the one thing that woke it, as results of the start may come late on a busy machine.
     #[test]
     fn the_idle_loop_sleeps_and_a_worker_result_wakes_it() {
-        const QUIET: Duration = Duration::from_millis(300);
+        const ROUNDS: usize = 20;
         let home = Home::new("idle");
         let (mut ui, probe) = ui(&home.0, 1920, 1080, 0);
-        let (open, gate) = mpsc::channel();
-        let done = Rc::new(Cell::new(false));
-        ui.app()
-            .jobs()
-            .start(JobSpec::internal(Lane::Cpu), Gate(gate), |_| {}, {
-                let done = done.clone();
-                move |_| done.set(true)
-            });
+        let (send, signals) = mpsc::channel();
+        let (applied, results) = mpsc::channel();
+        // Each result tells whether the database was open: then the splash gave way to the library.
+        let app = Rc::downgrade(ui.app());
+        ui.app().jobs().start(
+            JobSpec::internal(Lane::Cpu),
+            Relay(signals),
+            move |()| {
+                let opened = app
+                    .upgrade()
+                    .is_some_and(|app| app.startup().get() != Startup::OpeningDatabase);
+                let _ = applied.send(opened);
+            },
+            |_| {},
+        );
         let driver = thread::spawn(move || {
-            // The start settles (the splash, then the library comes in), then nothing happens.
-            let deadline = Instant::now() + Duration::from_secs(5);
-            let mut idle = probe.polls();
-            let still = loop {
-                thread::sleep(QUIET);
-                let polls = probe.polls();
-                if polls == idle || Instant::now() > deadline {
-                    break polls;
+            // Slept, woken by the result, and the polls and frames of a round with no other wake.
+            let mut seen = (true, true, None);
+            for _ in 0..ROUNDS {
+                // The start settles (the splash, then the library comes in), then nothing happens.
+                if !wait_for(|| probe.is_asleep()) {
+                    seen.0 = false;
+                    break;
                 }
-                idle = polls;
-            };
-            let drawn = probe.frames();
-            open.send(()).unwrap();
-            let woken = wait_for(|| probe.polls() > still);
-            thread::sleep(QUIET);
-            let settled = probe.polls();
-            thread::sleep(QUIET);
-            let quiet = probe.polls();
+                let (polls, frames, wakes) = (probe.polls(), probe.frames(), probe.wakes());
+                send.send(()).unwrap();
+                let Ok(opened) = results.recv_timeout(Duration::from_secs(60)) else {
+                    seen.1 = false;
+                    break;
+                };
+                if !wait_for(|| probe.is_asleep()) {
+                    seen.0 = false;
+                    break;
+                }
+                if opened && probe.wakes() == wakes + 1 {
+                    seen.2 = Some((probe.polls() - polls, probe.frames() - frames));
+                    break;
+                }
+            }
             probe.add_input([InputEvent::Quit]);
-            (idle, still, drawn, woken, settled, quiet, probe)
+            seen
         });
         ui.run().unwrap();
-        let (idle, still, drawn, woken, settled, quiet, probe) = driver.join().unwrap();
-        assert_eq!(idle, still, "the idle loop polled again");
+        let (slept, woken, round) = driver.join().unwrap();
+        assert!(slept, "the idle loop does not sleep");
         assert!(woken, "the worker result did not wake the loop");
-        assert!(done.get());
-        assert!(
-            settled - still <= 3,
-            "{} polls for one result",
-            settled - still
-        );
-        assert_eq!(settled, quiet, "the loop did not go back to sleep");
-        assert_eq!(
-            probe.frames(),
-            drawn,
-            "nothing changed, so nothing is drawn again"
-        );
+        let (polls, frames) = round.expect("no round without other wakes");
+        assert!(polls <= 3, "{polls} polls for one result");
+        assert_eq!(frames, 0, "nothing changed, so nothing is drawn again");
         // The splash gave way to the library: the navigator's layers (screens, overlays, hint bar,
         // toasts) are what is left.
         let root = ui.scene().root();
@@ -575,9 +581,8 @@ mod tests {
         let notices = ui.app().notices().clone();
         ui.app().jobs().start(
             JobSpec::internal(Lane::Cpu),
-            Gate(gate),
-            |_| {},
-            move |_| {
+            Relay(gate),
+            move |()| {
                 notices.emit(Notice {
                     kind: NoticeKind::SourceConnected {
                         name: "GAMES-1".into(),
@@ -586,6 +591,7 @@ mod tests {
                     actions: Vec::new(),
                 })
             },
+            |_| {},
         );
         let driver = thread::spawn(move || {
             open.send(()).unwrap();
