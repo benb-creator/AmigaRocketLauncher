@@ -939,3 +939,54 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 ## K. Deviations found while implementing
 
 (T00 and later tasks list here where the compiled code differs from this appendix, with the reason.)
+
+### K.1 T00: rules of the stubs
+
+| Rule | Detail |
+|---|---|
+| Bodies | Constructors that only assemble fields work; so do getters that return a field and default methods given in this appendix. Everything else is `todo!()`, also factories whose work is the owning task's logic (`App::new`, `Browser::new`, `Visibility::new`, `Filters::new`, `Search::new`, view constructors, `CacheDb::open`, `Environment::native`/`for_tests`, `Platforms::native`, `OnlineSources::all`, `Providers::all`, `Recognisers::all`, `Containers::open`, `Install::locate`, `Ui::new`) |
+| Stub files | Start with `#![allow(unused_variables, dead_code)]` and a comment; the owning task removes both lines when it writes the bodies |
+| Types not in this appendix | Files of implementors and helpers that this appendix does not declare (online clients, providers, inspectors, grouping, builders of `arl-testkit`, widgets, screens) hold only a `//!` line naming the task; the task designs the types |
+| Modules | Every module is `pub mod`; the appendix types are also re-exported at the crate root (`arl-model` and `arl-observable` by glob), so tasks rarely need to touch a `lib.rs` |
+| Cargo lints | `unused_dependencies` and `unused_workspace_dependencies` are `allow` in `[workspace.lints.cargo]` while stubs do not use their dependencies; set them back to `warn` when all crates are implemented |
+| Not created | `arl-e2e` (T32), `arl-display-sdl2` (T61). `arl-display-sdl3` has no `sdl3` dependency yet (T17) |
+
+### K.2 T00: deviations and decisions
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `observable!` | `title: Arc<str> => Title` | `title / set_title: Arc<str> => Title`; optional `private { field: Type, .. }` block for fields without accessors | `macro_rules` cannot build `set_title` from `title` (`${concat}` is unstable); `Game::variants`, `Variant::settings`, `Prompt`'s continuation need private fields |
+| `observable!` | fixed field getter `-> Type` | fixed fields: `fn id(&self) -> &GameId`; changeable: `fn title(&self) -> Arc<str>` | Fixed fields such as `Media` and `ParsedName` are not cheap to clone |
+| `observable!` | – | Changeable fields are `Prop<T>` (new, in `object.rs`); the struct has a field `changed: Notifier<Change>`; the hand-written constructor fills both. Generated: `PartialEq`, `Eq`, `Hash` by identity (equal to "by id": one object per id), `Debug` | Constructors in the object's module stay independent of how `Prop` stores the value |
+| `arl-observable` | – | `List::is_empty`; `ObservableMap::new() -> Self` (embedded in `Grouped`), keys in insertion order; trait `ListExt` for `filtered`, `sorted`, `mapped`, `concat`, `grouped` on `Rc<L: List>` and `Rc<dyn List<T>>`; views take `Rc<dyn List<T>>`; `TurnKey::new(owner, part)` | Needed to compile the described API |
+| `PadButton` | used by `Hints` and `InputEvent` | `arl-model` `value/input.rs`; `arl-ui` re-exports it | `arl-core` cannot depend on `arl-ui` |
+| `GameRow`, `VariantRow` | outline | Fields in `value/record.rs`: the stored `Game` properties with `chosen: Option<VariantId>`; the `Variant` fields with `hashes_known`, `embedded_ids`, `settings` (layers) | T15 needs them before T11 |
+| Model objects | – | `Game::new(GameRow)`, `Variant::new(VariantRow)` (crate-private; availability starts `Local`), `Details::new(GameId)`, `DetailsState`, `Source::new(id, kind, name, root, licence)`, `RomSet::new()`, `EmulatorSettings::new(layers)` and `layers()` for storing, `MetadataRecord::new(provider, fetched)`, `RelPath::new`/`as_str` (serde as text; equal and hashed by the folded form) | Constructors |
+| `SourceFailure` | not defined | `Unreadable(Arc<str>)`, `ListFailed(Arc<str>)` | Technical text inside the variant |
+| `Library` | – | `sources() -> &Rc<ObservableVec<Rc<Source>>>`; `Sources::list()` returns the same list | 3.1: the library holds games and sources; `Visibility` reads the ticks from it |
+| `CategoryTree` | `id(), name_key(), icon()` | `id() -> TreeId`; no `name_key`, `icon` | The UI takes name and icon from `TreeId`; the logic has no words |
+| Browsing values | not defined | `CategoryName` (Tree, Genre, Decade, Year, Players, Model, Control, Language, Kind, Text), `CategoryPath(Vec<(CategoryId, CategoryName)>)`, `Category::new(id, name, parent, has_all)`, `FilterId` (12 filters; source ticks are `Source::ticked`, not a filter), `FacetValue`, `FilterValue::new`, `BrowserState { tree, path, show_online, filters, sorts }` with `Default` | Types the signatures name. Year "from/to" is left to T49 |
+| Browsing objects | – | `Browser::new(library, turn)`, `Visibility::new(sources, filters)`, `Filters::new(library)`, `Search::new(library)`; identity `PartialEq` and `Debug` for `CategoryTree`, `Category`, `LibraryView`, `Filter` | Lists of these need `PartialEq` |
+| `arl-formats` | – | `ByteSource::is_empty`; `Limits { depth, entries, entry_size }` (default 3, 100,000, 4 GiB); `Listing { folder, container, entries }`, `ListingEntry { file, file_type, head }`; `Claims::new(len)`, `claim`, `is_claimed` | Types the signatures name |
+| `arl-net` | – | `Request::new(address)`; `SystemClock`, `FakeClock::new(now)`, `advance`; `RateLimited::new(inner, clock, waiting: Fn(host, wait))`; `Cached::new(inner, folder)`; `ReplayHttp::new(folder)` | Constructors |
+| `arl-net` TLS | `ureq` (rustls, ring) | `ureq` features `rustls-no-provider`, `rustls-webpki-roots`, `gzip`; `rustls` (feature `ring`) is a direct dependency; `UreqHttp::new` sets the ring provider | `ureq`'s `rustls` feature brings `aws-lc-rs`. rustls deprecates its ring provider since 0.23.48 (no post-quantum key exchange): allowed with a comment; T04 may revisit |
+| `arl-online` | – | `ListState { fetched, marker: Option<String> }`; `serde` added for its derive | Stored as JSON |
+| `arl-metadata` | – | `ProviderError` (Http, Format, Cancelled, Io); `Provider::image` default implemented (download with cancel check, or copy of a local file); `ReferenceIndex` lookups return `Option<&KnownGame>` or `Vec<&KnownGame>`, no constructor yet (T40); `MetadataField`, `MergePolicy::new(orders)`/`standard()`, `Merger::new(Arc<GenreMapper>)`, `MergedMetadata` fields; `GenreTree::from_json`, `GenreMapper::new(Arc<GenreTree>)` | Types the signatures name |
+| `arl-store` | – | `StoreError` (in `error.rs`) holds `String`s, is `Clone`, maps `io::Error`, `rusqlite::Error`, `serde_json::Error`; `CacheDb::open(path)`, `open_in_memory()` | Errors cross the database lane |
+| `arl-emulator` | – | `EmulatorInfo { name, version, program }`; `StartFailure` (NotLaunched, RomRejected, MediaUnreadable, WhdloadMissing, EndedEarly); `WhdloadFailure` (Offline, DownloadFailed, NotWritable); `SaveFolders { whdload, states, screenshots, configs }`; `Amiberry::new(program, home)`, `FakeEmulator::new()` | Types the signatures name |
+| `arl-platform` | – | `PowerAction { ShutDown, Restart }`, `PlatformError { NotSupported, Busy, Failed }`, `AppPaths::portable(home)`, `FakePlatform::new(home)` with `set_volumes`, `set_rom_folders` | Types the signatures name |
+| `DeviceClass` | in `arl-ui` | in `arl-core` (`context.rs`); `arl-ui` re-exports it | Core sizes lanes and the extraction cache by it |
+| `Environment` | `Arguments`, `Install`, `DatabasePlace`, `DeviceProfile` not defined | In `arl-core`: `Arguments { home, install, device }` (filled by `arl-app`), `DeviceProfile` (`device.json`, with `DisplayBackend`, `EmulatorKind`), `DatabasePlace { File, FirstWritableStick, Memory }`, `Install { root, data }`, `Install::at(root)`, `Install::locate(root: Option<&Path>) -> Install`. `Environment` and `Context` are `Clone`; services keep a clone of the `Context` | `Environment::native` takes them; core cannot depend on `arl-app` |
+| `Jobs` | – | `Jobs::new(DeviceClass)`, `wait(timeout)`, `set_waker(waker)` (`App::wait`, `App::set_waker` use them); `JobId(u64)`, `JobSubject` (Source, Game, Games, Nothing), `Progress { done, total }`, `JobFailure` (Offline, StorageFull, ReadOnly, Damaged, Failed, Internal), `JobSummary { top, count }`; `Db::new(&jobs)` | Types the signatures name |
+| `Notices` | – | `Notices::new()`; `NoticeKind::Thea1200Roms` added; `NoticeAction` (ShowGame, RetryDownload, ShowActivity, GetRoms); `Prompt::new(kind, then)`; `PromptChoice` (Target, Rebuild, Cancel) | 4.10 asks for the one-time THEA1200 notice |
+| `Settings` | groups not detailed | `Setting::new(key, value, allowed)` (empty `allowed` = open range); group fields per `ux.md` 2.9; enums `ListUpdates`, `Picture`, `ConfirmButton`, `Motion`; `SettingText(Arc<str>)`; `Settings::new(&AppPaths)` gives the defaults. `AnySetting` for `Setting<T>` is left to T20 | A text form per value type is T20's design |
+| `Session` | – | `Session::new()`, `set_browser(state)` added | Memento needs a setter |
+| `App` | – | `Startup` (OpeningDatabase, LoadingLibrary, Ready, DatabaseDamaged), `Network` (Online, Offline) | 5.1 |
+| `Launch` | – | Identity `PartialEq` | `Value<Option<Rc<Launch>>>` |
+| `StickPrep` | – | `PrepObstacle` (OnlineOnly, UnsupportedImage, EncryptedDms, Unreadable), `PrepResult { copied, converted, failed }` | Types the signatures name |
+| Images | `Recipe`, `ThumbSize` in `arl-ui` | in `arl-media` (`thumb.rs`), with `Bitmap` and `Colour`; `arl-ui` re-exports them | `arl-media` composes thumbnails and cannot depend on `arl-ui` |
+| `ImageRequest` | `priority: Priority` | `priority: ImagePriority { Visible, Near }`; `ImageState { Loading, Ready(TextureId, Colour), Failed }` | Not the job `Priority` of `arl-core` |
+| Display types | not defined | `DisplayInfo`, `DisplayError` (Unavailable, Failed), `TextureId(u32)`, `SoundId(u32)`, `PixelRect` (f32), `Key`, `PadId(u32)`, `PadAxis`, `GamepadInfo`, `MouseButton`; `HeadlessDisplay::new(w, h)`, `add_input`, `drawn`; `HeadlessSeed` | Types the signatures name |
+| Scene | – | `Scene::new()`, `root()`, `dirty()`; `Node` with public geometry fields; `ImageNode`, `NinePatchNode`, `TextNode` | 6.2 |
+| Screens, widgets | `Overlay`, `Hint`, `Handled`, `Direction`, `FocusMove` not defined | `Overlay` has the methods of `Screen`; `Hint { action, label: &'static str }`; `Handled { Yes, No }`; `FocusMove { Moved, Edge }` | Types the signatures name |
+| `Ui` | fields only | Accessors `app()`, `scene()`, `animator()`, `textures()`, `media()`, `fonts()`, `texts()`; `Ui::new(app, display)`, `run()`. `Animator`, `TextureCache`, `MediaPool`, `InputMapper`, `Texts`, `FontSet` are empty placeholders until T07, T08, T18 | Widgets of T25 and T26 can rely on the accessors |
