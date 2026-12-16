@@ -1,0 +1,20 @@
+// Lets the members of the group arl-kiosk mount, unmount and power off USB drives and shut down or
+// restart the device without a password. arl-kiosk@.service runs outside a login session, where
+// polkit would otherwise ask for an administrator, and nobody could type the password.
+// Internal disks (udisks' "-system" actions) are left out on purpose.
+// Install: /etc/polkit-1/rules.d/50-arl-kiosk.rules (README.md beside this file).
+polkit.addRule(function (action, subject) {
+    var allowed = [
+        "org.freedesktop.udisks2.filesystem-mount",
+        "org.freedesktop.udisks2.filesystem-mount-other-seat",
+        "org.freedesktop.udisks2.power-off-drive",
+        "org.freedesktop.udisks2.power-off-drive-other-seat",
+        "org.freedesktop.login1.power-off",
+        "org.freedesktop.login1.power-off-multiple-sessions",
+        "org.freedesktop.login1.reboot",
+        "org.freedesktop.login1.reboot-multiple-sessions"
+    ];
+    if (allowed.indexOf(action.id) >= 0 && subject.isInGroup("arl-kiosk")) {
+        return polkit.Result.YES;
+    }
+});

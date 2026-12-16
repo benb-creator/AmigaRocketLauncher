@@ -61,6 +61,10 @@ impl VolumeWatcher {
             .spawn(move || {
                 let mut list = VolumeList::default();
                 loop {
+                    // On a kiosk new sticks are mounted here, so that they are listed in the same round.
+                    if let Err(error) = platform.mount_new_volumes() {
+                        log::warn!("cannot mount new volumes: {error}");
+                    }
                     list.update(platform.volumes())
                         .into_iter()
                         .for_each(&mut send);

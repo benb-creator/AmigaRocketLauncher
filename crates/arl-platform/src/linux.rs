@@ -9,12 +9,22 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 
+use crate::linux_kiosk::{Block, Kiosk};
 use crate::{AppPaths, Capabilities, Platform, PlatformError, PowerAction, VolumeInfo};
 
 /// Linux with a desktop or on a console.
-pub struct LinuxPlatform;
+pub struct LinuxPlatform {
+    kiosk: Kiosk,
+}
 
 impl LinuxPlatform {
+    /// The platform of this system; whether it is a kiosk is decided now.
+    pub fn native() -> LinuxPlatform {
+        LinuxPlatform {
+            kiosk: Kiosk::native(),
+        }
+    }
+
     /// Whether a graphical session runs, in which a browser can open.
     fn has_desktop(&self) -> bool {
         ["WAYLAND_DISPLAY", "DISPLAY"]
@@ -34,10 +44,9 @@ impl Platform for LinuxPlatform {
     }
 
     fn capabilities(&self) -> Capabilities {
-        // Eject, power and mounting come with the kiosk support of `linux_kiosk.rs`.
         Capabilities {
             open_web_address: self.has_desktop(),
-            ..Capabilities::default()
+            ..self.kiosk.capabilities()
         }
     }
 
@@ -68,24 +77,10 @@ impl Platform for LinuxPlatform {
                 }
                 let block = space.f_frsize as u64;
                 let device = fs::canonicalize(&mount.source).unwrap_or(mount.source);
-                // The sysfs path of a block device runs through its bus; a partition sits below its disk.
                 let removable = device
                     .file_name()
-                    .and_then(|name| {
-                        fs::canonicalize(Path::new("/sys/class/block").join(name)).ok()
-                    })
-                    .is_some_and(|sys| {
-                        let disk = if sys.join("partition").exists() {
-                            sys.parent().unwrap_or(&sys)
-                        } else {
-                            &sys
-                        };
-                        sys.components().any(|part| {
-                            let part = part.as_os_str().as_bytes();
-                            part.starts_with(b"usb") || part.starts_with(b"mmc")
-                        }) || fs::read(disk.join("removable"))
-                            .is_ok_and(|flag| flag.starts_with(b"1"))
-                    });
+                    .and_then(|name| Block::open(Path::new("/sys/class/block"), name))
+                    .is_some_and(|block| block.is_removable());
                 Some(VolumeInfo {
                     label: labels.get(&device).unwrap_or_default(),
                     serial: serials.get(&device),
@@ -100,8 +95,12 @@ impl Platform for LinuxPlatform {
             .collect()
     }
 
-    fn eject(&self, _mount: &Path) -> Result<(), PlatformError> {
-        Err(PlatformError::NotSupported)
+    fn mount_new_volumes(&self) -> Result<(), PlatformError> {
+        self.kiosk.mount_new_volumes()
+    }
+
+    fn eject(&self, mount: &Path) -> Result<(), PlatformError> {
+        self.kiosk.eject(mount)
     }
 
     /// Amiberry's ROM folders that exist: `rom_path` of its `amiberry.conf`, and `ROMs` (`roms`
@@ -159,8 +158,8 @@ impl Platform for LinuxPlatform {
         Ok(())
     }
 
-    fn power(&self, _action: PowerAction) -> Result<(), PlatformError> {
-        Err(PlatformError::NotSupported)
+    fn power(&self, action: PowerAction) -> Result<(), PlatformError> {
+        self.kiosk.power(action)
     }
 
     fn memory_mb(&self) -> u32 {
@@ -244,10 +243,10 @@ impl Mount {
 }
 
 /// The names udev gives block devices in a folder of `/dev/disk` (`by-uuid`, `by-label`), by device path.
-struct DiskNames(HashMap<PathBuf, String>);
+pub(crate) struct DiskNames(HashMap<PathBuf, String>);
 
 impl DiskNames {
-    fn read(folder: &Path) -> DiskNames {
+    pub(crate) fn read(folder: &Path) -> DiskNames {
         let names = fs::read_dir(folder)
             .into_iter()
             .flatten()
@@ -262,7 +261,7 @@ impl DiskNames {
         DiskNames(names)
     }
 
-    fn get(&self, device: &Path) -> Option<String> {
+    pub(crate) fn get(&self, device: &Path) -> Option<String> {
         self.0.get(device).cloned()
     }
 }
@@ -448,7 +447,7 @@ mod tests {
 
     #[test]
     fn this_machine_answers() {
-        let platform = LinuxPlatform;
+        let platform = LinuxPlatform::native();
         for volume in platform.volumes() {
             assert!(volume.capacity >= volume.free);
         }

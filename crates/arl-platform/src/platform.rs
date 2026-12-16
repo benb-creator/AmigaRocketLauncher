@@ -92,7 +92,7 @@ impl Platforms {
     /// The platform of the OS this program was built for.
     pub fn native() -> Arc<dyn Platform> {
         #[cfg(target_os = "linux")]
-        let platform = crate::linux::LinuxPlatform;
+        let platform = crate::linux::LinuxPlatform::native();
         #[cfg(windows)]
         let platform = crate::windows::WindowsPlatform;
         #[cfg(target_os = "macos")]

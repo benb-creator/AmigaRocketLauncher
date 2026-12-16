@@ -1,0 +1,37 @@
+# Amiga Rocket Launcher as the kiosk of a device without desktop (Raspberry Pi OS Lite): started at
+# boot on the first console, full screen through KMS/DRM. No display server: ARL and Amiberry hand
+# the screen to each other. The instance is the user ARL runs as: arl-kiosk@pi.service.
+# Setup and checks: README.md beside this file.
+
+[Unit]
+Description=Amiga Rocket Launcher on tty1 as %i
+After=systemd-user-sessions.service plymouth-quit-wait.service getty@tty1.service
+# The login prompt gives the console to ARL, and gets it back when ARL is quit or keeps failing.
+Conflicts=getty@tty1.service
+OnSuccess=getty@tty1.service
+OnFailure=getty@tty1.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+ConditionPathExists=/dev/tty1
+
+[Service]
+User=%i
+WorkingDirectory=~
+# ARL mounts sticks, ejects them and offers shut down and restart.
+Environment=ARL_KIOSK=1
+ExecStart=/usr/bin/arl
+# After a crash or a display that did not come back from a game ARL starts again; its session
+# brings the user back to where they were.
+Restart=on-failure
+RestartSec=2
+# ARL owns the console: keys typed on the device do not reach a shell behind the picture.
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
