@@ -1979,3 +1979,12 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | Where | Appendix | Compiled | Reason |
 |---|---|---|---|
 | `LaunchCheck` (T24) | F | New `FileMissing(PathBuf)`: a file of the chosen copy is not where the library has it, with its path; `FilesUnreachable` stays for a copy that is online or on a drive that is not connected | The launch dialog names the missing file instead of asking to connect a stick that is there |
+
+### K.72 fix-leftovers: a body that breaks off is asked for again; a failed list offers to try again
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `UreqHttp` (T04) | K.5 | `new(clock: Arc<dyn Clock>)`; `Default` uses `SystemClock`. `get` and `download` ask again for a body that breaks off or ends before its `Content-Length`: the rest (`Range`, `If-Range`) when the answer had `Accept-Ranges: bytes` and an `ETag` or `Last-Modified`, else all of it; a second later, the wait doubling after each try without new bytes; the third such try in a row ends with `Incomplete` | aminet.net closed the connection of its 7.3 MB `INDEX` after 1 to 5 MB, for curl as well (Dec 2026) |
+| `HttpError` (T04) | K.5 | New `Incomplete` (ureq's "Peer disconnected" was `Io`); not `SourceError::is_unreachable`, so the source stays online | A cut list must not empty the library nor mark the source offline |
+| `NoticeKind`, `NoticeAction` (`arl-core`) | – | `ListFailed { name }` with `UpdateList(Rc<Source>)`: a list job that failed while the source answered; the toast "Aminet list could not be loaded" offers "Try again" (`Online::update`) | Before, only the sources panel said "error" |
+| `NoticeView::new` (`arl-ui`) | – | Takes `Option<Rc<App>>` instead of `Option<Rc<Sources>>` | The offer needs `Online` |

@@ -22,7 +22,7 @@ use arl_store::db::online::OnlineEntry;
 
 use crate::{
     Context, Job, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane, ListUpdates, Notice,
-    NoticeKind, Priority, Task, TaskContext,
+    NoticeAction, NoticeKind, Priority, Task, TaskContext,
 };
 
 /// Fetches the lists of the online sources and keeps their entries in the library: each entry is
@@ -395,12 +395,12 @@ impl Online {
         if !self.is_listed(source) {
             return;
         }
-        match end {
-            JobEnd::Done(Ok(catalog)) => self.apply(source, catalog),
+        let technical: Arc<str> = match end {
+            JobEnd::Done(Ok(catalog)) => return self.apply(source, catalog),
             JobEnd::Done(Err(error)) if error.is_unreachable() => {
                 self.set_offline(source, true);
                 source.set_state(SourceState::Offline);
-                self.ctx.notices.emit(Notice {
+                return self.ctx.notices.emit(Notice {
                     kind: NoticeKind::SourceOffline {
                         name: source.name(),
                     },
@@ -408,18 +408,25 @@ impl Online {
                     actions: Vec::new(),
                 });
             }
-            JobEnd::Done(Err(SourceError::Cancelled)) | JobEnd::Cancelled => source.set_state(idle),
-            // The source answered, but not with a list.
+            JobEnd::Done(Err(SourceError::Cancelled)) | JobEnd::Cancelled => {
+                return source.set_state(idle);
+            }
+            // The source answered, but not with a whole list.
             JobEnd::Done(Err(error)) => {
                 self.set_offline(source, false);
-                let failure = SourceFailure::ListFailed(error.to_string().into());
-                source.set_state(SourceState::Failed(failure));
+                error.to_string().into()
             }
-            JobEnd::Panicked(message) => {
-                let failure = SourceFailure::ListFailed(message.into());
-                source.set_state(SourceState::Failed(failure));
-            }
-        }
+            JobEnd::Panicked(message) => message.into(),
+        };
+        let failure = SourceFailure::ListFailed(technical.clone());
+        source.set_state(SourceState::Failed(failure));
+        self.ctx.notices.emit(Notice {
+            kind: NoticeKind::ListFailed {
+                name: source.name(),
+            },
+            technical: Some(technical),
+            actions: vec![NoticeAction::UpdateList(source.clone())],
+        });
     }
 
     /// Compares a fetched list with the stored entries; what changed goes into library and
@@ -1366,6 +1373,10 @@ mod tests {
             source.state(),
             SourceState::Failed(SourceFailure::ListFailed(_))
         ));
+        assert!(matches!(
+            notices.borrow().last(),
+            Some(NoticeKind::ListFailed { name }) if &**name == "Aminet"
+        ));
         assert_eq!(
             tetris.availability(),
             Availability::Online { size: 100_000 }
@@ -1385,7 +1396,35 @@ mod tests {
             remote.availability(),
             Availability::Online { size: 100_000 }
         );
-        assert_eq!(notices.borrow().len(), 2);
+        assert_eq!(notices.borrow().len(), 3);
+    }
+
+    #[test]
+    fn a_list_that_breaks_off_offers_to_fetch_it_again() {
+        let home = TestHome::new("online-incomplete");
+        let client = Scripted::new(vec![Err(SourceError::Http(HttpError::Incomplete))]);
+        let world = World::start(home.path(), 0, Vec::new(), &client, false);
+        let notices = Rc::new(RefCell::new(Vec::new()));
+        let _subscription = world.ctx.notices.events().subscribe({
+            let notices = notices.clone();
+            move |notice: &Notice| notices.borrow_mut().push(notice.clone())
+        });
+        world.update();
+        let source = world.aminet();
+        assert!(matches!(
+            source.state(),
+            SourceState::Failed(SourceFailure::ListFailed(_))
+        ));
+        let notice = notices.borrow_mut().pop().expect("a notice");
+        assert!(matches!(notice.kind, NoticeKind::ListFailed { .. }));
+        let [NoticeAction::UpdateList(again)] = &notice.actions[..] else {
+            panic!("{:?}", notice.actions);
+        };
+        assert!(Rc::ptr_eq(again, &source));
+        client.answer(vec![agony_and_tetris()]);
+        world.online.update(again);
+        world.pump_until(|| source.state() == SourceState::Ready);
+        assert_eq!(world.titles(), ["Agony", "Tetris"]);
     }
 
     #[test]

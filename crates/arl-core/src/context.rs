@@ -34,7 +34,8 @@ impl Environment {
         let paths = platform.paths(portable.as_deref());
         let install = Install::locate(arguments.install.as_deref());
         let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
-        let rate_limited = RateLimited::new(UreqHttp::new(), clock.clone(), |host, wait| {
+        let ureq = UreqHttp::new(clock.clone());
+        let rate_limited = RateLimited::new(ureq, clock.clone(), |host, wait| {
             log::debug!("{host} is asked again in {} ms", wait.as_millis())
         });
         let http = Arc::new(Cached::new(rate_limited, paths.cache.join("http")));

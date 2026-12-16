@@ -150,11 +150,12 @@ impl TestServer {
                 }
                 let response = answer(&request);
                 recorded.lock().unwrap().push(request);
-                let mut head = format!(
-                    "HTTP/1.1 {} Test\r\nContent-Length: {}\r\nConnection: close\r\n",
-                    response.status,
-                    response.body.len()
-                );
+                let mut head =
+                    format!("HTTP/1.1 {} Test\r\nConnection: close\r\n", response.status);
+                // An answer that names its own length can send less: a connection that breaks off.
+                if response.header("Content-Length").is_none() {
+                    head.push_str(&format!("Content-Length: {}\r\n", response.body.len()));
+                }
                 for (name, value) in &response.headers {
                     head.push_str(&format!("{name}: {value}\r\n"));
                 }

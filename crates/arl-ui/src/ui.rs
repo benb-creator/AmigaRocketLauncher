@@ -144,8 +144,7 @@ impl Ui {
         splash.enter(self);
         let mut navigator: Option<Navigator> = None;
         // Heard from the start; shown once the library is there.
-        let sources = Some(self.app.sources().clone());
-        let mut notices = NoticeView::new(self.app.notices(), &self.frames, sources);
+        let mut notices = NoticeView::new(self.app.notices(), &self.frames, Some(self.app.clone()));
         loop {
             // First, so results that arrived before the waker was set are not left waiting.
             let worked = self.app.pump(Self::PUMP_BUDGET);

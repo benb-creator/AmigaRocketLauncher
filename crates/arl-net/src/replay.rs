@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::http::save;
+use crate::http::{copy, save};
 use crate::{Http, HttpError, Proceed, Request, Response};
 
 /// Answers from recorded files (`tests/fixtures/http/<site>/`); fails on any other address.
@@ -117,11 +117,17 @@ impl Http for ReplayHttp {
         progress: &dyn Fn(u64, Option<u64>) -> Proceed,
     ) -> Result<u64, HttpError> {
         let response = self.get(request)?;
-        save(
-            &mut response.body.as_slice(),
-            Some(response.body.len() as u64),
-            into,
-            progress,
-        )
+        let total = Some(response.body.len() as u64);
+        save(into, |file| {
+            let mut done = 0;
+            copy(
+                &mut response.body.as_slice(),
+                file,
+                &mut done,
+                total,
+                progress,
+            )?;
+            Ok(done)
+        })
     }
 }

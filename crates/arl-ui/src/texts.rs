@@ -312,6 +312,7 @@ words! {
     RomFound => "{} found {}",
     Thea1200Roms => "ROMs from THEA1200 found; their licence may allow them only there",
     SourceOffline => "{} can't be reached",
+    ListFailed => "{} list could not be loaded",
     NoRomFound => "No Kickstart ROM found",
     // Search (`ux.md` 2.4).
     Clear => "Clear",

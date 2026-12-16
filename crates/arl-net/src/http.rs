@@ -121,6 +121,9 @@ pub enum HttpError {
     /// The progress callback asked to stop.
     #[error("stopped")]
     Stopped,
+    /// The body broke off before its end, also when asked for again.
+    #[error("the answer ended early")]
+    Incomplete,
     #[error("i/o: {0}")]
     Io(String),
 }
@@ -176,38 +179,51 @@ impl RetryAfter {
     }
 }
 
-/// Writes a body into `into` through `<into>.part`, which is removed when reading or writing fails
-/// or `progress` stops; `progress` is asked before each read.
+/// Writes a file through `<into>.part`, which `write` fills from its start and sizes; the part is
+/// renamed to `into` when `write` succeeds, else removed.
 pub(crate) fn save(
-    body: &mut dyn Read,
-    total: Option<u64>,
     into: &Path,
-    progress: &dyn Fn(u64, Option<u64>) -> Proceed,
+    write: impl FnOnce(&mut File) -> Result<u64, HttpError>,
 ) -> Result<u64, HttpError> {
     let mut part = into.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
-    let written = (|| -> Result<u64, HttpError> {
-        let mut file = File::create(&part)?;
-        let mut buffer = vec![0; 64 * 1024];
-        let mut done = 0;
-        while progress(done, total) == Proceed::Continue {
-            let count = body.read(&mut buffer)?;
-            if count == 0 {
-                // Downloads go to sticks that may be pulled out right after.
-                file.sync_all()?;
-                fs::rename(&part, into)?;
-                return Ok(done);
-            }
-            file.write_all(&buffer[..count])?;
-            done += count as u64;
-        }
-        Err(HttpError::Stopped)
-    })();
+    let written = File::create(&part)
+        .map_err(HttpError::from)
+        .and_then(|mut file| {
+            let size = write(&mut file)?;
+            // A try that started over may have left more behind.
+            file.set_len(size)?;
+            // Downloads go to sticks that may be pulled out right after.
+            file.sync_all()?;
+            fs::rename(&part, into)?;
+            Ok(size)
+        });
     if written.is_err() {
         let _ = fs::remove_file(&part);
     }
     written
+}
+
+/// Copies a body into `out` and counts it in `done`; `progress` gets bytes done and total before
+/// each read and can stop.
+pub(crate) fn copy(
+    body: &mut dyn Read,
+    out: &mut dyn Write,
+    done: &mut u64,
+    total: Option<u64>,
+    progress: &dyn Fn(u64, Option<u64>) -> Proceed,
+) -> Result<(), HttpError> {
+    let mut buffer = vec![0; 64 * 1024];
+    while progress(*done, total) == Proceed::Continue {
+        let count = body.read(&mut buffer)?;
+        if count == 0 {
+            return Ok(());
+        }
+        out.write_all(&buffer[..count])?;
+        *done += count as u64;
+    }
+    Err(HttpError::Stopped)
 }
 
 #[cfg(test)]

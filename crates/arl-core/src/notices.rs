@@ -115,6 +115,10 @@ pub enum NoticeKind {
     SourceOffline {
         name: Arc<str>,
     },
+    /// An online source answered, but its list could not be read; offers `UpdateList`.
+    ListFailed {
+        name: Arc<str>,
+    },
     WhdloadFetchFailed {
         reason: WhdloadFailure,
     },
@@ -136,6 +140,8 @@ pub enum NoticeAction {
     GetRoms,
     /// Scans an offered stick (`Sources::offered`).
     UseStick(Rc<Source>),
+    /// Fetches the list of an online source again (`Online::update`).
+    UpdateList(Rc<Source>),
 }
 
 observable! {

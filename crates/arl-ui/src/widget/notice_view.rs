@@ -6,7 +6,7 @@ use std::mem;
 use std::rc::Rc;
 
 use arl_core::{
-    LaunchCheck, LaunchOutcome, Notice, NoticeAction, NoticeKind, Notices, Sources, StartFailure,
+    App, LaunchCheck, LaunchOutcome, Notice, NoticeAction, NoticeKind, Notices, StartFailure,
 };
 use arl_media::Colour;
 use arl_model::Game;
@@ -26,8 +26,8 @@ use crate::widget::download_button::DownloadWords;
 pub struct NoticeView {
     /// Heard since the last update, oldest first.
     heard: Rc<RefCell<Vec<Notice>>>,
-    /// For the offer of a stick; without, the offer is a plain toast.
-    sources: Option<Rc<Sources>>,
+    /// For the offers of a stick and of a list to fetch again; without, offers are plain toasts.
+    app: Option<Rc<App>>,
     _subscription: Subscription,
 }
 
@@ -35,7 +35,7 @@ impl NoticeView {
     /// The dialog after a launch shows at most this many lines of the emulator's log.
     const LOG_LINES: usize = 8;
 
-    pub fn new(notices: &Notices, frames: &Frames, sources: Option<Rc<Sources>>) -> NoticeView {
+    pub fn new(notices: &Notices, frames: &Frames, app: Option<Rc<App>>) -> NoticeView {
         let heard: Rc<RefCell<Vec<Notice>>> = Rc::default();
         let subscription = notices.events().subscribe({
             let (heard, frames) = (heard.clone(), frames.clone());
@@ -46,7 +46,7 @@ impl NoticeView {
         });
         NoticeView {
             heard,
-            sources,
+            app,
             _subscription: subscription,
         }
     }
@@ -55,11 +55,17 @@ impl NoticeView {
     pub fn update<U: Host + 'static>(&mut self, ui: &mut U, navigator: &mut Navigator<U>) {
         let heard = mem::take(&mut *self.heard.borrow_mut());
         for notice in heard {
-            let (words, act) = match (&notice.actions[..], &self.sources) {
-                ([NoticeAction::UseStick(stick)], Some(sources)) => {
-                    let (stick, sources) = (stick.clone(), sources.clone());
+            let (words, act) = match (&notice.actions[..], &self.app) {
+                ([NoticeAction::UseStick(stick)], Some(app)) => {
+                    let (stick, sources) = (stick.clone(), app.sources().clone());
                     let words = ui.texts().fill(Word::LookForGames, &[&stick.name()]);
                     let act: ToastAction = Box::new(move || sources.use_stick(&stick));
+                    (Some(words), Some(act))
+                }
+                ([NoticeAction::UpdateList(source)], Some(app)) => {
+                    let (source, online) = (source.clone(), app.online().clone());
+                    let words = ui.texts().get(Word::Retry).to_owned();
+                    let act: ToastAction = Box::new(move || online.update(&source));
                     (Some(words), Some(act))
                 }
                 _ => (None, None),
@@ -95,9 +101,9 @@ impl NoticeView {
             NoticeKind::ScanFinished { .. } | NoticeKind::DownloadFinished { .. } => {
                 (Icon::CheckCircle, theme::OK)
             }
-            NoticeKind::DownloadFailed { .. } | NoticeKind::NotSaved { .. } => {
-                (Icon::Error, theme::ERROR)
-            }
+            NoticeKind::DownloadFailed { .. }
+            | NoticeKind::NotSaved { .. }
+            | NoticeKind::ListFailed { .. } => (Icon::Error, theme::ERROR),
             NoticeKind::EjectDone { .. } => (Icon::Eject, theme::TEXT),
             NoticeKind::RomFound { .. } | NoticeKind::Thea1200Roms => (Icon::Chip, theme::TEXT),
             NoticeKind::SourceOffline { .. } => (Icon::CloudOff, theme::TEXT_DIM),
@@ -148,6 +154,7 @@ impl NoticeView {
             }
             NoticeKind::Thea1200Roms => texts.get(Word::Thea1200Roms).to_owned(),
             NoticeKind::SourceOffline { name } => texts.fill(Word::SourceOffline, &[&**name]),
+            NoticeKind::ListFailed { name } => texts.fill(Word::ListFailed, &[&**name]),
             NoticeKind::NotSaved { path } => texts.fill(Word::NotSaved, &[&Texts::path(path)]),
             NoticeKind::DownloadFinished { .. } | NoticeKind::DownloadFailed { .. } => {
                 return DownloadWords::new(texts).toast(notice);
@@ -320,6 +327,10 @@ mod tests {
             "{found}"
         );
         assert!(!toast(NoticeKind::EjectDone { name: stick() }).is_empty());
+        let list = toast(NoticeKind::ListFailed {
+            name: "Aminet".into(),
+        });
+        assert!(list.starts_with("Aminet list could not"), "{list}");
         let no_rom = Notice {
             actions: vec![NoticeAction::GetRoms],
             ..notice(NoticeKind::Other {

@@ -141,6 +141,7 @@ mod tests {
         }
         for error in [
             SourceError::Http(HttpError::Status(404)),
+            SourceError::Http(HttpError::Incomplete),
             SourceError::Format("<html>".into()),
             SourceError::Gone,
             SourceError::Cancelled,
