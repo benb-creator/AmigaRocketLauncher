@@ -108,9 +108,11 @@ impl<'a> DownloadWords<'a> {
         };
         let facts = match availability {
             Availability::Local => return None,
-            Availability::Online { size } => self
+            Availability::Online { size } if size > 0 => self
                 .texts
                 .fill(Word::OnlineFacts, &[&name(), &self.size(size)]),
+            // Many sources name the size only when the download starts.
+            Availability::Online { .. } => self.texts.fill(Word::OnlineFrom, &[&name()]),
             Availability::SourceOffline => {
                 let offline = self.texts.get(Word::OfflineState);
                 self.texts.fill(Word::OnlineFacts, &[&name(), offline])

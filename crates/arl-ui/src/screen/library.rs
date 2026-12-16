@@ -1960,6 +1960,18 @@ pub(crate) mod tests {
             Entry::Game(game) if &*game.title() == "Nebula Run" => game.variants().get(0),
             _ => None,
         });
+        // A source that names no size: no "0 KB".
+        let unknown = Availability::Online { size: 0 };
+        copy.as_ref().unwrap().set_availability(unknown);
+        for _ in 0..3 {
+            bench.ui.settle();
+            bench.pass();
+        }
+        let facts = bench.screen.marquee.facts();
+        assert!(
+            facts.contains("Amigaland") && !facts.contains("KB"),
+            "{facts}"
+        );
         for phase in [DownloadPhase::Downloading, DownloadPhase::Adding] {
             let downloading = Availability::Downloading {
                 progress: 0.42,

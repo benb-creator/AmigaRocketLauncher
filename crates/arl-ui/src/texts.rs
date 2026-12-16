@@ -638,6 +638,8 @@ words! {
     DownloadFailed => "Download failed",
     /// The source and the size, or "offline".
     OnlineFacts => "Online · {} · {}",
+    /// An online copy whose size its source does not name.
+    OnlineFrom => "Online · {}",
     Kilobytes => "{} KB",
     SavedTo => "will be saved to {}",
     BytesOf => "{} of {}",
