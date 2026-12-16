@@ -6,6 +6,7 @@ use arl_media::text::{Face, TextStyle};
 use crate::screen::Host;
 use crate::text::Stage;
 use crate::texts::Word;
+use crate::texture::Icon;
 use crate::widget::button::{Button, Look, set_position};
 use crate::widget::{Direction, FocusMove, Handled, Widget};
 use crate::{Action, NodeId, NodeKind, Ui, theme};
@@ -55,8 +56,10 @@ impl Keyboard {
             ink: theme::TEXT,
             plate: theme::SURFACE,
             padding: 0.0,
+            icon_padding: (0.0, 0.0),
             min_width: Keyboard::KEY,
             focus_scale: 1.0,
+            radius: theme::RADIUS_BUTTON,
         };
         const WIDE: Look = Look {
             style: TextStyle::new(Face::SemiBold, 24.0, 32.0),
@@ -84,7 +87,13 @@ impl Keyboard {
         }
         let row = keys.len() / Self::COLUMNS;
         for (at, (stroke, word)) in wide.into_iter().enumerate() {
-            let button = Button::new(host, root, word, WIDE);
+            let mut button = Button::new(host, root, word, WIDE);
+            let icon = match stroke {
+                Stroke::Space => Icon::Space,
+                Stroke::Delete => Icon::Backspace,
+                Stroke::Clear | Stroke::Char(_) => Icon::Close,
+            };
+            button.set_icon(host.scene(), Some(icon));
             keys.push(Key {
                 button,
                 stroke,

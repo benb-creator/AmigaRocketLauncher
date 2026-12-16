@@ -75,8 +75,6 @@ enum MakeError {
     Io(#[from] io::Error),
     #[error(transparent)]
     Decode(#[from] DecodeError),
-    #[error("no image to make it from")]
-    NoImage,
     #[error(transparent)]
     Qr(#[from] QrError),
 }
@@ -197,7 +195,11 @@ impl Shared {
             ImageSource::Generated { cover, image } => match (recipe, image) {
                 (Recipe::Thumb(size), image) => self.generate(size, cover, image.as_deref())?,
                 (_, Some(path)) => self.load(path, 0, recipe)?,
-                (_, None) => return Err(MakeError::NoImage),
+                // Without a screenshot the drawn poster is the picture, so a backdrop has its colours.
+                (_, None) => {
+                    let poster = self.generate(ThumbSize::S240, cover, None)?;
+                    recipe.make(Image::read(&poster.bitmap.png())?)?
+                }
             },
             // As large as the recipe allows, in whole pixels per module; never cached on disk.
             ImageSource::Qr(text) => {

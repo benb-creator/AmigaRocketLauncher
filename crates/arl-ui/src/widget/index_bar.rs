@@ -13,7 +13,7 @@ use crate::anim::{Animation, Target, Timeline};
 use crate::screen::canvas_width;
 use crate::text::{Label, Stage};
 use crate::texts::{Texts, Word};
-use crate::widget::button::{add_rect, set_area, set_position};
+use crate::widget::button::{add_plate, add_rect, set_area, set_position};
 use crate::{NodeId, NodeKind, Scene, theme};
 
 /// The index of a grid: strip and bubble. The owner passes the sections of its view and moves the
@@ -86,7 +86,13 @@ impl IndexBar {
         let plate = add_rect(scene, strip, plate_colour, [0.0; 4]);
         scene.node(strip).opacity = 0.0;
         let bubble = scene.add(root, NodeKind::Group);
-        let bubble_plate = add_rect(scene, bubble, theme::SURFACE, [0.0; 4]);
+        let bubble_plate = add_plate(
+            scene,
+            bubble,
+            theme::SURFACE,
+            [0.0; 4],
+            theme::RADIUS_DIALOG,
+        );
         let mut bubble_label = Label::new(scene, bubble, LARGE, Fit::default());
         bubble_label.set_colour(scene, theme::TEXT);
         scene.node(bubble).opacity = 0.0;

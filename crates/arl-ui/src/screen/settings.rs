@@ -16,6 +16,7 @@ use crate::anim::{Animation, Target};
 use crate::bind::Watch;
 use crate::text::Label;
 use crate::texts::{Texts, Word};
+use crate::texture::Icon;
 use crate::widget::button::{add_rect, set_position};
 use crate::widget::panel::{Panel, PanelEvent, Side as Edge};
 use crate::widget::rom_dialog::RomDialog;
@@ -72,6 +73,17 @@ impl Section {
             Section::Controllers => Word::Controllers,
             Section::Screen => Word::ScreenAndSound,
             Section::System => Word::System,
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            Section::Library => Icon::All,
+            Section::Online => Icon::Cloud,
+            Section::Emulation => Icon::Chip,
+            Section::Controllers => Icon::Gamepad,
+            Section::Screen => Icon::Device,
+            Section::System => Icon::Settings,
         }
     }
 }
@@ -177,7 +189,8 @@ impl SettingsScreen {
         let title = texts.get(Word::Settings);
         let mut sections = Panel::new(ui, root, Edge::Left, Self::SECTIONS_WIDTH, title, None);
         for section in Section::ALL {
-            sections.add_row(ui, texts.get(section.word()));
+            let at = sections.add_row(ui, texts.get(section.word()));
+            sections.row(at).set_icon(ui, Some(section.icon()));
         }
         let options = Self::options_panel(ui, root, width, texts.get(Word::Library));
         let changed = Watch::new(ui.frames());

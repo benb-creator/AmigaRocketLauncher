@@ -6,8 +6,8 @@ use arl_model::Language;
 
 use super::*;
 use crate::anim::Animator;
-use crate::texture::TextureCache;
 use crate::texture::tests::Kit;
+use crate::texture::{Icon, TextureCache};
 use crate::widget::dialog::Dialog;
 use crate::widget::panel::{Panel, PanelEvent, Side};
 use crate::widget::row::Row;
@@ -383,12 +383,16 @@ fn toasts_stack_to_three_and_go_after_their_time() {
         "GAMES-2 connected",
         "Kickstart 3.1 found",
     ] {
-        navigator.add_toast(&mut ui, text);
+        navigator.add_toast(&mut ui, (Icon::Usb, theme::TEXT), text);
     }
     navigator.update(&mut ui, start);
     assert_eq!(navigator.wait(start), Some(Duration::from_secs(5)));
     let later = start + Duration::from_secs(1);
-    navigator.add_toast(&mut ui, "GAMES-1 can be removed now");
+    navigator.add_toast(
+        &mut ui,
+        (Icon::Eject, theme::TEXT),
+        "GAMES-1 can be removed now",
+    );
     assert_eq!(
         navigator.toasts().collect::<Vec<_>>(),
         [
@@ -726,14 +730,14 @@ fn top_bar_moves_between_items_and_reports_the_chosen_one() {
     bar.set_filters(&mut ui, 3);
     let place = |item| bar.place(&ui.kit.scene, item);
     let (menu, menu_width) = place(TopItem::Menu);
-    assert_eq!(menu + menu_width, 1920.0 - theme::SAFE_X + 16.0);
+    assert_eq!(menu + menu_width, 1920.0 - theme::SAFE_X);
     let (view, view_width) = place(TopItem::View);
     let (search, _) = place(TopItem::Search);
     assert!(view + view_width < search);
     let (switch, switch_width) = place(TopItem::Switch);
     assert!(switch + switch_width < view);
     let (browse, _) = place(TopItem::BrowseBy);
-    assert_eq!(browse, theme::SAFE_X - 16.0);
+    assert_eq!(browse, theme::SAFE_X);
 
     bar.set_focus_near(&mut ui, view + 10.0);
     assert_eq!(bar.focused(), Some(TopItem::View));

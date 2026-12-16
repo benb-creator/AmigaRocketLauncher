@@ -6,8 +6,9 @@ use arl_media::text::{Face, Fit, TextStyle};
 
 use crate::screen::Hint;
 use crate::text::{Label, Stage};
+use crate::texture::Icon;
 use crate::widget::Widget;
-use crate::widget::button::{Ring, set_position};
+use crate::widget::button::{Ring, add_icon, set_position};
 use crate::{Action, InputDevice, NodeId, NodeKind, Scene, Ui, theme};
 
 /// The hints of the screen or the top overlay in one line.
@@ -20,12 +21,12 @@ pub struct HintBar {
     confirm: ConfirmButton,
 }
 
-/// How a button or key is drawn.
+/// How a button or key is drawn (`icons/README.md` 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Cap {
-    /// A letter in a circle or an arrow: one character of the font.
-    Sign(&'static str),
-    /// A key or button name in a frame.
+    /// A glyph of the atlas.
+    Glyph(Icon),
+    /// A key name in a key cap.
     Key(&'static str),
 }
 
@@ -87,14 +88,15 @@ impl HintBar {
         changed
     }
 
-    /// Glyphs and words left to right. Neighbours with the same word share it ("Ⓛ Ⓡ Jump"); actions
-    /// without a button on the device are left out.
+    /// Glyphs and words left to right. Neighbours with the same word share it ("Ⓛ Ⓡ Jump"), a pad's
+    /// directions of one word share one D-pad glyph; actions without a button on the device are left out.
     fn lay_out(&mut self, stage: &mut impl Stage) {
-        // Circled letters and arrows a little larger than the words; key names in a frame.
-        const SIGN: TextStyle = TextStyle::new(Face::SemiBold, 30.0, 32.0);
-        const KEY: TextStyle = TextStyle::new(Face::SemiBold, 24.0, 32.0);
+        // Key caps: 30 high, at least as wide, the label 8 from the outline; caps 6 apart, glyphs touch.
+        const KEY: TextStyle = TextStyle::new(Face::SemiBold, 20.0, 24.0);
+        const CAP: f32 = 30.0;
         const KEY_PADDING: f32 = 8.0;
-        const GAP: f32 = 8.0;
+        const CAP_GAP: f32 = 6.0;
+        const WORD_GAP: f32 = 8.0;
         const BETWEEN: f32 = 48.0;
         let scene = stage.scene();
         for child in scene
@@ -108,72 +110,122 @@ impl HintBar {
         let mut x = 0.0;
         let hints = self.hints.clone();
         for group in hints.chunk_by(|a, b| a.label == b.label) {
-            let caps: Vec<Cap> = group
-                .iter()
-                .filter_map(|hint| self.cap(&hint.action))
-                .collect();
+            let caps = self.caps(group);
             if caps.is_empty() {
                 continue;
             }
-            for cap in caps {
-                let (text, style, padding) = match cap {
-                    Cap::Sign(text) => (text, SIGN, 0.0),
-                    Cap::Key(text) => (text, KEY, KEY_PADDING),
-                };
-                let width = self.add_label(stage, text, style, x + padding) + 2.0 * padding;
-                if padding > 0.0 {
-                    let scene = stage.scene();
-                    let frame = Ring::new(scene, self.root, theme::TEXT_DIM, 2.0);
-                    frame.set_area(scene, [x, 0.0, width, theme::META.line]);
+            for (n, cap) in caps.into_iter().enumerate() {
+                match cap {
+                    Cap::Glyph(icon) => {
+                        let y = (theme::META.line - theme::ICON_SIZE) / 2.0;
+                        add_icon(
+                            stage.scene(),
+                            self.root,
+                            icon,
+                            theme::TEXT_DIM,
+                            (x, y),
+                            theme::ICON_SIZE,
+                        );
+                        x += theme::ICON_SIZE;
+                    }
+                    Cap::Key(text) => {
+                        if n > 0 {
+                            x += CAP_GAP;
+                        }
+                        let width = self.add_label(stage, text, KEY, x + KEY_PADDING);
+                        let width = (width + 2.0 * KEY_PADDING).max(CAP);
+                        let scene = stage.scene();
+                        let frame =
+                            Ring::new(scene, self.root, theme::TEXT_DIM, 3.0, theme::RADIUS_COVER);
+                        frame.set_area(scene, [x, (theme::META.line - CAP) / 2.0, width, CAP]);
+                        x += width;
+                    }
                 }
-                x += width + GAP;
             }
+            x += WORD_GAP;
             x += self.add_label(stage, group[0].label, theme::META, x) + BETWEEN;
         }
     }
 
-    /// Adds a label in `text-dim` at `x`; its width.
+    /// Adds a label in `text-dim` at `x`, centred on the line of the words; its width.
     fn add_label(&mut self, stage: &mut impl Stage, text: &str, style: TextStyle, x: f32) -> f32 {
         let mut label = Label::new(stage.scene(), self.root, style, Fit::default());
         label.set_colour(stage.scene(), theme::TEXT_DIM);
         label.set_text(stage, text, None);
         let (width, height) = label.size();
-        // Centred on the line of the words.
         let y = (theme::META.line - height) / 2.0;
         set_position(stage.scene(), label.root(), x, y);
         self.labels.push(label);
         width
     }
 
-    /// How the button or key of `action` looks on the current device.
+    /// The glyphs or key caps of a group of hints with one word; on a pad, directions of the group share
+    /// one D-pad glyph.
+    fn caps(&self, group: &[Hint]) -> Vec<Cap> {
+        let mut caps: Vec<Cap> = group
+            .iter()
+            .filter_map(|hint| self.cap(&hint.action))
+            .collect();
+        let has = |icon| caps.contains(&Cap::Glyph(icon));
+        let shared = match (
+            has(Icon::PadDpadLeft) && has(Icon::PadDpadRight),
+            has(Icon::PadDpadUp) && has(Icon::PadDpadDown),
+        ) {
+            (true, true) => Some(Icon::PadDpad),
+            (true, false) => Some(Icon::PadDpadH),
+            (false, true) => Some(Icon::PadDpadV),
+            (false, false) => None,
+        };
+        if let Some(shared) = shared {
+            let directions = [
+                Icon::PadDpadLeft,
+                Icon::PadDpadRight,
+                Icon::PadDpadUp,
+                Icon::PadDpadDown,
+            ];
+            let first = caps
+                .iter()
+                .position(|cap| matches!(cap, Cap::Glyph(icon) if directions.contains(icon)));
+            caps.retain(|cap| !matches!(cap, Cap::Glyph(icon) if directions.contains(icon)));
+            caps.insert(first.unwrap_or(0).min(caps.len()), Cap::Glyph(shared));
+        }
+        caps
+    }
+
+    /// How the button or key of `action` looks on the current device. On Xbox-style pads Start acts as
+    /// HOME and shows its Menu glyph, Back acts as MENU and shows its View glyph.
     fn cap(&self, action: &Action) -> Option<Cap> {
-        use Cap::{Key, Sign};
+        use Cap::{Glyph, Key};
         let pad = matches!(self.device, InputDevice::TheGamepad | InputDevice::Xbox);
         let gamepad = self.device == InputDevice::TheGamepad;
         let (accept, back) = match self.confirm {
-            ConfirmButton::Bottom => ("Ⓐ", "Ⓑ"),
-            ConfirmButton::Right => ("Ⓑ", "Ⓐ"),
+            ConfirmButton::Bottom => (Icon::PadA, Icon::PadB),
+            ConfirmButton::Right => (Icon::PadB, Icon::PadA),
         };
         let cap = match action {
-            Action::Up => Sign("↑"),
-            Action::Down => Sign("↓"),
-            Action::Left => Sign("←"),
-            Action::Right => Sign("→"),
-            Action::Accept if pad => Sign(accept),
-            Action::Back if pad => Sign(back),
-            Action::View if pad => Sign("Ⓧ"),
-            Action::Search if pad => Sign("Ⓨ"),
-            Action::PreviousSection if gamepad => Sign("Ⓛ"),
-            Action::NextSection if gamepad => Sign("Ⓡ"),
-            Action::Home if gamepad => Sign("Ⓗ"),
-            Action::Menu if gamepad => Sign("Ⓜ"),
-            Action::PreviousSection if pad => Key("LB"),
-            Action::NextSection if pad => Key("RB"),
-            Action::Home if pad => Key("Start"),
-            Action::Menu if pad => Key("Back"),
-            Action::PageUp if pad && !gamepad => Key("LT"),
-            Action::PageDown if pad && !gamepad => Key("RT"),
+            Action::Up if pad => Glyph(Icon::PadDpadUp),
+            Action::Down if pad => Glyph(Icon::PadDpadDown),
+            Action::Left if pad => Glyph(Icon::PadDpadLeft),
+            Action::Right if pad => Glyph(Icon::PadDpadRight),
+            Action::Accept if pad => Glyph(accept),
+            Action::Back if pad => Glyph(back),
+            Action::View if pad => Glyph(Icon::PadX),
+            Action::Search if pad => Glyph(Icon::PadY),
+            Action::PreviousSection if gamepad => Glyph(Icon::PadL),
+            Action::NextSection if gamepad => Glyph(Icon::PadR),
+            Action::Home if gamepad => Glyph(Icon::PadHome),
+            Action::Menu if gamepad => Glyph(Icon::PadMenu),
+            Action::PreviousSection if pad => Glyph(Icon::PadLb),
+            Action::NextSection if pad => Glyph(Icon::PadRb),
+            Action::Home if pad => Glyph(Icon::PadMenu),
+            Action::Menu if pad => Glyph(Icon::PadView),
+            Action::PageUp if pad && !gamepad => Glyph(Icon::PadLt),
+            Action::PageDown if pad && !gamepad => Glyph(Icon::PadRt),
             _ if pad => return None,
+            Action::Up => Glyph(Icon::KeyUp),
+            Action::Down => Glyph(Icon::KeyDown),
+            Action::Left => Glyph(Icon::KeyLeft),
+            Action::Right => Glyph(Icon::KeyRight),
             Action::Accept => Key("Enter"),
             Action::Back => Key("Esc"),
             Action::View => Key("F4"),
@@ -208,8 +260,20 @@ mod tests {
     use super::*;
     use crate::texture::tests::Kit;
 
-    fn texts(bar: &HintBar) -> Vec<&str> {
-        bar.labels.iter().map(Label::text).collect()
+    /// Glyph names and texts, left to right.
+    fn texts(kit: &Kit, bar: &HintBar) -> Vec<String> {
+        let children = kit.scene.get(bar.root()).unwrap().children().to_vec();
+        children
+            .iter()
+            .filter_map(|&child| match kit.scene.get(child).unwrap().kind {
+                NodeKind::Icon(icon) => Some(icon.icon.name().to_string()),
+                _ => bar
+                    .labels
+                    .iter()
+                    .find(|label| label.root() == child)
+                    .map(|label| label.text().to_string()),
+            })
+            .collect()
     }
 
     #[test]
@@ -241,19 +305,34 @@ mod tests {
         ];
         bar.set_hints(&mut kit, &hints);
         assert_eq!(
-            texts(&bar),
-            ["Ⓐ", "Details", "Ⓑ", "Back", "Ⓛ", "Ⓡ", "Jump"],
+            texts(&kit, &bar),
+            [
+                "pad-a", "Details", "pad-b", "Back", "pad-l", "pad-r", "Jump"
+            ],
             "one word for L and R; no trigger on THEGAMEPAD"
         );
         bar.set_device(&mut kit, InputDevice::Xbox, ConfirmButton::Right);
         assert_eq!(
-            texts(&bar),
+            texts(&kit, &bar),
             [
-                "Ⓑ", "Details", "Ⓐ", "Back", "LB", "RB", "Jump", "RT", "Page"
+                "pad-b", "Details", "pad-a", "Back", "pad-lb", "pad-rb", "Jump", "pad-rt", "Page"
             ]
         );
         bar.set_device(&mut kit, InputDevice::Keyboard, ConfirmButton::Right);
-        assert!(texts(&bar).starts_with(&["Enter", "Details", "Esc", "Back"]));
+        assert!(texts(&kit, &bar).starts_with(&[
+            "Enter".to_string(),
+            "Details".into(),
+            "Esc".into(),
+            "Back".into()
+        ]));
+        // A pad's left and right of one word share a glyph.
+        bar.set_device(&mut kit, InputDevice::TheGamepad, ConfirmButton::Bottom);
+        let hints = [Action::Left, Action::Right].map(|action| Hint {
+            action,
+            label: "Flip",
+        });
+        bar.set_hints(&mut kit, &hints);
+        assert_eq!(texts(&kit, &bar), ["pad-dpad-h", "Flip"]);
         // Left to right without overlap.
         let xs: Vec<f32> = bar
             .labels

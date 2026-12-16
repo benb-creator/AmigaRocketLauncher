@@ -1,15 +1,14 @@
-//! `Button`, and the rectangles and rings that buttons, rows, switches, dialogs and toasts are made of.
-//!
-//! Plates and rings have square corners for now: the texture cache makes no shape textures yet, so the
-//! radii of `ux.md` 1.3 wait for them.
+//! `Button`, and the plates and rings that buttons, rows, switches, dialogs and toasts are made of, with
+//! the corner radii of `icons/README.md` 6.
 
 use arl_media::Colour;
 use arl_media::text::{Fit, TextStyle};
 
 use crate::anim::{Animation, Target, Timeline};
 use crate::text::{Label, Stage};
+use crate::texture::Icon;
 use crate::widget::{Handled, Widget};
-use crate::{Action, NodeId, NodeKind, Scene, Ui, theme};
+use crate::{Action, NodeId, NodeKind, Scene, ShapeNode, Ui, theme};
 
 /// `theme::TEXT` without cover: a focus fill fades in from it without turning grey on the way.
 pub(crate) const CLEAR: Colour = Colour {
@@ -17,7 +16,7 @@ pub(crate) const CLEAR: Colour = Colour {
     ..theme::TEXT
 };
 
-/// Adds a filled rectangle at `area` (x, y, width, height) in `parent`.
+/// Adds a filled rectangle with square corners at `area` (x, y, width, height) in `parent`.
 pub(crate) fn add_rect(
     scene: &mut Scene,
     parent: NodeId,
@@ -26,6 +25,33 @@ pub(crate) fn add_rect(
 ) -> NodeId {
     let node = scene.add(parent, NodeKind::Rect(colour));
     set_area(scene, node, area);
+    node
+}
+
+/// Adds a rounded rectangle at `area` in `parent`; `ShapeNode::PILL` makes a pill or disc.
+pub(crate) fn add_plate(
+    scene: &mut Scene,
+    parent: NodeId,
+    colour: Colour,
+    area: [f32; 4],
+    radius: f32,
+) -> NodeId {
+    let node = scene.add(parent, NodeKind::plate(colour, radius));
+    set_area(scene, node, area);
+    node
+}
+
+/// Adds an icon of `size` units at (x, y) in `parent`.
+pub(crate) fn add_icon(
+    scene: &mut Scene,
+    parent: NodeId,
+    icon: Icon,
+    colour: Colour,
+    (x, y): (f32, f32),
+    size: f32,
+) -> NodeId {
+    let node = scene.add(parent, NodeKind::icon(icon, colour));
+    set_area(scene, node, [x, y, size, size]);
     node
 }
 
@@ -41,43 +67,28 @@ pub(crate) fn set_area(scene: &mut Scene, node: NodeId, [x, y, width, height]: [
     (node.x, node.y, node.width, node.height) = (x, y, width, height);
 }
 
-/// Four lines along the inside of a rectangle: focus rings, key caps, empty tick boxes.
+/// A line along the inside of a rounded rectangle: focus rings, key caps, empty tick boxes.
 pub struct Ring {
-    root: NodeId,
-    sides: [NodeId; 4],
-    line: f32,
+    node: NodeId,
 }
 
 impl Ring {
-    pub fn new(scene: &mut Scene, parent: NodeId, colour: Colour, line: f32) -> Ring {
-        let root = scene.add(parent, NodeKind::Group);
-        let sides = [(); 4].map(|_| scene.add(root, NodeKind::Rect(colour)));
-        Ring { root, sides, line }
+    pub fn new(scene: &mut Scene, parent: NodeId, colour: Colour, line: f32, radius: f32) -> Ring {
+        let node = scene.add(parent, NodeKind::ring(colour, line, radius));
+        Ring { node }
     }
 
-    /// The group of the four lines, for fading the ring.
+    /// The node of the ring, for fading it.
     pub fn root(&self) -> NodeId {
-        self.root
+        self.node
     }
 
-    pub fn set_area(&self, scene: &mut Scene, [x, y, width, height]: [f32; 4]) {
-        let line = self.line;
-        let inner = (height - 2.0 * line).max(0.0);
-        let areas = [
-            [x, y, width, line],
-            [x, y + height - line, width, line],
-            [x, y + line, line, inner],
-            [x + width - line, y + line, line, inner],
-        ];
-        for (side, area) in self.sides.into_iter().zip(areas) {
-            set_area(scene, side, area);
-        }
+    pub fn set_area(&self, scene: &mut Scene, area: [f32; 4]) {
+        set_area(scene, self.node, area);
     }
 
     pub fn set_colour(&self, scene: &mut Scene, colour: Colour) {
-        for side in self.sides {
-            scene.node(side).set_colour(colour);
-        }
+        scene.node(self.node).set_colour(colour);
     }
 }
 
@@ -88,11 +99,15 @@ pub struct Look {
     pub ink: Colour,
     /// The plate while not focused; a focused button is filled with `theme::TEXT`.
     pub plate: Colour,
-    /// Left and right of the content.
+    /// Left and right of a label alone.
     pub padding: f32,
+    /// Before an icon and after the label that follows it; an icon alone is centred on a square.
+    pub icon_padding: (f32, f32),
     pub min_width: f32,
     /// The size while focused, times the normal size.
     pub focus_scale: f32,
+    /// Of the plate's corners; `ShapeNode::PILL` for a pill.
+    pub radius: f32,
 }
 
 impl Look {
@@ -102,18 +117,22 @@ impl Look {
         ink: theme::TEXT,
         plate: theme::SURFACE_HI,
         padding: 40.0,
+        icon_padding: (24.0, 28.0),
         min_width: 140.0,
         focus_scale: theme::BUTTON_FOCUS_SCALE,
+        radius: theme::RADIUS_BUTTON,
     };
 
-    /// No plate until focused: the items of the top bar.
+    /// No plate until focused, a pill then: the items of the top bar.
     pub const FLAT: Look = Look {
         style: theme::LABEL,
         ink: theme::TEXT,
         plate: CLEAR,
-        padding: 16.0,
+        padding: 24.0,
+        icon_padding: (14.0, 24.0),
         min_width: 0.0,
         focus_scale: 1.0,
+        radius: ShapeNode::PILL,
     };
 }
 
@@ -123,6 +142,9 @@ pub struct Button {
     root: NodeId,
     plate: NodeId,
     label: Label,
+    /// Left of the label, in the ink's colour unless it has one of its own.
+    icon: Option<NodeId>,
+    icon_colour: Option<Colour>,
     look: Look,
     /// Room left and right of the label for what the owner draws there (an icon, a count).
     insets: (f32, f32),
@@ -139,7 +161,7 @@ impl Button {
     pub fn new(stage: &mut impl Stage, parent: NodeId, text: &str, look: Look) -> Button {
         let scene = stage.scene();
         let root = scene.add(parent, NodeKind::Group);
-        let plate = scene.add(root, NodeKind::Rect(look.plate));
+        let plate = scene.add(root, NodeKind::plate(look.plate, look.radius));
         let fit = Fit {
             lines: 1,
             ..Fit::default()
@@ -150,6 +172,8 @@ impl Button {
             root,
             plate,
             label,
+            icon: None,
+            icon_colour: None,
             look,
             insets: (0.0, 0.0),
             max_width: f32::INFINITY,
@@ -176,6 +200,38 @@ impl Button {
     pub fn set_text(&mut self, stage: &mut impl Stage, text: &str) {
         self.label.set_text(stage, text, None);
         self.lay_out(stage.scene());
+    }
+
+    /// An icon left of the label (`icons/README.md` 6: 24 before it, 12 to the label, 28 after the label);
+    /// with an empty label the button is a square, or a disc on the top bar.
+    pub fn set_icon(&mut self, scene: &mut Scene, icon: Option<Icon>) {
+        let ink = self.icon_ink();
+        match (icon, self.icon) {
+            (Some(icon), Some(node)) => scene.node(node).kind = NodeKind::icon(icon, ink),
+            (Some(icon), None) => {
+                let node = add_icon(scene, self.root, icon, ink, (0.0, 0.0), 0.0);
+                self.icon = Some(node);
+            }
+            (None, Some(node)) => {
+                scene.remove(node);
+                self.icon = None;
+            }
+            (None, None) => {}
+        }
+        self.lay_out(scene);
+    }
+
+    /// The node of the icon, if the button has one.
+    pub fn icon(&self) -> Option<NodeId> {
+        self.icon
+    }
+
+    /// A colour of the icon's own (the amber star of a favourite); none: the ink's.
+    pub fn set_icon_colour(&mut self, scene: &mut Scene, colour: Option<Colour>) {
+        self.icon_colour = colour;
+        if let Some(icon) = self.icon {
+            scene.node(icon).set_colour(self.icon_ink());
+        }
     }
 
     /// Room for what the owner draws left and right of the label, inside the padding.
@@ -205,6 +261,10 @@ impl Button {
         }
     }
 
+    fn icon_ink(&self) -> Colour {
+        self.icon_colour.unwrap_or(self.ink())
+    }
+
     pub fn is_focused(&self) -> bool {
         self.focused
     }
@@ -220,16 +280,16 @@ impl Button {
         } else {
             (self.look.plate, 1.0)
         };
-        stage.animator().play(
-            Timeline::new()
-                .tween(self.plate, Target::Colour(plate), Animation::ControlFocus)
-                .tween(
-                    self.label.node(),
-                    Target::Colour(self.ink()),
-                    Animation::ControlFocus,
-                )
-                .tween(self.root, Target::Scale(scale), Animation::ControlFocus),
-        );
+        let ink = Target::Colour(self.ink());
+        let mut timeline = Timeline::new()
+            .tween(self.plate, Target::Colour(plate), Animation::ControlFocus)
+            .tween(self.label.node(), ink, Animation::ControlFocus)
+            .tween(self.root, Target::Scale(scale), Animation::ControlFocus);
+        if let Some(icon) = self.icon {
+            let ink = Target::Colour(self.icon_ink());
+            timeline = timeline.tween(icon, ink, Animation::ControlFocus);
+        }
+        stage.animator().play(timeline);
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -241,6 +301,9 @@ impl Button {
         if enabled != self.enabled {
             self.enabled = enabled;
             self.label.set_colour(scene, self.ink());
+            if let Some(icon) = self.icon {
+                scene.node(icon).set_colour(self.icon_ink());
+            }
         }
     }
 
@@ -286,11 +349,34 @@ impl Button {
     }
 
     fn lay_out(&mut self, scene: &mut Scene) {
+        const GAP: f32 = 12.0;
         let (lead, trail) = self.insets;
-        let content = lead + self.label.size().0.min(self.max_width) + trail;
-        self.width = (content + 2.0 * self.look.padding).max(self.look.min_width);
+        let text = self.label.size().0.min(self.max_width);
+        let square = (Self::HEIGHT - theme::ICON_SIZE) / 2.0;
+        let ((before, after), icon) = match self.icon {
+            Some(_) if text == 0.0 => ((square, square), theme::ICON_SIZE),
+            Some(_) => (self.look.icon_padding, theme::ICON_SIZE + GAP),
+            None => ((self.look.padding, self.look.padding), 0.0),
+        };
+        let content = lead + icon + text + trail;
+        // An icon alone makes a square, whatever the look's smallest width.
+        let min_width = if self.icon.is_some() && text == 0.0 {
+            0.0
+        } else {
+            self.look.min_width
+        };
+        self.width = (before + content + after).max(min_width);
+        let left = before + (self.width - before - content - after) / 2.0;
+        if let Some(node) = self.icon {
+            let y = (Self::HEIGHT - theme::ICON_SIZE) / 2.0;
+            set_area(
+                scene,
+                node,
+                [left + lead, y, theme::ICON_SIZE, theme::ICON_SIZE],
+            );
+        }
         let label = scene.node(self.label.root());
-        label.x = (self.width - content) / 2.0 + lead;
+        label.x = left + lead + icon;
         label.y = (Self::HEIGHT - self.look.style.line) / 2.0;
         set_area(scene, self.plate, [0.0, 0.0, self.width, Self::HEIGHT]);
         let root = scene.node(self.root);

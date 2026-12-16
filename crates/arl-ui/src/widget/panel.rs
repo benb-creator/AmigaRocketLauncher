@@ -39,6 +39,8 @@ pub struct Panel {
     width: f32,
     /// The button that opened the panel closes it too (View, Menu, Home).
     closes_with: Option<Action>,
+    /// Over the screen (not a column of one): rows reach farther to the screen's edge.
+    overlay: bool,
     root: NodeId,
     lists: Vec<List>,
     /// The last pointer position, in canvas units.
@@ -151,6 +153,7 @@ impl Panel {
             side,
             width,
             closes_with,
+            overlay: false,
             root,
             lists: Vec::new(),
             pointer: (-1.0, -1.0),
@@ -164,6 +167,11 @@ impl Panel {
 
     pub fn root(&self) -> NodeId {
         self.root
+    }
+
+    /// Marks the panel as one over the screen, before its rows are added.
+    pub fn set_overlay(&mut self) {
+        self.overlay = true;
     }
 
     /// 1 at the top level, more in sub-lists.
@@ -245,10 +253,12 @@ impl Panel {
 
     /// Adds a row to the current list.
     pub fn add_row(&mut self, stage: &mut impl Stage, text: &str) -> usize {
-        let (x, width) = (
-            self.content_x() - Self::ROW_OUT,
-            self.content_width() + 2.0 * Self::ROW_OUT,
-        );
+        // In an overlay at the screen's right edge a row's fill reaches to 16 from it (`icons/README.md` 6).
+        let x = self.content_x() - Self::ROW_OUT;
+        let width = match (self.side, self.overlay) {
+            (Side::Right, true) => self.width - x - Self::ROW_OUT,
+            _ => self.content_width() + 2.0 * Self::ROW_OUT,
+        };
         let list = self.lists.last_mut().expect("a panel has a list");
         let row = Row::new(stage, list.content, width, text);
         set_position(stage.scene(), row.root(), x, list.bottom);

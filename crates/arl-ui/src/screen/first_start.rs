@@ -16,11 +16,12 @@ use crate::anim::{Animation, Target};
 use crate::bind::Watch;
 use crate::text::Label;
 use crate::texts::{Texts, Word};
-use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
+use crate::texture::Icon;
+use crate::widget::button::{Button, Look, add_icon, add_plate, add_rect, set_area, set_position};
 use crate::widget::dialog::Dialog;
 use crate::widget::rom_dialog::RomDialog;
 use crate::widget::switch::Switch;
-use crate::{Action, NodeId, NodeKind, Ui, theme};
+use crate::{Action, NodeId, NodeKind, ShapeNode, Ui, theme};
 
 /// The welcome page with the three cards.
 pub struct FirstStart {
@@ -60,20 +61,20 @@ enum Item {
 /// The state icon of a card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum State {
-    /// A tick in `ok`.
+    /// A tick in a circle in `ok`.
     Done,
     /// A warning in `accent`.
     Missing,
-    /// Still looking: dots on `surface-hi` (the progress ring needs T53's widget).
+    /// Still looking, or nothing to say: the icon of what the card is about, in `text-dim`.
     Busy,
-    /// Nothing to say: an empty disc on `surface-hi`.
     Idle,
 }
 
 /// One card: a plate with a state icon, a title and one or two lines.
 struct Card {
     icon: NodeId,
-    mark: Label,
+    /// What the card is about: ROMs, drives, online sources.
+    subject: Icon,
     title: Label,
     text: Label,
 }
@@ -87,22 +88,12 @@ impl Card {
     /// Room on the right for the card's button or switch.
     const AFTER: f32 = 280.0;
 
-    fn new(ui: &mut Ui, parent: NodeId, x: f32, y: f32, title: &str) -> Card {
+    fn new(ui: &mut Ui, parent: NodeId, (x, y): (f32, f32), subject: Icon, title: &str) -> Card {
         let scene = ui.scene();
-        add_rect(
-            scene,
-            parent,
-            theme::SURFACE,
-            [x, y, Self::WIDTH, Self::HEIGHT],
-        );
-        let icon_y = y + (Self::HEIGHT - Self::ICON) / 2.0;
-        let icon = add_rect(
-            scene,
-            parent,
-            theme::SURFACE_HI,
-            [x + 36.0, icon_y, Self::ICON, Self::ICON],
-        );
-        let mut mark = Label::new(scene, parent, theme::HEADING, Fit::default());
+        let area = [x, y, Self::WIDTH, Self::HEIGHT];
+        add_plate(scene, parent, theme::SURFACE, area, theme::RADIUS_BUTTON);
+        let at = (x + 36.0, y + (Self::HEIGHT - Self::ICON) / 2.0);
+        let icon = add_icon(scene, parent, subject, theme::TEXT_DIM, at, Self::ICON);
         let mut title_label = Label::new(scene, parent, theme::HEADING, Fit::default());
         let fit = Fit {
             width: Self::WIDTH - Self::TEXT_X - Self::AFTER,
@@ -111,46 +102,29 @@ impl Card {
         };
         let mut text = Label::new(scene, parent, theme::META, fit);
         text.set_colour(scene, theme::TEXT_DIM);
-        mark.set_colour(scene, theme::BG);
         title_label.set_text(ui, title, None);
         let scene = ui.scene();
         set_position(scene, title_label.root(), x + Self::TEXT_X, y + 24.0);
         set_position(scene, text.root(), x + Self::TEXT_X, y + 70.0);
         Card {
             icon,
-            mark,
+            subject,
             title: title_label,
             text,
         }
     }
 
     fn set(&mut self, ui: &mut Ui, state: State, text: &str) {
-        let (colour, mark) = match state {
-            State::Done => (theme::OK, "✓"),
-            State::Missing => (theme::ACCENT, "!"),
-            State::Busy => (theme::SURFACE_HI, "…"),
-            State::Idle => (theme::SURFACE_HI, ""),
+        let (icon, colour) = match state {
+            State::Done => (Icon::CheckCircle, theme::OK),
+            State::Missing => (Icon::Warning, theme::ACCENT),
+            State::Busy | State::Idle => (self.subject, theme::TEXT_DIM),
         };
-        ui.scene().node(self.icon).set_colour(colour);
-        let ink = match state {
-            State::Busy => theme::TEXT,
-            _ => theme::BG,
-        };
-        self.mark.set_colour(ui.scene(), ink);
-        self.mark.set_text(ui, mark, None);
+        ui.scene().node(self.icon).kind = NodeKind::icon(icon, colour);
         self.text.set_text(ui, text, None);
-        // The mark in the middle of the icon.
-        let (width, height) = self.mark.size();
-        let icon = ui.scene().get(self.icon).expect("the icon is in the scene");
-        let (x, y) = (
-            icon.x + (Self::ICON - width) / 2.0,
-            icon.y + (Self::ICON - height) / 2.0,
-        );
-        set_position(ui.scene(), self.mark.root(), x, y);
     }
 
     fn update(&mut self, ui: &mut Ui) {
-        self.mark.update(ui);
         self.title.update(ui);
         self.text.update(ui);
     }
@@ -201,23 +175,26 @@ impl FirstStart {
         subtitle.set_text(ui, texts.get(Word::TwoThings), None);
         note.set_text(ui, texts.get(Word::BrowseNow), None);
         let card_y = |at: f32| Self::CARDS_Y + at * Self::CARD_PITCH;
-        let roms = Card::new(ui, root, x, card_y(0.0), texts.get(Word::AmigaRoms));
-        let games = Card::new(ui, root, x, card_y(1.0), texts.get(Word::GamesOnDrives));
-        let online = Card::new(ui, root, x, card_y(2.0), texts.get(Word::OnlineGamesCard));
-        let games_bottom = Self::CARDS_Y + Self::CARD_PITCH + Card::HEIGHT;
+        let roms = (x, card_y(0.0));
+        let roms = Card::new(ui, root, roms, Icon::Chip, texts.get(Word::AmigaRoms));
+        let games = (x, card_y(1.0));
+        let games = Card::new(ui, root, games, Icon::Usb, texts.get(Word::GamesOnDrives));
+        let online = (x, card_y(2.0));
+        let online = Card::new(
+            ui,
+            root,
+            online,
+            Icon::Cloud,
+            texts.get(Word::OnlineGamesCard),
+        );
+        // A bar along the foot of the games card, under its text.
+        let bar_y = card_y(1.0) + Card::HEIGHT - 18.0;
+        let bar_width = Card::WIDTH - Card::TEXT_X - 36.0;
         let scene = ui.scene();
-        let track = add_rect(
-            scene,
-            root,
-            theme::LINE,
-            [x, games_bottom - 6.0, Card::WIDTH, 6.0],
-        );
-        let progress = add_rect(
-            scene,
-            root,
-            theme::ACCENT,
-            [x, games_bottom - 6.0, 0.0, 6.0],
-        );
+        let area = [x + Card::TEXT_X, bar_y, bar_width, 6.0];
+        let track = add_plate(scene, root, theme::LINE, area, ShapeNode::PILL);
+        let area = [x + Card::TEXT_X, bar_y, 0.0, 6.0];
+        let progress = add_plate(scene, root, theme::ACCENT, area, ShapeNode::PILL);
         let get_roms = Button::new(ui, root, texts.get(Word::GetRoms), Look::RAISED);
         let button_y = Self::CARDS_Y + (Card::HEIGHT - Button::HEIGHT) / 2.0;
         let right = x + Card::WIDTH - 28.0;
@@ -424,7 +401,7 @@ impl FirstStart {
                 .get(self.track)
                 .expect("the track is in the scene");
             let [x, y, height] = [track.x, track.y, track.height];
-            let width = Card::WIDTH * done.min(total) as f32 / total as f32;
+            let width = track.width * done.min(total) as f32 / total as f32;
             set_area(ui.scene(), self.progress, [x, y, width, height]);
         }
         // Online games.

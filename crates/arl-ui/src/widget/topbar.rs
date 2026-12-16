@@ -4,14 +4,14 @@
 
 use arl_media::text::{Face, Fit, TextStyle};
 
-use crate::anim::{Animation, Target, Timeline};
 use crate::screen::{Host, canvas_width};
 use crate::text::{Label, Stage};
 use crate::texts::Word;
-use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
+use crate::texture::Icon;
+use crate::widget::button::{Button, Look, add_plate, set_area, set_position};
 use crate::widget::switch::Switch;
 use crate::widget::{Direction, FocusMove, Handled, Widget};
-use crate::{Action, NodeId, NodeKind, Scene, Ui, theme};
+use crate::{Action, NodeId, NodeKind, Scene, ShapeNode, Ui, theme};
 
 /// The items of the top bar, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -29,12 +29,10 @@ pub enum TopItem {
 pub struct TopBar {
     root: NodeId,
     browse: Button,
-    /// The menu icon of the Browse-by button: three lines.
-    bars: [NodeId; 3],
     activity: Button,
     switch: Switch,
     view: Button,
-    /// An amber plate with the number of active filters on the View button; hidden at none.
+    /// An amber disc with the number of active filters on the View button; hidden at none.
     count: (NodeId, Label),
     search: Button,
     menu: Button,
@@ -46,10 +44,7 @@ pub struct TopBar {
 impl TopBar {
     /// Between items.
     const GAP: f32 = 8.0;
-    /// The icon left of the path, and the room it takes with its gap.
-    const ICON: f32 = 28.0;
-    const LEAD: f32 = 48.0;
-    /// The count plate on the View button, and the room it takes with its gap.
+    /// The count disc on the View button, and the room it takes with its gap.
     const COUNT: f32 = 32.0;
     const TRAIL: f32 = 44.0;
 
@@ -57,23 +52,16 @@ impl TopBar {
     pub fn new(host: &mut impl Host, parent: NodeId) -> TopBar {
         const COUNT_STYLE: TextStyle = TextStyle::new(Face::SemiBold, 24.0, 32.0);
         let texts = host.texts();
-        let [all, view, search, menu, local, both] = [
+        let [all, view, local, both] = [
             Word::AllGames,
             Word::View,
-            Word::Search,
-            Word::Menu,
             Word::Local,
             Word::LocalAndOnline,
         ]
         .map(|word| texts.get(word));
         let root = host.scene().add(parent, NodeKind::Group);
         let mut browse = Button::new(host, root, all, Look::FLAT);
-        let scene = host.scene();
-        browse.set_insets(scene, Self::LEAD, 0.0);
-        let bars = [0.0, 1.0, 2.0].map(|i| {
-            let area = [Look::FLAT.padding, 21.0 + 9.0 * i, Self::ICON, 4.0];
-            add_rect(scene, browse.root(), theme::TEXT, area)
-        });
+        browse.set_icon(host.scene(), Some(Icon::Browse));
         let activity_look = Look {
             style: theme::META,
             ink: theme::TEXT_DIM,
@@ -82,18 +70,20 @@ impl TopBar {
         let activity = Button::new(host, root, "", activity_look);
         host.scene().node(activity.root()).visible = false;
         let switch = Switch::new(host, root, [local, both], false);
-        let view = Button::new(host, root, view, Look::FLAT);
+        let mut view = Button::new(host, root, view, Look::FLAT);
         let scene = host.scene();
-        let plate = add_rect(scene, view.root(), theme::ACCENT, [0.0; 4]);
+        view.set_icon(scene, Some(Icon::View));
+        let plate = add_plate(scene, view.root(), theme::ACCENT, [0.0; 4], ShapeNode::PILL);
         let mut number = Label::new(scene, plate, COUNT_STYLE, Fit::default());
         number.set_colour(scene, theme::BG);
         scene.node(plate).visible = false;
-        let search = Button::new(host, root, search, Look::FLAT);
-        let menu = Button::new(host, root, menu, Look::FLAT);
+        let mut search = Button::new(host, root, "", Look::FLAT);
+        search.set_icon(host.scene(), Some(Icon::Search));
+        let mut menu = Button::new(host, root, "", Look::FLAT);
+        menu.set_icon(host.scene(), Some(Icon::More));
         let mut bar = TopBar {
             root,
             browse,
-            bars,
             activity,
             switch,
             view,
@@ -178,13 +168,6 @@ impl TopBar {
                 Some(item) => self.button(item).set_focus(stage, focused),
                 None => {}
             }
-        }
-        if [self.focus, item].contains(&Some(TopItem::BrowseBy)) {
-            let ink = self.browse.ink();
-            let timeline = self.bars.iter().fold(Timeline::new(), |timeline, &bar| {
-                timeline.tween(bar, Target::Colour(ink), Animation::ControlFocus)
-            });
-            stage.animator().play(timeline);
         }
         self.focus = item;
     }
@@ -325,17 +308,18 @@ impl TopBar {
     /// Right items from the safe margin inwards, the Browse-by button from the left one; the path is
     /// cut where the items on the right begin.
     fn lay_out(&mut self, stage: &mut impl Stage) {
-        let padding = Look::FLAT.padding;
+        const ICON_GAP: f32 = 12.0;
+        let (before, after) = Look::FLAT.icon_padding;
         let scene = stage.scene();
         let top = theme::SAFE_Y;
-        let mut right = canvas_width(scene) - theme::SAFE_X + padding;
+        let mut right = canvas_width(scene) - theme::SAFE_X;
         for button in [&self.menu, &self.search, &self.view] {
             right -= button.width();
             set_position(scene, button.root(), right, top);
             right -= Self::GAP;
         }
         let count = [
-            self.view.width() - padding - Self::COUNT,
+            self.view.width() - after - Self::COUNT,
             (Button::HEIGHT - Self::COUNT) / 2.0,
             Self::COUNT,
             Self::COUNT,
@@ -348,8 +332,8 @@ impl TopBar {
             right -= Self::GAP + self.activity.width();
             set_position(scene, self.activity.root(), right, top);
         }
-        let left = theme::SAFE_X - padding;
-        let room = right - 3.0 * Self::GAP - left - 2.0 * padding - Self::LEAD;
+        let left = theme::SAFE_X;
+        let room = right - 3.0 * Self::GAP - left - before - theme::ICON_SIZE - ICON_GAP - after;
         self.browse.set_max_width(stage, room);
         set_position(stage.scene(), self.browse.root(), left, top);
     }

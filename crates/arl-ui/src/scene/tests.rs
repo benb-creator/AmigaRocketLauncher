@@ -1,4 +1,5 @@
 use super::*;
+use crate::texture::Sprites;
 use crate::{DrawCall, HeadlessDisplay, HeadlessProbe};
 
 fn rect(x: f32, y: f32, width: f32, height: f32) -> PixelRect {
@@ -30,7 +31,7 @@ fn place(scene: &mut Scene, node: NodeId, area: PixelRect) {
 fn draw(scene: &mut Scene) -> HeadlessProbe {
     let mut display = HeadlessDisplay::new(1920, 1080);
     let probe = display.probe();
-    scene.draw(&mut display);
+    scene.draw(&mut display, &mut Sprites::new());
     probe
 }
 

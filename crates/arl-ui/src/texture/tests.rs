@@ -362,7 +362,11 @@ fn generated_covers_with_and_without_a_screenshot() {
     }
     assert!(ready(&with_shot).ambient.b > 150);
     assert_eq!(ready(&unreadable).ambient, ready(&plain).ambient);
-    assert_eq!(backdrop.state(), ImageState::Failed);
+    // A backdrop without a screenshot is made from the drawn poster.
+    assert_eq!(
+        (ready(&backdrop).width, ready(&backdrop).height),
+        (480, 270)
+    );
 }
 
 #[test]

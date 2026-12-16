@@ -1,24 +1,22 @@
 //! The badge in a tile's corner for a game that is not on a drive here (`ux.md` 3, row "Tile"): a
 //! cloud on a dark disc; while it downloads a progress ring with an arrow; red with "!" when the
 //! download failed; the cloud struck through while its source can't be reached. When the download
-//! ends, the ring fills and the badge pops and goes (`ux.md` 4, row 23).
-//!
-//! No icon atlas yet: discs, the cloud's bumps and the lines are the tiles' plate texture at its
-//! smallest size, where it is a disc; a line is a row of overlapping discs.
+//! ends, the ring fills and the badge pops and goes (`ux.md` 4, row 23). Disc 40, icon 28, ring of
+//! radius 16 with `arrow-down` 20 (`icons/README.md` 6).
 
 use std::collections::HashMap;
 
-use arl_media::Colour;
 use arl_model::{Availability, Entry, GameChange, VariantChange};
 use arl_observable::{Observable, Subscription};
 
 use crate::anim::{Animation, Target, Timeline};
 use crate::bind::{Frames, Watch};
 use crate::text::Stage;
-use crate::widget::button::{add_rect, set_area};
+use crate::texture::Icon;
+use crate::widget::button::{add_icon, add_plate, set_area};
 use crate::widget::progress_ring::ProgressRing;
-use crate::widget::tile::{Tile, TileLook};
-use crate::{NinePatchNode, NodeId, NodeKind, Scene, theme};
+use crate::widget::tile::Tile;
+use crate::{NodeId, NodeKind, Scene, ShapeNode, theme};
 
 /// What a badge shows; a local game has none.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,11 +50,10 @@ pub struct Badge {
     entry: Entry,
     root: NodeId,
     disc: NodeId,
-    /// The shapes on the disc; made again when the mark changes.
+    /// The icon and ring on the disc; made again when the mark changes.
     shapes: NodeId,
     ring: Option<ProgressRing>,
     mark: Option<Mark>,
-    look: TileLook,
     frames: Frames,
     /// Marked when the availability of the game or copy changed.
     watch: Watch,
@@ -64,8 +61,8 @@ pub struct Badge {
 }
 
 impl Badge {
-    /// The diameter of the download ring.
-    const RING: f32 = 34.0;
+    /// The diameter of the download ring: radius 16 to the middle of its line.
+    const RING: f32 = 32.0 + theme::RING_WIDTH;
     /// The badge grows to this before it shrinks away.
     const POP: f32 = 1.3;
 
@@ -73,7 +70,6 @@ impl Badge {
     pub fn new(
         stage: &mut impl Stage,
         slot: NodeId,
-        look: TileLook,
         entry: &Entry,
         frames: &Frames,
     ) -> Option<Badge> {
@@ -94,12 +90,8 @@ impl Badge {
             root,
             [0.0, 0.0, theme::BADGE_SIZE, theme::BADGE_SIZE],
         );
-        let middle = theme::BADGE_SIZE / 2.0;
-        let disc = Pen::new(scene, root, look.plate).disc(
-            theme::BADGE_FILL,
-            (middle, middle),
-            theme::BADGE_SIZE,
-        );
+        let area = [0.0, 0.0, theme::BADGE_SIZE, theme::BADGE_SIZE];
+        let disc = add_plate(scene, root, theme::BADGE_FILL, area, ShapeNode::PILL);
         let shapes = scene.add(root, NodeKind::Group);
         let mut badge = Badge {
             entry: entry.clone(),
@@ -108,7 +100,6 @@ impl Badge {
             shapes,
             ring: None,
             mark: None,
-            look,
             frames: frames.clone(),
             watch,
             _subscription: subscription,
@@ -182,32 +173,28 @@ impl Badge {
         scene.node(self.disc).set_colour(disc);
         self.ring = None;
         if let Mark::Download(progress) = mark {
-            let mut ring =
-                ProgressRing::new(stage, self.shapes, self.look.ring, Self::RING, &self.frames);
+            let mut ring = ProgressRing::new(stage, self.shapes, Self::RING, &self.frames);
             let gap = (theme::BADGE_SIZE - Self::RING) / 2.0;
             let node = stage.scene().node(ring.root());
             (node.x, node.y) = (gap, gap);
             ring.set_progress(stage, Some(progress));
             self.ring = Some(ring);
         }
-        let mut pen = Pen::new(stage.scene(), self.shapes, self.look.plate);
-        match mark {
-            Mark::Cloud => pen.cloud(theme::TEXT),
-            Mark::Offline => {
-                pen.cloud(theme::TEXT_FAINT);
-                pen.line(theme::TEXT, (11.0, 29.0), (29.0, 11.0), 3.0);
-            }
-            Mark::Failed => {
-                pen.line(theme::TEXT, (20.0, 11.5), (20.0, 22.0), 5.0);
-                pen.disc(theme::TEXT, (20.0, 28.5), 5.5);
-            }
-            // An arrow down in the ring.
-            Mark::Download(_) => {
-                pen.line(theme::TEXT, (20.0, 12.5), (20.0, 26.5), 3.0);
-                pen.line(theme::TEXT, (15.5, 22.5), (20.0, 27.0), 3.0);
-                pen.line(theme::TEXT, (24.5, 22.5), (20.0, 27.0), 3.0);
-            }
-        }
+        let (icon, size) = match mark {
+            Mark::Cloud => (Icon::Cloud, theme::ICON_SMALL),
+            Mark::Offline => (Icon::CloudOff, theme::ICON_SMALL),
+            Mark::Failed => (Icon::Exclamation, theme::ICON_SMALL),
+            Mark::Download(_) => (Icon::ArrowDown, 20.0),
+        };
+        let at = (theme::BADGE_SIZE - size) / 2.0;
+        add_icon(
+            stage.scene(),
+            self.shapes,
+            icon,
+            theme::TEXT,
+            (at, at),
+            size,
+        );
     }
 
     /// The ring fills, the badge grows to 1.3 and shrinks to nothing; then its nodes go.
@@ -229,7 +216,6 @@ impl Badge {
 /// The badges of a grid's tiles: one in the badge slot of each tile whose game or copy is not local.
 pub struct Badges {
     frames: Frames,
-    look: Option<TileLook>,
     /// By the tile's badge slot.
     shown: HashMap<NodeId, Badge>,
 }
@@ -238,7 +224,6 @@ impl Badges {
     pub fn new(frames: &Frames) -> Badges {
         Badges {
             frames: frames.clone(),
-            look: None,
             shown: HashMap::new(),
         }
     }
@@ -253,16 +238,8 @@ impl Badges {
     pub fn update<'a>(
         &mut self,
         stage: &mut impl Stage,
-        look: TileLook,
         tiles: impl IntoIterator<Item = (&'a Tile, Entry)>,
     ) {
-        // Made again with the textures of the new display or scale.
-        if self.look.replace(look).is_some_and(|old| old != look) {
-            for badge in self.shown.values() {
-                badge.remove(stage.scene());
-            }
-            self.shown.clear();
-        }
         let mut shown = HashMap::with_capacity(self.shown.len());
         for (tile, entry) in tiles {
             let slot = tile.badge();
@@ -273,7 +250,7 @@ impl Badges {
                     if let Some(old) = old {
                         old.remove(stage.scene());
                     }
-                    Badge::new(stage, slot, look, &entry, &self.frames)
+                    Badge::new(stage, slot, &entry, &self.frames)
                 }
             };
             if let Some(mut badge) = badge
@@ -283,60 +260,6 @@ impl Badges {
             }
         }
         self.shown = shown;
-    }
-}
-
-/// Draws shapes of the plate texture into a group: discs, lines of overlapping discs and the cloud.
-struct Pen<'a> {
-    scene: &'a mut Scene,
-    parent: NodeId,
-    patch: NinePatchNode,
-}
-
-impl<'a> Pen<'a> {
-    /// The size at which the plate texture is a disc.
-    const DISC: f32 = 2.0 * theme::RADIUS_COVER;
-
-    fn new(scene: &'a mut Scene, parent: NodeId, patch: NinePatchNode) -> Pen<'a> {
-        Pen {
-            scene,
-            parent,
-            patch,
-        }
-    }
-
-    fn disc(&mut self, tint: Colour, (x, y): (f32, f32), diameter: f32) -> NodeId {
-        let disc = self.scene.add(
-            self.parent,
-            NodeKind::NinePatch(NinePatchNode { tint, ..self.patch }),
-        );
-        let half = Self::DISC / 2.0;
-        set_area(
-            self.scene,
-            disc,
-            [x - half, y - half, Self::DISC, Self::DISC],
-        );
-        self.scene.node(disc).scale = diameter / Self::DISC;
-        disc
-    }
-
-    /// A line with round ends.
-    fn line(&mut self, tint: Colour, from: (f32, f32), to: (f32, f32), width: f32) {
-        // Closer discs make a smoother edge; at this distance its dents are under half a unit.
-        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
-        let steps = ((dx.hypot(dy) / (0.6 * width)).ceil() as usize).max(1);
-        for step in 0..=steps {
-            let along = step as f32 / steps as f32;
-            self.disc(tint, (from.0 + along * dx, from.1 + along * dy), width);
-        }
-    }
-
-    /// Three bumps on a flat base, as in `components.svg`.
-    fn cloud(&mut self, tint: Colour) {
-        self.disc(tint, (13.3, 20.9), 11.4);
-        self.disc(tint, (20.0, 16.2), 15.2);
-        self.disc(tint, (26.6, 21.4), 10.4);
-        add_rect(self.scene, self.parent, tint, [13.3, 18.0, 13.3, 8.5]);
     }
 }
 
@@ -350,7 +273,7 @@ mod tests {
 
     use super::*;
     use crate::texture::tests::Kit;
-    use crate::widget::tile::Face;
+    use crate::widget::tile::{Face, TileLook};
     use crate::{ImageSource, ThumbSize};
 
     /// A tile with a game whose only copy is online, and the badges of it.
@@ -361,13 +284,12 @@ mod tests {
         copy: Rc<Variant>,
         tile: Tile,
         badges: Badges,
-        look: TileLook,
     }
 
     impl Bench {
         fn new(name: &str) -> Bench {
             let mut kit = Kit::new(name, 1 << 20);
-            let look = TileLook::new(&mut *kit.display, 1.0, ThumbSize::S240).unwrap();
+            let look = TileLook::new(ThumbSize::S240);
             let turn = Turn::new();
             let library = Library::new(&turn);
             let (game, copy) = crate::widget::download_button::tests::online_game(&library);
@@ -389,7 +311,6 @@ mod tests {
                 copy,
                 tile,
                 badges: Badges::new(&frames),
-                look,
             }
         }
 
@@ -401,8 +322,7 @@ mod tests {
 
         fn update(&mut self) {
             let entry = Entry::Game(self.game.clone());
-            self.badges
-                .update(&mut self.kit, self.look, [(&self.tile, entry)]);
+            self.badges.update(&mut self.kit, [(&self.tile, entry)]);
         }
 
         fn badge(&self) -> Option<&Badge> {
@@ -492,17 +412,5 @@ mod tests {
         // A local game gets no badge again.
         bench.update();
         assert!(bench.badge().is_none());
-    }
-
-    #[test]
-    fn a_new_look_makes_the_badges_again() {
-        let mut bench = Bench::new("t53-badge-look");
-        bench.update();
-        let before = bench.badge().unwrap().root();
-        bench.look = TileLook::new(&mut *bench.kit.display, 1.5, ThumbSize::S240).unwrap();
-        bench.update();
-        let after = bench.badge().unwrap().root();
-        assert_ne!(before, after);
-        assert!(bench.kit.scene.get(before).is_none());
     }
 }

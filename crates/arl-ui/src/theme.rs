@@ -68,7 +68,8 @@ pub const SAFE_Y: f32 = 54.0;
 pub const MAX_FIT: u8 = 5;
 /// Spacing steps.
 pub const SPACE: [f32; 6] = [8.0, 16.0, 24.0, 36.0, 48.0, 96.0];
-/// Corner radii: covers and thumbnails, buttons, rows and cards, dialogs. Chips and the switch are fully round.
+/// Corner radii (`icons/README.md` 6): covers, thumbnails, key caps and tick boxes; buttons, rows, cards and
+/// toasts; dialogs. Chips, the switch, top-bar items and badges are pills (`ShapeNode::PILL`).
 pub const RADIUS_COVER: f32 = 6.0;
 pub const RADIUS_BUTTON: f32 = 12.0;
 pub const RADIUS_DIALOG: f32 = 24.0;
@@ -116,7 +117,11 @@ pub const IDLE_OPACITY: f32 = 0.55;
 
 /// The backdrop changes this long after the focus rests.
 pub const BACKDROP_DELAY: Duration = Duration::from_millis(300);
-/// Icons are drawn in a box of this size.
-pub const ICON_SIZE: f32 = 32.0;
+/// Icons are drawn in a box of this size (`icons/README.md` 1: the 24 grid at 720p).
+pub const ICON_SIZE: f32 = 36.0;
+/// Icons in text lines, chips and badges; the state icon of a first-start card; icons of empty states.
+pub const ICON_SMALL: f32 = 28.0;
+pub const ICON_CARD: f32 = 48.0;
+pub const ICON_EMPTY: f32 = 96.0;
 /// The pointer hides after this long without moving (`ux.md` 5).
 pub const POINTER_HIDE: Duration = Duration::from_secs(3);

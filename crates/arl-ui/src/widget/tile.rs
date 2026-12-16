@@ -5,18 +5,17 @@
 use std::sync::Arc;
 
 use arl_media::text::{Face as Font, Fit, TextStyle};
-use arl_media::{Colour, NinePatch, Recipe, Shape, ThumbSize};
+use arl_media::{Colour, Recipe, Shape, ThumbSize};
 use arl_model::{CoverKind, Game};
 
 use super::{Direction, Widget};
 use crate::anim::{Animation, Target, Timeline};
 use crate::screen::library::Captions;
 use crate::text::{CrossFade, Label, Picture, Stage};
-use crate::texture::{ImagePriority, ImageRequest, ImageSource, ImageState};
+use crate::texture::{Icon, ImagePriority, ImageRequest, ImageSource, ImageState};
 use crate::theme::{self, FOCUS_SCALE, GLOW_WIDTH, TILE_HEIGHT, TILE_WIDTH};
-use crate::{
-    Display, DisplayError, NinePatchNode, NodeId, NodeKind, PixelRect, Sampling, Scene, Ui,
-};
+use crate::widget::button::add_icon;
+use crate::{NodeId, NodeKind, Scene, ShapeNode, Ui};
 
 /// What a tile shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,55 +51,15 @@ impl Face {
     }
 }
 
-/// What the tiles of a screen share: the thumbnail size of the device (`Budget::thumb`) and the
-/// nine-part textures of plate, ring and glow, made white at the display's scale.
+/// What the tiles of a screen share: the thumbnail size of the device (`Budget::thumb`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TileLook {
     pub thumb: ThumbSize,
-    /// A rounded rectangle with the corners of a cover.
-    pub plate: NinePatchNode,
-    pub ring: NinePatchNode,
-    pub glow: NinePatchNode,
 }
 
 impl TileLook {
-    /// Makes the textures for `scale` pixels per unit. They go with the display: after it comes back
-    /// they are made again and given to the widgets.
-    pub fn new(
-        display: &mut dyn Display,
-        scale: f32,
-        thumb: ThumbSize,
-    ) -> Result<TileLook, DisplayError> {
-        let mut make = |shape: Shape, radius: f32| {
-            let NinePatch { bitmap, insets } = shape.nine_patch(radius * scale);
-            display
-                .create_texture(&bitmap, Sampling::Linear)
-                .map(|texture| NinePatchNode {
-                    texture,
-                    source: PixelRect {
-                        x: 0.0,
-                        y: 0.0,
-                        width: bitmap.width as f32,
-                        height: bitmap.height as f32,
-                    },
-                    insets: insets.map(|inset| inset as f32),
-                    tint: Colour::WHITE,
-                })
-        };
-        let ring = theme::RADIUS_COVER + theme::RING_GAP + theme::RING_WIDTH;
-        Ok(TileLook {
-            thumb,
-            plate: make(Shape::Fill, theme::RADIUS_COVER)?,
-            ring: make(Shape::Ring(theme::RING_WIDTH * scale), ring)?,
-            glow: make(Shape::Glow(GLOW_WIDTH * scale), theme::RADIUS_COVER)?,
-        })
-    }
-
-    /// Gives the textures back to the display.
-    pub fn drop_textures(&self, display: &mut dyn Display) {
-        for patch in [self.plate, self.ring, self.glow] {
-            display.drop_texture(patch.texture);
-        }
+    pub fn new(thumb: ThumbSize) -> TileLook {
+        TileLook { thumb }
     }
 }
 
@@ -139,15 +98,24 @@ impl Tile {
         priority: Option<ImagePriority>,
     ) -> Tile {
         let scene = stage.scene();
+        let gap = theme::RING_GAP + theme::RING_WIDTH;
         let root = scene.add(parent, NodeKind::Group);
-        let plate = scene.add(root, NodeKind::NinePatch(look.plate));
+        let plate = scene.add(
+            root,
+            NodeKind::plate(theme::SURFACE_HI, theme::RADIUS_COVER),
+        );
         let content = scene.add(root, NodeKind::Group);
         let cover = Picture::new(scene, content, TILE_WIDTH, TILE_HEIGHT);
         let badge = scene.add(root, NodeKind::Group);
-        let ring = scene.add(root, NodeKind::NinePatch(look.ring));
-        let glow = scene.add(glows, NodeKind::NinePatch(look.glow));
+        let ring = NodeKind::ring(theme::TEXT, theme::RING_WIDTH, theme::RADIUS_COVER + gap);
+        let ring = scene.add(root, ring);
+        let glow = NodeKind::Shape(ShapeNode {
+            shape: Shape::Glow(GLOW_WIDTH),
+            radius: theme::RADIUS_COVER,
+            tint: theme::TEXT_FAINT,
+        });
+        let glow = scene.add(glows, glow);
         let (glow_x, glow_y, glow_width, glow_height) = Tile::glow_area();
-        let gap = theme::RING_GAP + theme::RING_WIDTH;
         let places = [
             (root, 0.0, 0.0, TILE_WIDTH, TILE_HEIGHT),
             (plate, 0.0, 0.0, TILE_WIDTH, TILE_HEIGHT),
@@ -172,8 +140,6 @@ impl Tile {
             let node = scene.node(node);
             (node.x, node.y, node.width, node.height) = (x, y, width, height);
         }
-        scene.node(plate).set_colour(theme::SURFACE_HI);
-        scene.node(ring).set_colour(theme::TEXT);
         scene.node(ring).opacity = 0.0;
         scene.node(glow).opacity = 0.0;
         let mut tile = Tile {
@@ -262,26 +228,10 @@ impl Tile {
         }
     }
 
-    /// Takes the look of another display scale or device.
+    /// Takes the look of another device.
     pub fn set_look(&mut self, stage: &mut impl Stage, look: TileLook) {
-        let thumb = self.look.thumb;
-        self.look = look;
-        let scene = stage.scene();
-        let dots = self.category.iter().flat_map(|category| &category.dots);
-        let patches = [
-            (self.plate, look.plate),
-            (self.ring, look.ring),
-            (self.glow, look.glow),
-        ];
-        for (node, patch) in patches
-            .into_iter()
-            .chain(dots.map(|&dot| (dot, look.plate)))
-        {
-            let node = scene.node(node);
-            let tint = node.colour().unwrap_or(Colour::WHITE);
-            node.kind = NodeKind::NinePatch(NinePatchNode { tint, ..patch });
-        }
-        if look.thumb != thumb {
+        if look != self.look {
+            self.look = look;
             self.load(stage, self.priority);
         }
     }
@@ -466,7 +416,7 @@ impl Tile {
                     if let Some(old) = self.category.take() {
                         stage.scene().remove(old.group);
                     }
-                    let category = CategoryFace::new(stage, self.content, &self.look, all);
+                    let category = CategoryFace::new(stage, self.content, all);
                     self.category = Some(category);
                 }
                 if let Some(category) = &mut self.category {
@@ -568,11 +518,10 @@ impl Widget for Tile {
 }
 
 /// The face of a category tile (`ux.md` 2.1): in the upper 176 units a 2×2 mosaic of covers, or the
-/// 3×3 dots of the "All …" tile; below them the name and the count.
+/// `all` icon of the "All …" tile; below them the name and the count.
 struct CategoryFace {
     group: NodeId,
     cells: Vec<Picture>,
-    dots: Vec<NodeId>,
     name: Label,
     count: Label,
 }
@@ -582,11 +531,8 @@ impl CategoryFace {
     /// Left and right of the texts.
     const PADDING: f32 = 14.0;
 
-    fn new(stage: &mut impl Stage, parent: NodeId, look: &TileLook, all: bool) -> CategoryFace {
-        const DOT: f32 = 36.0;
-        const DOT_PITCH: f32 = 48.0;
-        const DOT_TOP: f32 = 22.0;
-        const DOT_OPACITY: f32 = 0.55;
+    fn new(stage: &mut impl Stage, parent: NodeId, all: bool) -> CategoryFace {
+        const DOTS_OPACITY: f32 = 0.55;
         const DIVIDER: f32 = 3.0;
         let name_style = TextStyle::new(Font::SemiBold, theme::META.size, theme::META.line);
         let fit = |lines| Fit {
@@ -598,21 +544,14 @@ impl CategoryFace {
         let group = scene.add(parent, NodeKind::Group);
         let (half_width, half_height) = (TILE_WIDTH / 2.0, Self::MOSAIC / 2.0);
         let mut cells = Vec::new();
-        let mut dots = Vec::new();
         if all {
-            let left = (TILE_WIDTH - 2.0 * DOT_PITCH - DOT) / 2.0;
-            for n in 0..9 {
-                let dot = scene.add(group, NodeKind::NinePatch(look.plate));
-                let node = scene.node(dot);
-                node.x = left + (n % 3) as f32 * DOT_PITCH;
-                node.y = DOT_TOP + (n / 3) as f32 * DOT_PITCH;
-                (node.width, node.height) = (DOT, DOT);
-                node.set_colour(Colour {
-                    a: (DOT_OPACITY * 255.0).round() as u8,
-                    ..theme::TEXT_DIM
-                });
-                dots.push(dot);
-            }
+            let size = theme::ICON_EMPTY;
+            let at = ((TILE_WIDTH - size) / 2.0, (Self::MOSAIC - size) / 2.0);
+            let dots = Colour {
+                a: (DOTS_OPACITY * 255.0).round() as u8,
+                ..theme::TEXT_DIM
+            };
+            add_icon(scene, group, Icon::All, dots, at, size);
         } else {
             for n in 0..4 {
                 let cell = scene.add(group, NodeKind::Group);
@@ -643,7 +582,6 @@ impl CategoryFace {
         CategoryFace {
             group,
             cells,
-            dots,
             name,
             count,
         }
@@ -683,8 +621,8 @@ mod tests {
     use super::*;
     use crate::texture::tests::Kit;
 
-    fn look(kit: &mut Kit) -> TileLook {
-        TileLook::new(&mut *kit.display, 1.0, ThumbSize::S160).unwrap()
+    fn look() -> TileLook {
+        TileLook::new(ThumbSize::S160)
     }
 
     fn cover(kit: &Kit, name: &str, colour: Colour) -> ImageSource {
@@ -695,7 +633,8 @@ mod tests {
     }
 
     fn tile(kit: &mut Kit, face: Face, priority: Option<ImagePriority>) -> Tile {
-        let (root, look) = (kit.scene.root(), look(kit));
+        let root = kit.scene.root();
+        let look = look();
         Tile::new(kit, root, root, look, face, priority)
     }
 
@@ -781,7 +720,7 @@ mod tests {
     #[test]
     fn while_a_direction_is_held_only_cached_covers_show() {
         let mut kit = Kit::new("tile-held", 1 << 22);
-        let (root, look) = (kit.scene.root(), look(&mut kit));
+        let (root, look) = (kit.scene.root(), look());
         let cached = cover(&kit, "cached.jpg", Colour::WHITE);
         let face = Face::Cover(cached.clone());
         let mut first = Tile::new(&mut kit, root, root, look, face, Some(ImagePriority::Near));
@@ -824,7 +763,7 @@ mod tests {
         let mut tile = tile(&mut kit, face, Some(ImagePriority::Visible));
         assert_eq!(node(&kit, tile.plate).colour(), Some(theme::SURFACE));
         let category = tile.category.as_ref().unwrap();
-        assert_eq!((category.cells.len(), category.dots.len()), (4, 0));
+        assert_eq!(category.cells.len(), 4);
         let name = node(&kit, category.name.root());
         let count = node(&kit, category.count.root());
         assert!(name.y >= CategoryFace::MOSAIC && count.y > name.y);
@@ -839,7 +778,7 @@ mod tests {
         assert!(tile.ambient().is_some_and(|colour| colour.r > 150));
         assert!(node(&kit, tile.plate).visible, "the plate is the tile");
 
-        // The "All …" tile has dots instead.
+        // The "All …" tile has the icon of dots instead.
         let all = Face::Category {
             covers: Vec::new(),
             name: "All shooter".into(),
@@ -847,7 +786,10 @@ mod tests {
         };
         tile.set_face(&mut kit, all);
         let category = tile.category.as_ref().unwrap();
-        assert_eq!((category.cells.len(), category.dots.len()), (0, 9));
+        assert!(category.cells.is_empty());
+        let icons = kit.scene.get(category.group).unwrap().children().iter();
+        let icons = icons.filter(|&&icon| matches!(node(&kit, icon).kind, NodeKind::Icon(_)));
+        assert_eq!(icons.count(), 1);
         assert_eq!(category.name.text(), "All shooter");
         let group = category.group;
         let game = cover(&kit, "game.jpg", Colour::WHITE);

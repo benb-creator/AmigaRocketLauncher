@@ -432,7 +432,12 @@ fn place(node: &mut Node, texture: Texture, scale: f32) {
             node.width = width / scale;
             node.height = height / scale;
         }
-        NodeKind::Group | NodeKind::NinePatch(_) | NodeKind::Rect(_) => {}
+        NodeKind::Group
+        | NodeKind::NinePatch(_)
+        | NodeKind::Shape(_)
+        | NodeKind::Icon(_)
+        | NodeKind::Fade(_)
+        | NodeKind::Rect(_) => {}
     }
 }
 

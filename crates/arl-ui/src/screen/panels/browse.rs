@@ -11,6 +11,7 @@ use crate::bind::Watch;
 use crate::screen::library::Captions;
 use crate::screen::{Hint, Overlay, Transition};
 use crate::texts::{Texts, Word};
+use crate::texture::Icon;
 use crate::widget::panel::Side;
 use crate::{Action, NodeId, Ui};
 
@@ -93,7 +94,24 @@ impl BrowsePanel {
             if at > 0 && group(trees[at - 1].id()) != group(id) {
                 items.push(Item::Divider);
             }
-            let mut line = Line::new(id, self.captions.tree(id)).current(id == current);
+            let icon = match id {
+                TreeId::All => Icon::All,
+                TreeId::RecentlyPlayed => Icon::Clock,
+                TreeId::Favourites => Icon::Star,
+                TreeId::RecentlyAdded => Icon::New,
+                TreeId::Genres => Icon::Tag,
+                TreeId::Folders => Icon::Folder,
+                TreeId::Years => Icon::Calendar,
+                TreeId::Publishers => Icon::Building,
+                TreeId::Players => Icon::Players,
+                TreeId::AmigaModel => Icon::Computer,
+                TreeId::Controls => Icon::Gamepad,
+                TreeId::Languages => Icon::Globe,
+                TreeId::AppsAndDemos => Icon::Window,
+            };
+            let mut line = Line::new(id, self.captions.tree(id))
+                .icon(icon)
+                .current(id == current);
             if group(id) != 1 {
                 line = line.value(self.captions.number(tree.count().get()), false);
                 self.counts.add(self.changed.on(tree.count().changed()));

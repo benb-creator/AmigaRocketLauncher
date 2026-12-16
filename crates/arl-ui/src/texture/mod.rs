@@ -4,6 +4,7 @@
 mod cache;
 mod disk;
 mod pool;
+mod sprites;
 
 use std::cell::Cell;
 use std::path::Path;
@@ -18,6 +19,7 @@ use crate::TextureId;
 pub use cache::TextureCache;
 pub use disk::DiskCache;
 pub use pool::MediaPool;
+pub use sprites::{Icon, Sprites};
 
 /// An image the UI wants as a texture.
 #[derive(Clone, Debug, PartialEq)]

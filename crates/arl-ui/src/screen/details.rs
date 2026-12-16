@@ -12,8 +12,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use arl_core::{Launch, LaunchCheck, LaunchOutcome, LaunchPhase, Scope};
-use arl_media::Colour;
 use arl_media::text::Fit;
+use arl_media::{Colour, Shape};
 use arl_model::{
     AmigaModel, Chipset, ControlDevice, Details, DocumentBody, DocumentKind, Entry, Game, GenreId,
     ImageKind, KickstartVersion, MatchState, Players, SourceKind, VariantId,
@@ -27,7 +27,7 @@ use crate::screen::controls::ControlsSheet;
 use crate::screen::details_sections::{Content, Opens, Sections};
 use crate::screen::emulator_settings::EmulatorSettingsPanel;
 use crate::screen::launch::{LaunchScreen, Player};
-use crate::screen::library::Captions;
+use crate::screen::library::{Captions, LibraryScreen};
 use crate::screen::link_card::LinkCard;
 use crate::screen::panels::MenuPanel;
 use crate::screen::reader::Reader;
@@ -37,14 +37,16 @@ use crate::screen::viewer::ImageViewer;
 use crate::screen::{Hint, Screen, Transition, canvas_width};
 use crate::text::{CrossFade, Label, Picture};
 use crate::texts::{Texts, Word};
-use crate::texture::{ImagePriority, ImageRequest, ImageSource};
+use crate::texture::{Icon, ImagePriority, ImageRequest, ImageSource};
 use crate::widget::backdrop::Backdrop;
-use crate::widget::button::{Button, CLEAR, Look, Ring, add_rect, set_area, set_position};
+use crate::widget::button::{
+    Button, CLEAR, Look, Ring, add_icon, add_plate, add_rect, set_area, set_position,
+};
 use crate::widget::download_button::DownloadButton;
 use crate::widget::notice_view::NoticeView;
 use crate::widget::rom_dialog::RomDialog;
 use crate::widget::tile::Face;
-use crate::{Action, NodeId, NodeKind, Recipe, Scene, ThumbSize, Ui, theme};
+use crate::{Action, NodeId, NodeKind, Recipe, Scene, ShapeNode, ThumbSize, Ui, theme};
 
 /// The name of an Amiga term as the UI writes it; the same in every language.
 pub trait Named {
@@ -158,7 +160,8 @@ enum Extra {
     Version,
     Controls,
     Manual,
-    Favourite,
+    /// On or off.
+    Favourite(bool),
     More,
 }
 
@@ -220,8 +223,8 @@ struct Nodes {
     title: Label,
     facts: Label,
     chips: NodeId,
-    /// The words of the chips shown, and their labels.
-    chip_words: Vec<String>,
+    /// The icons and words of the chips shown, and their labels.
+    chip_words: Vec<(Icon, String)>,
     chip_labels: Vec<Label>,
     rating: Label,
     description: Label,
@@ -230,7 +233,9 @@ struct Nodes {
     play: Button,
     /// The other buttons of the row, after Play, with their words.
     extras: Vec<(Extra, String, Button)>,
+    /// The line of where the game is, after the icon of its drive.
     source: Label,
+    source_icon: NodeId,
     /// In place of Play and the source line while an online game is not on a drive here.
     download: Option<DownloadButton>,
     /// "Not sure which game this is" and its button; hidden while the match is sure.
@@ -395,7 +400,13 @@ impl DetailsScreen {
         let chips = scene.add(page, NodeKind::Group);
         let mut rating = Label::new(scene, page, theme::META, column(1));
         rating.set_colour(scene, theme::TEXT_DIM);
-        let description_ring = Ring::new(scene, page, CLEAR, theme::RING_WIDTH);
+        let description_ring = Ring::new(
+            scene,
+            page,
+            CLEAR,
+            theme::RING_WIDTH,
+            theme::RADIUS_BUTTON + theme::RING_GAP + theme::RING_WIDTH,
+        );
         let description = Label::new(scene, page, theme::BODY, column(4));
         let line = Fit {
             width: width - 2.0 * theme::SAFE_X,
@@ -404,7 +415,18 @@ impl DetailsScreen {
         };
         let mut source_line = Label::new(scene, page, theme::META, line.clone());
         source_line.set_colour(scene, theme::TEXT_DIM);
-        set_position(scene, source_line.root(), theme::SAFE_X, Self::SOURCE_Y);
+        let source_x = theme::SAFE_X + theme::ICON_SMALL + 8.0;
+        set_position(scene, source_line.root(), source_x, Self::SOURCE_Y);
+        let icon_y = Self::SOURCE_Y + (theme::META.line - theme::ICON_SMALL) / 2.0;
+        let at = (theme::SAFE_X, icon_y);
+        let source_icon = add_icon(
+            scene,
+            page,
+            Icon::Usb,
+            theme::TEXT_DIM,
+            at,
+            theme::ICON_SMALL,
+        );
         let mut unsure = Label::new(scene, page, theme::BODY, line);
         unsure.set_colour(scene, theme::TEXT_DIM);
         let look = Look {
@@ -412,6 +434,7 @@ impl DetailsScreen {
             ..Look::RAISED
         };
         let mut play = Button::new(ui, page, self.words[0], look);
+        play.set_icon(ui.scene(), Some(Icon::Play));
         set_position(ui.scene(), play.root(), theme::SAFE_X, Self::ACTIONS_Y);
         play.set_focus(ui, true);
         let choose = Button::new(ui, page, texts.get(Word::Choose), Look::RAISED);
@@ -432,18 +455,23 @@ impl DetailsScreen {
         let [screen_x, screen_y, screen_width, screen_height] = Self::SCREEN;
         let screen = (width >= screen_x + screen_width + theme::SAFE_X).then(|| {
             let scene = ui.scene();
-            const LIGHT: f32 = 24.0;
-            let glow = add_rect(
-                scene,
+            // A soft light around the screen, fading out like a tile's glow.
+            const LIGHT: f32 = 48.0;
+            let glow = scene.add(
                 page,
-                theme::BG,
-                [
-                    screen_x - LIGHT,
-                    screen_y - LIGHT,
-                    screen_width + 2.0 * LIGHT,
-                    screen_height + 2.0 * LIGHT,
-                ],
+                NodeKind::Shape(ShapeNode {
+                    shape: Shape::Glow(LIGHT),
+                    radius: 0.0,
+                    tint: CLEAR,
+                }),
             );
+            let area = [
+                screen_x - LIGHT,
+                screen_y - LIGHT,
+                screen_width + 2.0 * LIGHT,
+                screen_height + 2.0 * LIGHT,
+            ];
+            set_area(scene, glow, area);
             scene.node(glow).opacity = 0.35;
             add_rect(scene, page, theme::SURFACE, Self::SCREEN);
             let picture = Picture::new(scene, page, screen_width, screen_height);
@@ -457,6 +485,17 @@ impl DetailsScreen {
             }
         });
         let sections = Sections::new(ui, page);
+        // The page fades out under the hint bar, as the library's grid does.
+        let scene = ui.scene();
+        let fade = scene.add(root, NodeKind::Fade(theme::BG));
+        let (top, solid) = LibraryScreen::FADE;
+        set_area(scene, fade, [0.0, top, theme::MAX_WIDTH, solid - top]);
+        add_rect(
+            scene,
+            root,
+            theme::BG,
+            [0.0, solid, theme::MAX_WIDTH, theme::HEIGHT - solid],
+        );
         let header = Self::header(ui, root, width, &source, &self.game);
         cover.show(
             ui,
@@ -526,6 +565,7 @@ impl DetailsScreen {
             play,
             extras: Vec::new(),
             source: source_line,
+            source_icon,
             download,
             unsure,
             choose,
@@ -577,7 +617,8 @@ impl DetailsScreen {
             },
             None,
         );
-        let play = Button::new(ui, root, play_word, Look::RAISED);
+        let mut play = Button::new(ui, root, play_word, Look::RAISED);
+        play.set_icon(ui.scene(), Some(Icon::Play));
         let x = width - theme::SAFE_X - play.width();
         set_position(ui.scene(), play.root(), x, TOP);
         Header {
@@ -596,7 +637,10 @@ impl DetailsScreen {
         const BELOW_CHIPS: f32 = 36.0;
         const BELOW_RATING: f32 = 24.0;
         const ABOVE_ACTIONS: f32 = 36.0;
-        const CHIP_PADDING: f32 = 24.0;
+        // Chips: 16 before the icon, 8 to the label, 20 after it (`icons/README.md` 6).
+        const CHIP_LEAD: f32 = 16.0;
+        const CHIP_ICON_GAP: f32 = 8.0;
+        const CHIP_TRAIL: f32 = 20.0;
         const CHIP_GAP: f32 = 12.0;
         let game = &self.game;
         let variant = game.chosen();
@@ -638,35 +682,36 @@ impl DetailsScreen {
         let mut chips = Vec::new();
         if let Some(variant) = &variant {
             let machine = variant.settings().machine();
-            chips.push(format!(
-                "{} · {}",
-                machine.model.name(),
-                machine.chipset.name()
+            chips.push((
+                Icon::Computer,
+                format!("{} · {}", machine.model.name(), machine.chipset.name()),
             ));
         }
         if let Some(players) = game.players() {
-            chips.push(
-                texts
-                    .get(match players {
-                        Players::One => Word::OnePlayer,
-                        Players::TwoTogether => Word::TwoPlayersTogether,
-                        Players::TwoInTurns => Word::TwoPlayersInTurns,
-                        Players::ThreeOrMore => Word::ThreeOrMorePlayers,
-                    })
-                    .to_owned(),
-            );
+            let (icon, word) = match players {
+                Players::One => (Icon::Player, Word::OnePlayer),
+                Players::TwoTogether => (Icon::Players, Word::TwoPlayersTogether),
+                Players::TwoInTurns => (Icon::Players, Word::TwoPlayersInTurns),
+                Players::ThreeOrMore => (Icon::Players, Word::ThreeOrMorePlayers),
+            };
+            chips.push((icon, texts.get(word).to_owned()));
         }
         if let Some(variant) = &variant {
             chips.push(match variant.media() {
                 arl_model::Media::Floppies(set) if set.disks.len() == 1 => {
-                    texts.get(Word::OneDisk).to_owned()
+                    (Icon::Disk, texts.get(Word::OneDisk).to_owned())
                 }
-                arl_model::Media::Floppies(set) => {
-                    texts.fill(Word::Disks, &[&set.disks.len().to_string()])
+                arl_model::Media::Floppies(set) => (
+                    Icon::Disk,
+                    texts.fill(Word::Disks, &[&set.disks.len().to_string()]),
+                ),
+                arl_model::Media::Whdload(_) => {
+                    (Icon::HardDrive, texts.get(Word::Whdload).to_owned())
                 }
-                arl_model::Media::Whdload(_) => texts.get(Word::Whdload).to_owned(),
-                arl_model::Media::Cd(_) => texts.get(Word::Cd).to_owned(),
-                arl_model::Media::HardFile(_) => texts.get(Word::HardDrive).to_owned(),
+                arl_model::Media::Cd(_) => (Icon::Cd, texts.get(Word::Cd).to_owned()),
+                arl_model::Media::HardFile(_) => {
+                    (Icon::HardDrive, texts.get(Word::HardDrive).to_owned())
+                }
             });
         }
         let controls: Vec<&str> = game
@@ -682,8 +727,14 @@ impl DetailsScreen {
                 })
             })
             .collect();
-        if !controls.is_empty() {
-            chips.push(controls.join(" · "));
+        if let Some(first) = game.controls().first() {
+            let icon = match first {
+                ControlDevice::Joystick | ControlDevice::LightGun => Icon::Joystick,
+                ControlDevice::Mouse => Icon::Mouse,
+                ControlDevice::Keyboard => Icon::Keyboard,
+                ControlDevice::Cd32Pad => Icon::Gamepad,
+            };
+            chips.push((icon, controls.join(" · ")));
         }
 
         // "★★★★☆ 4.3 · 128 ratings".
@@ -700,16 +751,22 @@ impl DetailsScreen {
             format!("{}  {numbers}", Sections::stars(rating))
         });
 
-        // "USB · GAMES-1 › Games/Nebula Run · 3 floppy disks (ADF)".
-        let source = variant.as_ref().map_or_else(String::new, |variant| {
-            let place = sources
+        // The drive's icon, then "GAMES-1 › Games/Nebula Run · 3 floppy disks (ADF)".
+        let drive = variant.as_ref().and_then(|variant| {
+            sources
                 .iter()
                 .find(|source| source.id() == variant.source())
-                .map(|source| match source.kind() {
-                    SourceKind::Device => texts.get(Word::ThisDevice).to_owned(),
-                    SourceKind::Stick => format!("{} · {}", texts.get(Word::Usb), source.name()),
-                    SourceKind::Online => source.name().to_string(),
-                });
+        });
+        let drive_icon = match drive.map(|source| source.kind()) {
+            Some(SourceKind::Device) => Icon::Device,
+            Some(SourceKind::Online) => Icon::Cloud,
+            _ => Icon::Usb,
+        };
+        let source = variant.as_ref().map_or_else(String::new, |variant| {
+            let place = drive.map(|source| match source.kind() {
+                SourceKind::Device => texts.get(Word::ThisDevice).to_owned(),
+                SourceKind::Stick | SourceKind::Online => source.name().to_string(),
+            });
             let folder = Some(variant.folder().as_str())
                 .filter(|folder| !folder.is_empty())
                 .map(str::to_owned);
@@ -743,14 +800,17 @@ impl DetailsScreen {
         {
             extras.push((Extra::Manual, texts.get(Word::Manual).to_owned()));
         }
-        let star = if game.favourite() { "★" } else { "☆" };
-        extras.push((Extra::Favourite, star.to_owned()));
-        extras.push((Extra::More, "…".to_owned()));
+        extras.push((Extra::Favourite(game.favourite()), String::new()));
+        extras.push((Extra::More, String::new()));
 
         nodes.title.set_text(ui, &title, None);
         nodes.header.title.set_text(ui, &title, None);
         nodes.facts.set_text(ui, &facts, None);
         nodes.source.set_text(ui, &source, None);
+        let scene = ui.scene();
+        let icon = scene.node(nodes.source_icon);
+        icon.kind = NodeKind::icon(drive_icon, theme::TEXT_DIM);
+        icon.visible = !source.is_empty();
         nodes.rating.set_text(ui, &rating, None);
         if chips != nodes.chip_words {
             let scene = ui.scene();
@@ -763,16 +823,33 @@ impl DetailsScreen {
             }
             nodes.chip_labels.clear();
             let mut x = 0.0;
-            for words in &chips {
+            for (icon, words) in &chips {
                 let scene = ui.scene();
-                let plate = add_rect(scene, nodes.chips, theme::SURFACE_HI, [0.0; 4]);
+                let plate = add_plate(
+                    scene,
+                    nodes.chips,
+                    theme::SURFACE_HI,
+                    [0.0; 4],
+                    ShapeNode::PILL,
+                );
+                let icon_y = (Self::CHIP_HEIGHT - theme::ICON_SMALL) / 2.0;
+                let at = (x + CHIP_LEAD, icon_y);
+                add_icon(
+                    scene,
+                    nodes.chips,
+                    *icon,
+                    theme::TEXT,
+                    at,
+                    theme::ICON_SMALL,
+                );
                 let mut label = Label::new(scene, nodes.chips, theme::META, Fit::default());
                 label.set_text(ui, words, None);
-                let width = label.size().0 + 2.0 * CHIP_PADDING;
+                let lead = CHIP_LEAD + theme::ICON_SMALL + CHIP_ICON_GAP;
+                let width = lead + label.size().0 + CHIP_TRAIL;
                 let scene = ui.scene();
                 set_area(scene, plate, [x, 0.0, width, Self::CHIP_HEIGHT]);
                 let top = (Self::CHIP_HEIGHT - theme::META.line) / 2.0;
-                set_position(scene, label.root(), x + CHIP_PADDING, top);
+                set_position(scene, label.root(), x + lead, top);
                 x += width + CHIP_GAP;
                 nodes.chip_labels.push(label);
             }
@@ -789,7 +866,20 @@ impl DetailsScreen {
                 ui.scene().remove(button.root());
             }
             for (extra, words) in extras {
-                let button = Button::new(ui, nodes.page, &words, Look::RAISED);
+                let icon = match extra {
+                    Extra::Version => Icon::Layers,
+                    Extra::Controls => Icon::Gamepad,
+                    Extra::Manual => Icon::Book,
+                    Extra::Favourite(true) => Icon::StarFill,
+                    Extra::Favourite(false) => Icon::Star,
+                    Extra::More => Icon::More,
+                };
+                let mut button = Button::new(ui, nodes.page, &words, Look::RAISED);
+                let scene = ui.scene();
+                button.set_icon(scene, Some(icon));
+                if extra == Extra::Favourite(true) {
+                    button.set_icon_colour(scene, Some(theme::ACCENT));
+                }
                 nodes.extras.push((extra, words, button));
             }
             self.action = self.action.min(nodes.extras.len());
@@ -879,7 +969,7 @@ impl DetailsScreen {
                 .filter(|image| matches!(image.kind, ImageKind::InGame | ImageKind::TitleScreen))
                 .map(|image| image.path)
                 .collect();
-            if pictures != screen.pictures {
+            if pictures != screen.pictures || screen.picture.state().is_none() {
                 screen.pictures = pictures;
                 self.slide = 0;
                 let scene = ui.scene();
@@ -898,7 +988,7 @@ impl DetailsScreen {
                     let left = x + (width - (count as f32 * PITCH - (PITCH - DOT))) / 2.0;
                     for at in 0..count {
                         let area = [left + at as f32 * PITCH, y + height + 20.0, DOT, DOT];
-                        add_rect(scene, screen.dots, theme::LINE, area);
+                        add_plate(scene, screen.dots, theme::LINE, area, ShapeNode::PILL);
                     }
                 }
                 let request = match screen.pictures.first() {
@@ -1158,8 +1248,8 @@ impl DetailsScreen {
                             Self::open(&nodes.texts, manual.title, manual.body)
                         })
                     }
-                    Extra::Favourite => {
-                        self.game.set_favourite(!self.game.favourite());
+                    Extra::Favourite(on) => {
+                        self.game.set_favourite(!on);
                         Transition::Stay
                     }
                     Extra::More => ui.game_menu(&self.game),
@@ -1916,7 +2006,9 @@ pub(crate) mod tests {
         while let Some(node) = open.pop() {
             let node = scene.get(node).unwrap();
             open.extend(node.children());
-            if matches!(node.kind, NodeKind::Rect(_)) && node.colour() == Some(theme::TEXT) {
+            if matches!(node.kind, NodeKind::Rect(_) | NodeKind::Shape(_))
+                && node.colour() == Some(theme::TEXT)
+            {
                 focused.push(scene.get(node.parent().unwrap()).unwrap().y);
             }
         }
@@ -2072,15 +2164,17 @@ pub(crate) mod tests {
         let nodes = screen.nodes.as_ref().unwrap();
         assert_eq!(nodes.title.text(), "Nebula Run");
         assert!(nodes.facts.text().contains("1991") && nodes.facts.text().contains("Orbit Works"));
+        let chips: Vec<&str> = nodes
+            .chip_words
+            .iter()
+            .map(|(_, words)| words.as_str())
+            .collect();
         assert_eq!(
-            nodes.chip_words,
+            chips,
             ["A500 · OCS", "2 players together", "1 disk", "Joystick"]
         );
         let source = nodes.source.text();
-        assert!(
-            source.contains("USB · GAMES-1") && source.contains("Games/Nebula Run"),
-            "{source}"
-        );
+        assert!(source.contains("GAMES-1 › Games/Nebula Run"), "{source}");
         assert!(source.contains("1 floppy disk (ADF)"), "{source}");
 
         game.set_publisher(None);
@@ -2257,7 +2351,7 @@ pub(crate) mod tests {
             );
             assert_eq!(
                 extras(&screen),
-                [Extra::Version, Extra::Favourite, Extra::More]
+                [Extra::Version, Extra::Favourite(false), Extra::More]
             );
             assert!(nodes(&screen).rating.text().is_empty());
             assert!(
@@ -2290,7 +2384,7 @@ pub(crate) mod tests {
                     Extra::Version,
                     Extra::Controls,
                     Extra::Manual,
-                    Extra::Favourite,
+                    Extra::Favourite(false),
                     Extra::More
                 ]
             );
@@ -2366,9 +2460,13 @@ pub(crate) mod tests {
             assert!(
                 nodes(&screen)
                     .chip_words
-                    .contains(&"A1200 · AGA".to_owned())
+                    .contains(&(Icon::Computer, "A1200 · AGA".to_owned()))
             );
-            assert!(nodes(&screen).chip_words.contains(&"WHDLoad".to_owned()));
+            assert!(
+                nodes(&screen)
+                    .chip_words
+                    .contains(&(Icon::HardDrive, "WHDLoad".to_owned()))
+            );
             assert_eq!(version(&screen), "WHDLoad · AGA");
             let disks = || nodes(&screen).sections.texts(Section::Disks).join(" ");
             assert!(disks().contains("WHDLoad archive (LHA)"), "{}", disks());
@@ -2392,7 +2490,8 @@ pub(crate) mod tests {
             bench.pass(&mut screen);
             let chips = &nodes(&screen).chip_words;
             assert!(
-                chips.contains(&"A500 · OCS".to_owned()) && chips.contains(&"3 disks".to_owned())
+                chips.contains(&(Icon::Computer, "A500 · OCS".to_owned()))
+                    && chips.contains(&(Icon::Disk, "3 disks".to_owned()))
             );
             assert_eq!(version(&screen), "Floppy disks · OCS");
             assert!(

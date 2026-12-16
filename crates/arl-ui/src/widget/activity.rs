@@ -15,7 +15,6 @@ use crate::text::Stage;
 use crate::texts::{Texts, Word};
 use crate::widget::button::{Button, Look, set_position};
 use crate::widget::progress_ring::ProgressRing;
-use crate::widget::tile::TileLook;
 use crate::widget::topbar::TopBar;
 
 /// The words of background jobs: what a job does and how far it is.
@@ -139,7 +138,6 @@ pub struct Activity {
     frames: Frames,
     /// Made the first time something runs, in the top bar's activity item.
     ring: Option<ProgressRing>,
-    look: Option<TileLook>,
     text: String,
     /// Marked when jobs come, go or change.
     watch: Watch,
@@ -163,7 +161,6 @@ impl Activity {
             words: JobWords::new(app, language),
             frames: frames.clone(),
             ring: None,
-            look: None,
             text: String::new(),
             watch,
             _subscriptions: subscriptions,
@@ -179,13 +176,8 @@ impl Activity {
         self.ring.as_ref()
     }
 
-    /// Shows the most important job in `top_bar`, with the ring drawn with the tiles' `look`.
-    pub fn update(&mut self, stage: &mut impl Stage, top_bar: &mut TopBar, look: TileLook) {
-        if self.look.replace(look).is_some_and(|old| old != look)
-            && let Some(ring) = &self.ring
-        {
-            ring.set_look(stage.scene(), look.ring);
-        }
+    /// Shows the most important job in `top_bar`.
+    pub fn update(&mut self, stage: &mut impl Stage, top_bar: &mut TopBar) {
         if self.watch.take() {
             let top = self.app.jobs().summary().get().top;
             let text = top
@@ -207,8 +199,7 @@ impl Activity {
                     Some(ring) => ring,
                     None => {
                         let lead = top_bar.set_activity_lead(stage, Self::RING + Self::GAP);
-                        let ring =
-                            ProgressRing::new(stage, lead, look.ring, Self::RING, &self.frames);
+                        let ring = ProgressRing::new(stage, lead, Self::RING, &self.frames);
                         let top = (Button::HEIGHT - Self::RING) / 2.0;
                         set_position(stage.scene(), ring.root(), Look::FLAT.padding, top);
                         self.ring.insert(ring)
@@ -234,7 +225,6 @@ mod tests {
     use arl_core::{JobSpec, JobSubject, Lane, Priority, Task, TaskContext};
 
     use super::*;
-    use crate::ThumbSize;
     use crate::screen::details::tests::TestPlayer;
     use crate::screen::launch::Player;
     use crate::widget::topbar::TopItem;
@@ -259,13 +249,11 @@ mod tests {
         player: TestPlayer,
         bar: TopBar,
         activity: Activity,
-        look: TileLook,
     }
 
     impl Bench {
         fn new(name: &str) -> Bench {
             let mut player = TestPlayer::new(name);
-            let look = TileLook::new(&mut *player.host.kit.display, 1.0, ThumbSize::S240).unwrap();
             let root = player.scene().root();
             let bar = TopBar::new(&mut player, root);
             let frames = player.frames().clone();
@@ -274,7 +262,6 @@ mod tests {
                 player,
                 bar,
                 activity,
-                look,
             };
             bench.until(|bench| bench.player.app.jobs().running().is_empty());
             bench
@@ -318,8 +305,7 @@ mod tests {
 
         fn pass(&mut self) {
             self.player.app.pump(Duration::from_millis(50));
-            let look = self.look;
-            self.activity.update(&mut self.player, &mut self.bar, look);
+            self.activity.update(&mut self.player, &mut self.bar);
         }
 
         fn shown(&mut self) -> bool {

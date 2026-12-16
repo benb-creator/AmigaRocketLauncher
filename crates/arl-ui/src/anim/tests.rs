@@ -2,6 +2,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::*;
+use crate::texture::Sprites;
 use crate::{HeadlessDisplay, NodeKind};
 
 fn ms(ms: u64) -> Duration {
@@ -217,7 +218,7 @@ fn a_waiting_tween_leaves_the_scene_clean() {
     let start = Instant::now();
     animator.animate(node, Target::Opacity(0.5), Animation::LaunchTitleIn);
     animator.advance(start, &mut scene);
-    scene.draw(&mut HeadlessDisplay::new(1920, 1080));
+    scene.draw(&mut HeadlessDisplay::new(1920, 1080), &mut Sprites::new());
     animator.advance(start + ms(100), &mut scene);
     assert!(!scene.dirty());
     animator.advance(start + ms(350), &mut scene);

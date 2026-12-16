@@ -10,6 +10,7 @@ use arl_media::text::{Face, Fit, TextLayout, TextStyle};
 use arl_media::{Bitmap, Colour, Recipe};
 
 use super::pool::{Finished, Job, MediaPool, Shared};
+use super::sprites::Sprites;
 use super::{ImageHandle, ImagePriority, ImageRequest, ImageSource, ImageState, Texture, Ticket};
 use crate::bind::Frames;
 use crate::{Display, Sampling};
@@ -31,6 +32,7 @@ pub struct TextureCache {
     lost: Vec<Key>,
     pool: Arc<Shared>,
     frames: Frames,
+    sprites: Sprites,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -77,12 +79,18 @@ impl TextureCache {
             lost: Vec::new(),
             pool: media.shared.clone(),
             frames: frames.clone(),
+            sprites: Sprites::new(),
         }
     }
 
     /// Bytes of textures on the display now.
     pub fn used(&self) -> usize {
         self.used
+    }
+
+    /// The textures of shapes and icons, which the scene makes while it draws.
+    pub fn sprites(&mut self) -> &mut Sprites {
+        &mut self.sprites
     }
 
     /// The texture of an image: ready at once if it is cached, else made by the media pool.
@@ -226,6 +234,7 @@ impl TextureCache {
     /// upload, from the disk cache where it has them.
     pub fn forget_textures(&mut self) {
         self.used = 0;
+        self.sprites.forget_textures();
         for (key, entry) in &mut self.entries {
             if entry.texture.take().is_some()
                 && let Some(ticket) = entry.ticket.upgrade()

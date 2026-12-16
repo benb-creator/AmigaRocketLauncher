@@ -47,9 +47,6 @@ pub struct Ui {
     budget: Budget,
     /// The canvas width in units, 1440–2520; the height is 1080.
     width: f32,
-    /// The textures of plate, ring and glow of the tiles, made for the root's scale; none while a
-    /// game has the display.
-    tile_look: Option<TileLook>,
     /// Confirm button, screen fit, motion, button hints or the input device changed.
     settings: Watch,
     /// The setting "Full screen" changed.
@@ -119,7 +116,6 @@ impl Ui {
             frames,
             budget,
             width: 0.0,
-            tile_look: None,
             fullscreen,
             launched,
             log: Box::new(Vec::new),
@@ -204,7 +200,7 @@ impl Ui {
                 .expect("shown outside hand_over");
             self.textures.upload(display, UPLOADS);
             if self.scene.dirty() {
-                self.scene.draw(display);
+                self.scene.draw(display, self.textures.sprites());
                 display.present();
             }
             // A used-up budget may have left results waiting: look again without sleeping. `|` uses up a frame
@@ -262,7 +258,6 @@ impl Ui {
         let pads = display.gamepads().into_iter().map(|pad| pad.name).collect();
         let mut seed = display.release();
         self.textures.forget_textures();
-        self.tile_look = None;
         launch.display_released(pads);
         loop {
             self.app.pump(Self::PUMP_BUDGET);
@@ -327,7 +322,7 @@ impl Ui {
     }
 
     /// Scales the root to the screen (`ux.md` 1.3): 1080 units high, 1440–2520 wide, letterboxed outside that,
-    /// shrunk around the centre by the setting "Screen fit". The tiles' textures are made for a new scale.
+    /// shrunk around the centre by the setting "Screen fit".
     fn fit_screen(&mut self) {
         const HEIGHT: f32 = 1080.0;
         const NARROWEST: f32 = 1440.0;
@@ -347,25 +342,12 @@ impl Ui {
         self.input.set_screen(scale, left, top);
         let root = self.scene.root();
         let node = self.scene.node(root);
-        let rescaled = node.scale != scale;
         node.scale = scale;
         node.x = left;
         node.y = top;
         node.width = self.width;
         node.height = HEIGHT;
         node.clip = true;
-        if rescaled || self.tile_look.is_none() {
-            match TileLook::new(display, scale, self.budget.thumb) {
-                Ok(look) => {
-                    if let Some(old) = self.tile_look.replace(look) {
-                        old.drop_textures(display);
-                    }
-                }
-                Err(error) => {
-                    log::error!("the tiles' plate, ring and glow cannot be made: {error}")
-                }
-            }
-        }
     }
 
     pub fn app(&self) -> &Rc<App> {
@@ -405,10 +387,9 @@ impl Ui {
         self.budget
     }
 
-    /// The textures of plate, ring and glow of the tiles, for the display and scale of now.
+    /// What the tiles share on this device.
     pub fn tile_look(&self) -> TileLook {
-        self.tile_look
-            .expect("the display made the tiles' textures")
+        TileLook::new(self.budget.thumb)
     }
 
     /// Requests for another pass of the loop, for `Watch` and `ListWatch`.

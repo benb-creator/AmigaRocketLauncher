@@ -6,7 +6,7 @@ use crate::anim::{Animation, Target, Timeline};
 use crate::text::{Label, Stage};
 use crate::widget::button::{Ring, set_area, set_position};
 use crate::widget::{Handled, Widget};
-use crate::{Action, NodeId, NodeKind, Scene, Ui, theme};
+use crate::{Action, NodeId, NodeKind, Scene, ShapeNode, Ui, theme};
 
 /// A two-state switch. Its fill shows the state; the focus is a ring around it (`ux.md` 1.5). The owner
 /// places `root()` and changes the state when `act` reports a press.
@@ -35,10 +35,11 @@ impl Switch {
         const PADDING: f32 = 34.0;
         let scene = stage.scene();
         let root = scene.add(parent, NodeKind::Group);
-        let track = scene.add(root, NodeKind::Rect(theme::SURFACE_HI));
-        let knobs = [(); 2].map(|_| scene.add(root, NodeKind::Rect(theme::ACCENT)));
+        let track = scene.add(root, NodeKind::plate(theme::SURFACE_HI, ShapeNode::PILL));
+        let knobs =
+            [(); 2].map(|_| scene.add(root, NodeKind::plate(theme::ACCENT, ShapeNode::PILL)));
         let mut labels = [(); 2].map(|_| Label::new(scene, root, theme::LABEL, Fit::default()));
-        let ring = Ring::new(scene, root, theme::TEXT, theme::RING_WIDTH);
+        let ring = Ring::new(scene, root, theme::TEXT, theme::RING_WIDTH, ShapeNode::PILL);
         scene.node(ring.root()).opacity = 0.0;
         for (label, text) in labels.iter_mut().zip(texts) {
             label.set_text(stage, text, None);

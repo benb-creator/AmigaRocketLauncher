@@ -24,7 +24,7 @@ use crate::screen::library::Captions;
 use crate::text::{Label, Picture, Stage};
 use crate::texts::{Texts, Word};
 use crate::texture::{ImagePriority, ImageRequest, ImageSource, ImageState};
-use crate::widget::button::{CLEAR, Ring, add_rect, set_area, set_position};
+use crate::widget::button::{CLEAR, Ring, add_plate, set_area, set_position};
 use crate::{NodeId, NodeKind, Recipe, theme};
 
 /// What A on a card opens.
@@ -181,8 +181,14 @@ impl Card {
     fn new(stage: &mut impl Stage, parent: NodeId, x: f32, data: &CardData) -> Card {
         let scene = stage.scene();
         let root = scene.add(parent, NodeKind::Group);
-        let plate = add_rect(scene, root, theme::SURFACE, [0.0; 4]);
-        let ring = Ring::new(scene, root, CLEAR, theme::RING_WIDTH);
+        let plate = add_plate(scene, root, theme::SURFACE, [0.0; 4], theme::RADIUS_BUTTON);
+        let ring = Ring::new(
+            scene,
+            root,
+            CLEAR,
+            theme::RING_WIDTH,
+            theme::RADIUS_BUTTON + theme::RING_GAP + theme::RING_WIDTH,
+        );
         let mut card = Card {
             root,
             ring,

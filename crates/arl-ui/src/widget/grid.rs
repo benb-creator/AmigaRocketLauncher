@@ -694,7 +694,7 @@ mod tests {
         for n in 0..items {
             list.push(Item(n));
         }
-        let look = TileLook::new(&mut *kit.display, 1.0, ThumbSize::S160).unwrap();
+        let look = TileLook::new(ThumbSize::S160);
         let (root, frames) = (kit.scene.root(), kit.frames.clone());
         let items: Rc<dyn List<Item>> = list.clone();
         let grid = Grid::new(kit, root, items, Numbers, &frames, WIDTH, look);

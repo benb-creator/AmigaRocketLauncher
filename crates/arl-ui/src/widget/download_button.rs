@@ -23,9 +23,10 @@ use crate::screen::launch::Player;
 use crate::screen::{Host, Transition};
 use crate::text::{Label, Stage};
 use crate::texts::{Texts, Word};
-use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
+use crate::texture::Icon;
+use crate::widget::button::{Button, Look, add_plate, set_area, set_position};
 use crate::widget::dialog::Dialog;
-use crate::{Action, NodeId, NodeKind, theme};
+use crate::{Action, NodeId, NodeKind, ShapeNode, theme};
 
 /// The words of online games and their downloads.
 pub struct DownloadWords<'a> {
@@ -235,11 +236,10 @@ pub struct DownloadButton {
     followed: Subscriptions,
 }
 
-/// The main button with what is drawn on it: the amber arrow before "Download and play", and the
-/// bar along its foot, a track that clips the fill moving in from the left.
+/// The main button with what is drawn on it: the amber download icon before "Download and play",
+/// and the bar along its foot, a track that clips the fill moving in from the left.
 struct Main {
     button: Button,
-    arrow: Label,
     track: NodeId,
     clip: NodeId,
     fill: NodeId,
@@ -249,7 +249,6 @@ impl DownloadButton {
     /// The main button is at least this wide, so it keeps its size as the words change.
     const WIDTH: f32 = 380.0;
     const GAP: f32 = 16.0;
-    const ARROW_GAP: f32 = 12.0;
     /// The bar: inset from the sides, from the top, and its height.
     const BAR_INSET: f32 = 14.0;
     const BAR_Y: f32 = 52.0;
@@ -392,7 +391,6 @@ impl DownloadButton {
             self.pulse(stage);
         }
         self.main.button.update(stage);
-        self.main.arrow.update(stage);
         self.second.update(stage);
         self.note.update(stage);
     }
@@ -527,25 +525,30 @@ impl DownloadButton {
         stage.scene().node(self.root).visible = availability != Availability::Local;
 
         let words = DownloadWords::new(&self.texts);
-        let (text, arrow) = match &availability {
-            Availability::Downloading { progress, phase } => {
-                (words.phase(*phase, *progress), false)
-            }
-            Availability::Failed(_) => (self.texts.get(Word::RetryDownload).into(), false),
-            _ => (self.texts.get(Word::DownloadAndPlay).into(), true),
+        let (text, icon) = match &availability {
+            Availability::Downloading { progress, phase } => (words.phase(*phase, *progress), None),
+            Availability::Failed(_) => (
+                self.texts.get(Word::RetryDownload).into(),
+                Some(Icon::Refresh),
+            ),
+            _ => (
+                self.texts.get(Word::DownloadAndPlay).into(),
+                Some(Icon::Download),
+            ),
         };
-        self.main.show(stage, &text, arrow);
+        self.main.show(stage, &text, icon);
         let scene = stage.scene();
         let enabled = availability != Availability::SourceOffline;
         self.main.button.set_enabled(scene, enabled);
 
         let second = match availability {
-            Availability::Downloading { .. } => Some(Word::Cancel),
-            Availability::Failed(_) => Some(Word::Details),
+            Availability::Downloading { .. } => Some((Icon::Close, Word::Cancel)),
+            Availability::Failed(_) => Some((Icon::ChevronDown, Word::Details)),
             _ => None,
         };
-        if let Some(word) = second {
+        if let Some((icon, word)) = second {
             self.second.set_text(stage, self.texts.get(word));
+            self.second.set_icon(stage.scene(), Some(icon));
             let x = self.main.button.width() + Self::GAP;
             set_position(stage.scene(), self.second.root(), x, 0.0);
         }
@@ -659,46 +662,35 @@ impl Main {
         let button = Button::new(stage, parent, "", look);
         let scene = stage.scene();
         let root = button.root();
-        let mut arrow = Label::new(scene, root, theme::BUTTON, Fit::default());
-        arrow.set_colour(scene, theme::ACCENT);
-        arrow.set_text(stage, "↓", None);
-        let scene = stage.scene();
-        let track = add_rect(scene, root, theme::LINE, [0.0; 4]);
+        let track = add_plate(scene, root, theme::LINE, [0.0; 4], ShapeNode::PILL);
         let clip = scene.add(track, NodeKind::Group);
         scene.node(clip).clip = true;
-        let fill = add_rect(scene, clip, theme::ACCENT, [0.0; 4]);
+        let fill = add_plate(scene, clip, theme::ACCENT, [0.0; 4], ShapeNode::PILL);
         scene.node(track).visible = false;
         Main {
             button,
-            arrow,
             track,
             clip,
             fill,
         }
     }
 
-    /// The words, with the arrow left-aligned before them, or centred without it; the button keeps
-    /// its width.
-    fn show(&mut self, stage: &mut impl Stage, text: &str, arrow: bool) {
-        let padding = Look::RAISED.padding;
+    /// The words, with an icon left-aligned before them (the download icon in amber), or centred
+    /// without one; the button keeps its width.
+    fn show(&mut self, stage: &mut impl Stage, text: &str, icon: Option<Icon>) {
         self.button.set_text(stage, text);
-        let lead = if arrow {
-            self.arrow.size().0 + DownloadButton::ARROW_GAP
-        } else {
-            0.0
-        };
         let scene = stage.scene();
-        self.button.set_insets(scene, lead, 0.0);
+        self.button.set_icon(scene, icon);
+        let amber = (icon == Some(Icon::Download)).then_some(theme::ACCENT);
+        self.button.set_icon_colour(scene, amber);
+        self.button.set_insets(scene, 0.0, 0.0);
         let spare = (DownloadButton::WIDTH - self.button.width()).max(0.0);
-        let (lead, trail) = if arrow {
-            (lead, spare)
+        let (lead, trail) = if icon.is_some() {
+            (0.0, spare)
         } else {
             (spare / 2.0, spare / 2.0)
         };
         self.button.set_insets(scene, lead, trail);
-        let top = (Button::HEIGHT - theme::BUTTON.line) / 2.0;
-        set_position(scene, self.arrow.root(), padding, top);
-        scene.node(self.arrow.root()).visible = arrow;
         let inset = DownloadButton::BAR_INSET;
         let width = self.button.width() - 2.0 * inset;
         let bar = [
@@ -976,7 +968,7 @@ pub(crate) mod tests {
         assert!(parts.iter().all(|part| note.contains(part)), "{note}");
         assert_eq!(page.note_colour(), Some(theme::TEXT_DIM));
         let scene = &page.player.host.kit.scene;
-        assert!(scene.get(page.button.main.arrow.root()).unwrap().visible);
+        assert!(page.button.main.button.icon().is_some());
         assert!(
             !scene.get(page.button.main.track).unwrap().visible,
             "no bar"
@@ -1040,7 +1032,7 @@ pub(crate) mod tests {
             scene.get(page.button.main.track).unwrap().visible,
             "the bar"
         );
-        assert!(!scene.get(page.button.main.arrow.root()).unwrap().visible);
+        assert!(page.button.main.button.icon().is_none());
         assert_eq!(page.facts().unwrap().0, "Downloading · 42 %");
         assert_eq!(page.menu(), Some(Word::CancelDownload));
         page.set(Availability::Downloading {

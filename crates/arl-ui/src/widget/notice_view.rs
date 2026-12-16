@@ -8,6 +8,7 @@ use std::rc::Rc;
 use arl_core::{
     LaunchCheck, LaunchOutcome, Notice, NoticeAction, NoticeKind, Notices, StartFailure,
 };
+use arl_media::Colour;
 use arl_model::Game;
 use arl_observable::Subscription;
 
@@ -15,6 +16,8 @@ use crate::bind::Frames;
 use crate::screen::details::Named;
 use crate::screen::{Host, Navigator, Transition};
 use crate::texts::{Texts, Word};
+use crate::texture::Icon;
+use crate::theme;
 use crate::widget::dialog::Dialog;
 use crate::widget::download_button::DownloadWords;
 
@@ -50,7 +53,7 @@ impl NoticeView {
         let heard = mem::take(&mut *self.heard.borrow_mut());
         for notice in heard {
             if let Some(text) = Self::toast(ui.texts(), &notice) {
-                navigator.add_toast(ui, &text);
+                navigator.add_toast(ui, Self::icon(&notice), &text);
             } else if let Some(dialog) = Self::dialog(ui.texts(), &notice) {
                 navigator.open(ui, Box::new(dialog));
             }
@@ -71,6 +74,21 @@ impl NoticeView {
             .safe()
             .cancel(),
         )
+    }
+
+    /// The icon of a notice's toast, in its colour.
+    fn icon(notice: &Notice) -> (Icon, Colour) {
+        match &notice.kind {
+            NoticeKind::ScanFinished { .. } | NoticeKind::DownloadFinished { .. } => {
+                (Icon::CheckCircle, theme::OK)
+            }
+            NoticeKind::DownloadFailed { .. } => (Icon::Error, theme::ERROR),
+            NoticeKind::EjectDone { .. } => (Icon::Eject, theme::TEXT),
+            NoticeKind::RomFound { .. } | NoticeKind::Thea1200Roms => (Icon::Chip, theme::TEXT),
+            NoticeKind::SourceOffline { .. } => (Icon::CloudOff, theme::TEXT_DIM),
+            NoticeKind::Other { .. } => (Icon::Warning, theme::ACCENT),
+            _ => (Icon::Usb, theme::TEXT),
+        }
     }
 
     /// The words of the toast for a notice about sticks and ROMs; none for the notices that other

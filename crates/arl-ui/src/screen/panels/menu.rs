@@ -17,6 +17,7 @@ use crate::screen::library::Captions;
 use crate::screen::settings::SettingsScreen;
 use crate::screen::{Hint, Overlay, Transition};
 use crate::texts::{Texts, Word};
+use crate::texture::Icon;
 use crate::widget::dialog::Dialog;
 use crate::widget::panel::Side;
 use crate::{Action, Ending, NodeId, Ui};
@@ -240,31 +241,35 @@ impl MenuPanel {
     /// The top level: the focused game, the library, the app.
     fn top(&self, sources: &[Rc<Source>]) -> Vec<Item<Key>> {
         let texts = &self.texts;
-        let line = |key, word| Line::new(key, texts.get(word));
+        let line = |key, icon, word| Line::new(key, texts.get(word)).icon(icon);
         let capabilities = self.app.capabilities();
         let mut items = Vec::new();
         if let Some(game) = &self.game {
-            let favourite = match game.favourite() {
-                true => Word::RemoveFavourite,
-                false => Word::AddFavourite,
+            let (star, favourite) = match game.favourite() {
+                true => (Icon::StarFill, Word::RemoveFavourite),
+                false => (Icon::Star, Word::AddFavourite),
             };
             items.extend([
                 Item::Heading(game.title().to_string(), String::new()),
-                line(Key::Favourite, favourite).row(),
-                line(Key::RefetchGame, Word::RefetchGame).row(),
-                line(Key::EmulatorSettings, Word::EmulatorSettings)
+                line(Key::Favourite, star, favourite).row(),
+                line(Key::RefetchGame, Icon::Refresh, Word::RefetchGame).row(),
+                line(Key::EmulatorSettings, Icon::Chip, Word::EmulatorSettings)
                     .enabled(game.chosen().is_some())
                     .row(),
-                line(Key::ChangeMatch, Word::ChangeMatch).row(),
+                line(Key::ChangeMatch, Icon::Swap, Word::ChangeMatch).row(),
                 Item::Divider,
             ]);
         }
-        items.push(line(Key::Refetch, Word::RefetchInfo).more().row());
+        items.push(
+            line(Key::Refetch, Icon::Refresh, Word::RefetchInfo)
+                .more()
+                .row(),
+        );
         let unsure = self.app.metadata().unsure().len() as u32;
         if unsure > 0 {
             let count = self.captions.number(unsure);
             items.push(
-                line(Key::Identify, Word::GamesToIdentify)
+                line(Key::Identify, Icon::Help, Word::GamesToIdentify)
                     .value(count, false)
                     .more()
                     .row(),
@@ -272,25 +277,29 @@ impl MenuPanel {
         }
         let has = |kind: SourceKind| sources.iter().any(|source| *source.kind() == kind);
         if has(SourceKind::Device) || has(SourceKind::Stick) {
-            items.push(line(Key::Rescan, Word::RescanDrives).row());
+            items.push(line(Key::Rescan, Icon::Scan, Word::RescanDrives).row());
         }
         if has(SourceKind::Online) {
-            items.push(line(Key::UpdateLists, Word::UpdateOnlineLists).row());
+            items.push(line(Key::UpdateLists, Icon::Cloud, Word::UpdateOnlineLists).row());
         }
         if (sources.iter()).any(|source| *source.kind() == SourceKind::Stick && source.writable()) {
-            items.push(line(Key::Prepare, Word::PrepareStick).more().row());
+            items.push(
+                line(Key::Prepare, Icon::Usb, Word::PrepareStick)
+                    .more()
+                    .row(),
+            );
         }
         items.push(Item::Divider);
-        items.push(line(Key::Activity, Word::Activity).row());
-        items.push(line(Key::Settings, Word::Settings).row());
+        items.push(line(Key::Activity, Icon::Activity, Word::Activity).row());
+        items.push(line(Key::Settings, Icon::Settings, Word::Settings).row());
         if capabilities.eject && sources.iter().any(|source| source.can_eject()) {
-            items.push(line(Key::Eject, Word::EjectDrive).more().row());
+            items.push(line(Key::Eject, Icon::Eject, Word::EjectDrive).more().row());
         }
-        items.push(line(Key::Help, Word::Help).row());
-        items.push(line(Key::Quit, Word::Quit).row());
+        items.push(line(Key::Help, Icon::Help, Word::Help).row());
+        items.push(line(Key::Quit, Icon::Exit, Word::Quit).row());
         if capabilities.power {
-            items.push(line(Key::ShutDown, Word::ShutDown).row());
-            items.push(line(Key::Restart, Word::Restart).row());
+            items.push(line(Key::ShutDown, Icon::Power, Word::ShutDown).row());
+            items.push(line(Key::Restart, Icon::Refresh, Word::Restart).row());
         }
         items
     }

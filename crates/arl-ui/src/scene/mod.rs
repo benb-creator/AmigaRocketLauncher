@@ -1,8 +1,9 @@
 //! The retained scene graph (Composite): nodes in an arena, drawn depth-first when something changed.
 
-use arl_media::Colour;
+use arl_media::{Colour, Shape};
 use slotmap::SlotMap;
 
+use crate::texture::{Icon, Sprites};
 use crate::{Display, PixelRect, Quad, TextureId};
 
 slotmap::new_key_type! {
@@ -104,8 +105,11 @@ impl Scene {
         self.nodes.get(node)
     }
 
-    /// Draws the whole scene, parents before children and children in order.
-    pub fn draw(&mut self, display: &mut dyn Display) {
+    /// Draws the whole scene, parents before children and children in order; shapes and icons get their
+    /// textures from `sprites`, made at the root's scale.
+    pub fn draw(&mut self, display: &mut dyn Display, sprites: &mut Sprites) {
+        let unit = self.nodes[self.root].scale;
+        sprites.set_scale(display, unit);
         display.begin(self.background);
         let screen = Frame {
             x: 0.0,
@@ -114,12 +118,19 @@ impl Scene {
             opacity: 1.0,
             clip: None,
         };
-        self.draw_node(self.root, &screen, self.nodes[self.root].scale, display);
+        self.draw_node(self.root, &screen, unit, display, sprites);
         self.dirty = false;
     }
 
     /// Draws a node and its children inside the frame of its parent; `unit` is the root's scale.
-    fn draw_node(&self, id: NodeId, parent: &Frame, unit: f32, display: &mut dyn Display) {
+    fn draw_node(
+        &self,
+        id: NodeId,
+        parent: &Frame,
+        unit: f32,
+        display: &mut dyn Display,
+        sprites: &mut Sprites,
+    ) {
         let node = &self.nodes[id];
         let opacity = parent.opacity * node.opacity;
         if !node.visible || opacity <= 0.0 {
@@ -185,6 +196,65 @@ impl Scene {
                 });
             }
             NodeKind::NinePatch(patch) => patch.draw(area, scale / unit, opacity, display),
+            NodeKind::Shape(shape) => {
+                let radius = match shape.radius {
+                    ShapeNode::PILL => node.width.min(node.height) / 2.0,
+                    radius => radius,
+                };
+                let pixels = match shape.shape {
+                    Shape::Fill => Shape::Fill,
+                    Shape::Ring(width) => Shape::Ring(width * unit),
+                    Shape::Glow(width) => Shape::Glow(width * unit),
+                };
+                let alpha = (f32::from(shape.tint.a) * opacity).round() as u8;
+                if pixels == Shape::Fill && radius <= 0.0 {
+                    if alpha > 0 {
+                        display.fill(
+                            area,
+                            Colour {
+                                a: alpha,
+                                ..shape.tint
+                            },
+                        );
+                    }
+                } else if alpha > 0
+                    && let Some(patch) = sprites.shape(display, pixels, radius * unit)
+                {
+                    let patch = NinePatchNode {
+                        tint: shape.tint,
+                        ..patch
+                    };
+                    patch.draw(area, scale / unit, opacity, display);
+                }
+            }
+            NodeKind::Fade(colour) => {
+                if let Some((texture, source)) = sprites.fade(display) {
+                    display.draw(&Quad {
+                        texture,
+                        source,
+                        target: area,
+                        opacity,
+                        tint: colour,
+                    });
+                }
+            }
+            NodeKind::Icon(icon) => {
+                if let Some((texture, source)) =
+                    sprites.icon(display, icon.icon, node.height * unit)
+                {
+                    display.draw(&Quad {
+                        texture,
+                        source,
+                        target: PixelRect {
+                            x: x.round(),
+                            y: y.round(),
+                            ..area
+                        },
+                        opacity,
+                        tint: icon.tint,
+                    });
+                }
+            }
         }
         let frame = Frame {
             x,
@@ -194,7 +264,7 @@ impl Scene {
             clip,
         };
         for &child in &node.children {
-            self.draw_node(child, &frame, unit, display);
+            self.draw_node(child, &frame, unit, display, sprites);
         }
         if node.clip {
             display.clip(parent.clip);
@@ -267,9 +337,11 @@ impl Node {
     pub fn colour(&self) -> Option<Colour> {
         match self.kind {
             NodeKind::Group => None,
-            NodeKind::Rect(colour) => Some(colour),
+            NodeKind::Rect(colour) | NodeKind::Fade(colour) => Some(colour),
             NodeKind::Image(ImageNode { tint, .. })
             | NodeKind::NinePatch(NinePatchNode { tint, .. })
+            | NodeKind::Shape(ShapeNode { tint, .. })
+            | NodeKind::Icon(IconNode { tint, .. })
             | NodeKind::Text(TextNode { tint, .. }) => Some(tint),
         }
     }
@@ -278,9 +350,11 @@ impl Node {
     pub fn set_colour(&mut self, colour: Colour) {
         match &mut self.kind {
             NodeKind::Group => {}
-            NodeKind::Rect(fill) => *fill = colour,
+            NodeKind::Rect(fill) | NodeKind::Fade(fill) => *fill = colour,
             NodeKind::Image(ImageNode { tint, .. })
             | NodeKind::NinePatch(NinePatchNode { tint, .. })
+            | NodeKind::Shape(ShapeNode { tint, .. })
+            | NodeKind::Icon(IconNode { tint, .. })
             | NodeKind::Text(TextNode { tint, .. }) => *tint = colour,
         }
     }
@@ -320,8 +394,61 @@ pub enum NodeKind {
     Group,
     Image(ImageNode),
     NinePatch(NinePatchNode),
+    Shape(ShapeNode),
+    Icon(IconNode),
+    /// A colour fading in from nothing at the top to full at the bottom.
+    Fade(Colour),
     Text(TextNode),
     Rect(Colour),
+}
+
+impl NodeKind {
+    /// A rounded rectangle filled with `colour`; `ShapeNode::PILL` makes a pill or disc.
+    pub fn plate(colour: Colour, radius: f32) -> NodeKind {
+        NodeKind::Shape(ShapeNode {
+            shape: Shape::Fill,
+            radius,
+            tint: colour,
+        })
+    }
+
+    /// A line of `width` along the inside of a rounded rectangle's edge.
+    pub fn ring(colour: Colour, width: f32, radius: f32) -> NodeKind {
+        NodeKind::Shape(ShapeNode {
+            shape: Shape::Ring(width),
+            radius,
+            tint: colour,
+        })
+    }
+
+    /// An icon tinted with `colour`.
+    pub fn icon(icon: Icon, colour: Colour) -> NodeKind {
+        NodeKind::Icon(IconNode { icon, tint: colour })
+    }
+}
+
+/// A rounded rectangle, ring or glow of `arl_media::Shape` (widths in units) stretched to the node's
+/// rectangle; a glow's rectangle includes its spread. The texture is made at the root's scale when the
+/// node is first drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShapeNode {
+    pub shape: Shape,
+    /// The corner radius in units; `PILL` is half the shorter side.
+    pub radius: f32,
+    pub tint: Colour,
+}
+
+impl ShapeNode {
+    /// Pills, discs and circles.
+    pub const PILL: f32 = f32::INFINITY;
+}
+
+/// An icon of the atlases stretched to the node's rectangle, from the atlas of the node's height at the
+/// root's scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IconNode {
+    pub icon: Icon,
+    pub tint: Colour,
 }
 
 /// A texture or part of one, stretched to the node's rectangle.
@@ -352,18 +479,21 @@ impl NinePatchNode {
         // area is smaller than both (`min` drops the NaN of 0 / 0).
         let across = scale * (area.width / ((left + right) * scale)).min(1.0);
         let down = scale * (area.height / ((top + bottom) * scale)).min(1.0);
+        // On whole pixels, so neighbouring parts meet without a seam.
         let targets_x = [
             area.x,
             area.x + left * across,
             area.x + area.width - right * across,
             area.x + area.width,
-        ];
+        ]
+        .map(f32::round);
         let targets_y = [
             area.y,
             area.y + top * down,
             area.y + area.height - bottom * down,
             area.y + area.height,
-        ];
+        ]
+        .map(f32::round);
         let source = self.source;
         let sources_x = [
             source.x,

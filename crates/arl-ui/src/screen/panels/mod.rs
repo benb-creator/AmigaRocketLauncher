@@ -8,6 +8,7 @@
 use crate::screen::Hint;
 use crate::text::Stage;
 use crate::texts::{Texts, Word};
+use crate::texture::Icon;
 use crate::widget::panel::{Panel, PanelEvent, Side};
 use crate::{Action, NodeId};
 
@@ -37,6 +38,7 @@ pub(crate) enum Item<K> {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Line<K> {
     key: K,
+    icon: Option<Icon>,
     text: String,
     value: String,
     /// The value is an active choice.
@@ -52,6 +54,7 @@ impl<K> Line<K> {
     pub(crate) fn new(key: K, text: impl Into<String>) -> Line<K> {
         Line {
             key,
+            icon: None,
             text: text.into(),
             value: String::new(),
             accent: false,
@@ -64,6 +67,12 @@ impl<K> Line<K> {
 
     pub(crate) fn value(mut self, value: impl Into<String>, accent: bool) -> Line<K> {
         (self.value, self.accent) = (value.into(), accent);
+        self
+    }
+
+    /// An icon before the text (Browse by, Menu, Settings).
+    pub(crate) fn icon(mut self, icon: Icon) -> Line<K> {
+        self.icon = Some(icon);
         self
     }
 
@@ -152,8 +161,10 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
         level: L,
     ) -> Sheet<L, K> {
         let parent = ui.scene().root();
+        let mut panel = Panel::new(ui, parent, side, width, title, closes_with);
+        panel.set_overlay();
         Sheet {
-            panel: Panel::new(ui, parent, side, width, title, closes_with),
+            panel,
             levels: vec![(level, Vec::new())],
         }
     }
@@ -292,6 +303,9 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
             Item::Row(line) => {
                 let at = self.panel.add_row(ui, &line.text);
                 let row = self.panel.row(at);
+                if line.icon.is_some() {
+                    row.set_icon(ui, line.icon);
+                }
                 if !line.value.is_empty() {
                     row.set_value(ui, &line.value, line.accent);
                 }
@@ -328,6 +342,9 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
                 let (old, row) = (old.clone(), self.panel.row(at));
                 if old.text != new.text {
                     row.set_text(ui, &new.text);
+                }
+                if old.icon != new.icon {
+                    row.set_icon(ui, new.icon);
                 }
                 if (&old.value, old.accent) != (&new.value, new.accent) {
                     row.set_value(ui, &new.value, new.accent);

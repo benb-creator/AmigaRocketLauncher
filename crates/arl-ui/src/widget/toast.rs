@@ -1,15 +1,17 @@
 //! `Toast`: a short message top right below the top bar that goes by itself (`ux.md` 2.12; `ux.md` 4, row 25).
 //! The navigator stacks them.
 
+use arl_media::Colour;
 use arl_media::text::Fit;
 
 use crate::anim::{Animation, Target, Timeline};
 use crate::text::{Label, Stage};
+use crate::texture::Icon;
 use crate::widget::Widget;
-use crate::widget::button::{add_rect, set_area, set_position};
+use crate::widget::button::{add_icon, add_plate, set_area, set_position};
 use crate::{NodeId, NodeKind, Ui, theme};
 
-/// A message on a `surface` plate, up to two lines.
+/// A message on a `surface` plate after its icon, up to two lines.
 pub struct Toast {
     root: NodeId,
     label: Label,
@@ -19,17 +21,24 @@ pub struct Toast {
 impl Toast {
     pub const WIDTH: f32 = 560.0;
     const PADDING: f32 = 24.0;
+    /// The text starts after the icon and a gap.
+    const TEXT_X: f32 = Self::PADDING + theme::ICON_SIZE + 16.0;
     /// Moves in from this far to the right.
     const SHIFT: f32 = 32.0;
 
-    /// A toast in `parent`, not shown yet.
-    pub fn new(stage: &mut impl Stage, parent: NodeId, text: &str) -> Toast {
+    /// A toast in `parent` with an icon in its colour, not shown yet.
+    pub fn new(
+        stage: &mut impl Stage,
+        parent: NodeId,
+        (icon, colour): (Icon, Colour),
+        text: &str,
+    ) -> Toast {
         let scene = stage.scene();
         let root = scene.add(parent, NodeKind::Group);
         scene.node(root).opacity = 0.0;
-        let plate = add_rect(scene, root, theme::SURFACE, [0.0; 4]);
+        let plate = add_plate(scene, root, theme::SURFACE, [0.0; 4], theme::RADIUS_BUTTON);
         let fit = Fit {
-            width: Self::WIDTH - 2.0 * Self::PADDING,
+            width: Self::WIDTH - Self::TEXT_X - Self::PADDING,
             lines: 2,
             ..Fit::default()
         };
@@ -38,7 +47,9 @@ impl Toast {
         let height = label.size().1 + 2.0 * Self::PADDING;
         let scene = stage.scene();
         set_area(scene, plate, [0.0, 0.0, Self::WIDTH, height]);
-        set_position(scene, label.root(), Self::PADDING, Self::PADDING);
+        set_position(scene, label.root(), Self::TEXT_X, Self::PADDING);
+        let at = (Self::PADDING, (height - theme::ICON_SIZE) / 2.0);
+        add_icon(scene, root, icon, colour, at, theme::ICON_SIZE);
         set_area(scene, root, [0.0, 0.0, Self::WIDTH, height]);
         Toast {
             root,

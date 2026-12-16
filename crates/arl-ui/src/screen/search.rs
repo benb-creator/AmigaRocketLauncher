@@ -21,14 +21,15 @@ use crate::anim::{Animation, Target, Timeline};
 use crate::bind::Watch;
 use crate::text::Label;
 use crate::texts::{Texts, Word};
+use crate::texture::Icon;
 use crate::theme::{FIRST_ROW_Y, GAP_X, HEIGHT, ROW_PITCH, TILE_HEIGHT, TILE_WIDTH};
 use crate::widget::badge::Badges;
-use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
+use crate::widget::button::{Button, Look, add_icon, add_plate, add_rect, set_area, set_position};
 use crate::widget::grid::Grid;
 use crate::widget::keyboard::{Keyboard, Stroke};
 use crate::widget::tile::TileLook;
 use crate::widget::{Direction, Handled};
-use crate::{Action, NodeId, NodeKind, Ui, theme};
+use crate::{Action, NodeId, NodeKind, ShapeNode, Ui, theme};
 
 /// The search over all games: typing on the left, results on the right.
 pub struct SearchScreen {
@@ -170,7 +171,6 @@ impl SearchScreen {
     /// The search with `typed` in the field (the letter that opened it, or nothing); the focus is
     /// on the keys.
     pub fn new(ui: &mut Ui, typed: &str) -> SearchScreen {
-        const BANDS: usize = 10;
         let browser = ui.app().browser().clone();
         let search = browser.search().clone();
         let language = ui.texts().language();
@@ -184,14 +184,30 @@ impl SearchScreen {
         add_rect(scene, root, theme::BG, [0.0, 0.0, theme::MAX_WIDTH, HEIGHT]);
         let left = scene.add(root, NodeKind::Group);
         let [x, y, field_width, field_height] = Self::FIELD;
-        add_rect(scene, left, theme::SURFACE_HI, Self::FIELD);
-        // Clips the query to the field; a long one shows its end.
-        let window = scene.add(left, NodeKind::Group);
+        add_plate(
+            scene,
+            left,
+            theme::SURFACE_HI,
+            Self::FIELD,
+            theme::RADIUS_BUTTON,
+        );
         let padding = Self::FIELD_PADDING;
+        let icon = (x + padding, y + (field_height - theme::ICON_SIZE) / 2.0);
+        add_icon(
+            scene,
+            left,
+            Icon::Search,
+            theme::TEXT_DIM,
+            icon,
+            theme::ICON_SIZE,
+        );
+        // Clips the query to the field after the icon; a long one shows its end.
+        let window = scene.add(left, NodeKind::Group);
+        let lead = padding + theme::ICON_SIZE + 12.0;
         set_area(
             scene,
             window,
-            [x + padding, y, field_width - 2.0 * padding, field_height],
+            [x + lead, y, field_width - lead - padding, field_height],
         );
         scene.node(window).clip = true;
         let field = Label::new(scene, window, theme::BUTTON, Fit::default());
@@ -232,13 +248,14 @@ impl SearchScreen {
         set_position(scene, nothing.root(), Self::RESULTS_X, at);
         let fade = scene.add(root, NodeKind::Group);
         let (top, solid) = Self::FADE;
-        let band = (solid - top) / BANDS as f32;
-        for n in 0..=BANDS {
-            let y = top + n as f32 * band;
-            let height = if n == BANDS { HEIGHT - y } else { band };
-            let node = add_rect(scene, fade, theme::BG, [0.0, y, theme::MAX_WIDTH, height]);
-            scene.node(node).opacity = (n + 1) as f32 / (BANDS + 1) as f32;
-        }
+        let ramp = scene.add(fade, NodeKind::Fade(theme::BG));
+        set_area(scene, ramp, [0.0, top, theme::MAX_WIDTH, solid - top]);
+        add_rect(
+            scene,
+            fade,
+            theme::BG,
+            [0.0, solid, theme::MAX_WIDTH, HEIGHT - solid],
+        );
         let (changed, categories) = (Watch::new(&frames), Watch::new(&frames));
         let mut subscriptions = Subscriptions::default();
         subscriptions.add(changed.on(local.list.changed()));
@@ -337,7 +354,7 @@ impl SearchScreen {
             ""
         };
         self.placeholder.set_text(ui, shown, None);
-        let room = Self::FIELD[2] - 2.0 * Self::FIELD_PADDING;
+        let room = Self::FIELD[2] - 2.0 * Self::FIELD_PADDING - theme::ICON_SIZE - 12.0;
         let text = self.field.size().0;
         // A query longer than the field moves left: its end and the caret stay in view.
         let x = (room - text - 2.0 * CARET_GAP).min(0.0);
@@ -353,8 +370,10 @@ impl SearchScreen {
             ink: theme::TEXT,
             plate: theme::SURFACE_HI,
             padding: 24.0,
+            icon_padding: (16.0, 20.0),
             min_width: 0.0,
             focus_scale: 1.0,
+            radius: ShapeNode::PILL,
         };
         for (button, _) in self.chips.drain(..) {
             ui.scene().remove(button.root());
@@ -734,7 +753,7 @@ impl Screen for SearchScreen {
             group.grid.update(ui);
             let tiles =
                 (group.grid.tiles()).filter_map(|(at, tile)| Some((tile, group.list.get(at)?)));
-            group.badges.update(ui, self.look, tiles);
+            group.badges.update(ui, tiles);
         }
         if changed {
             if fade {

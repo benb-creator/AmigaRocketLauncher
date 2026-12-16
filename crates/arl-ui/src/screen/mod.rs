@@ -9,6 +9,7 @@ use arl_media::Colour;
 use crate::anim::{Animation, Target, Timeline};
 use crate::text::Stage;
 use crate::texts::Texts;
+use crate::texture::Icon;
 use crate::widget::button::{add_rect, set_area};
 use crate::widget::hintbar::HintBar;
 use crate::widget::toast::Toast;
@@ -298,9 +299,10 @@ impl<U: Host + 'static> Navigator<U> {
         self.apply(ui, Transition::Open(overlay));
     }
 
-    /// Shows a toast below the others; the oldest goes early when there are more than three.
-    pub fn add_toast(&mut self, ui: &mut U, text: &str) {
-        let toast = Toast::new(ui, self.toast_layer, text);
+    /// Shows a toast with an icon in its colour below the others; the oldest goes early when there are
+    /// more than three.
+    pub fn add_toast(&mut self, ui: &mut U, icon: (Icon, Colour), text: &str) {
+        let toast = Toast::new(ui, self.toast_layer, icon, text);
         let x = canvas_width(ui.scene()) - theme::SAFE_X - Toast::WIDTH;
         let y = self.toasts.iter().fold(Self::TOAST_Y, |y, shown| {
             y + shown.toast.height() + Self::TOAST_GAP

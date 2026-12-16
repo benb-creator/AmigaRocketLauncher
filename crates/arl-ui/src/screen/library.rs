@@ -27,10 +27,11 @@ use crate::anim::{Animation, Target, Timeline};
 use crate::bind::Watch;
 use crate::text::Label;
 use crate::texts::{Texts, Word};
+use crate::texture::Icon;
 use crate::widget::activity::Activity;
 use crate::widget::backdrop::Backdrop;
 use crate::widget::badge::Badges;
-use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
+use crate::widget::button::{Button, Look, add_icon, add_rect, set_area, set_position};
 use crate::widget::dialog::Dialog;
 use crate::widget::download_button::DownloadWords;
 use crate::widget::grid::{Faces, Grid};
@@ -113,10 +114,9 @@ enum Step {
 
 impl LibraryScreen {
     /// The fade to `bg` under the hint bar: from transparent at the top to solid at the bottom.
-    const FADE: (f32, f32) = (930.0, 1030.0);
+    pub(crate) const FADE: (f32, f32) = (930.0, 1030.0);
 
     pub fn new(ui: &mut Ui) -> LibraryScreen {
-        const BANDS: usize = 10;
         let app = ui.app().clone();
         let browser = app.browser().clone();
         let captions = Rc::new(Captions::new(
@@ -130,16 +130,17 @@ impl LibraryScreen {
         let backdrop = Backdrop::new(scene, root, width, &frames);
         let content = scene.add(root, NodeKind::Group);
         let grids = scene.add(content, NodeKind::Group);
-        // Bands as wide as the widest canvas; the root clips them.
+        // As wide as the widest canvas; the root clips it.
         let fade = scene.add(content, NodeKind::Group);
         let (top, solid) = Self::FADE;
-        let band = (solid - top) / BANDS as f32;
-        for n in 0..=BANDS {
-            let y = top + n as f32 * band;
-            let height = if n == BANDS { theme::HEIGHT - y } else { band };
-            let node = add_rect(scene, fade, theme::BG, [0.0, y, theme::MAX_WIDTH, height]);
-            scene.node(node).opacity = (n + 1) as f32 / (BANDS + 1) as f32;
-        }
+        let ramp = scene.add(fade, NodeKind::Fade(theme::BG));
+        set_area(scene, ramp, [0.0, top, theme::MAX_WIDTH, solid - top]);
+        add_rect(
+            scene,
+            fade,
+            theme::BG,
+            [0.0, solid, theme::MAX_WIDTH, theme::HEIGHT - solid],
+        );
         let marquee = Marquee::new(scene, content, width);
         let index = IndexBar::new(scene, content, Texts::new(captions.texts.language()));
         let top_bar = TopBar::new(ui, content);
@@ -758,7 +759,7 @@ impl Screen for LibraryScreen {
         self.grid.update(ui);
         let entries = self.view.entries();
         let tiles = (self.grid.tiles()).filter_map(|(at, tile)| Some((tile, entries.get(at)?)));
-        self.badges.update(ui, self.look, tiles);
+        self.badges.update(ui, tiles);
         if changed {
             if let Some(at) = self.wanted_position() {
                 self.grid.set_focus(ui, at, false);
@@ -788,7 +789,7 @@ impl Screen for LibraryScreen {
         if (self.moved || changed) && !held {
             self.rest(ui);
         }
-        self.activity.update(ui, &mut self.top_bar, self.look);
+        self.activity.update(ui, &mut self.top_bar);
         self.top_bar.update(ui);
         self.marquee.update(ui);
         self.index.update(ui);
@@ -919,8 +920,9 @@ impl Empty {
     const BEFORE_BUTTONS: f32 = 48.0;
 
     fn new(ui: &mut Ui, parent: NodeId, case: Case, texts: &Texts) -> Empty {
-        let (headline, sentence, choices) = match &case {
+        let (icon, headline, sentence, choices) = match &case {
             Case::Library { online } => (
+                Icon::Disk,
                 texts.get(Word::NoGamesYet).to_string(),
                 texts.get(Word::NoGamesYetText).to_string(),
                 if *online {
@@ -930,16 +932,19 @@ impl Empty {
                 },
             ),
             Case::Stick(_, name) => (
+                Icon::Usb,
                 texts.fill(Word::NoGamesOn, &[name.as_ref()]),
                 texts.get(Word::LookedFor).to_string(),
                 vec![Choice::Rescan, Choice::Help],
             ),
             Case::Favourites => (
+                Icon::Star,
                 texts.get(Word::NoFavourites).to_string(),
                 texts.get(Word::NoFavouritesText).to_string(),
                 Vec::new(),
             ),
             Case::Filtered { active } => (
+                Icon::View,
                 texts.get(Word::NoMatches).to_string(),
                 match active {
                     1 => texts.get(Word::OneFilterActive).to_string(),
@@ -948,13 +953,18 @@ impl Empty {
                 vec![Choice::ResetFilters],
             ),
             Case::Unreachable => (
+                Icon::CloudOff,
                 texts.get(Word::Unreachable).to_string(),
                 texts.get(Word::UnreachableText).to_string(),
                 vec![Choice::Retry, Choice::ShowLocal],
             ),
         };
         let width = super::canvas_width(ui.scene());
-        let root = ui.scene().add(parent, NodeKind::Group);
+        let scene = ui.scene();
+        let root = scene.add(parent, NodeKind::Group);
+        let size = theme::ICON_EMPTY;
+        let at = ((width - size) / 2.0, Self::TOP - size - Self::GAP);
+        add_icon(scene, root, icon, theme::TEXT_FAINT, at, size);
         let fit = Fit {
             width: Self::WIDTH,
             lines: 2,
@@ -979,16 +989,18 @@ impl Empty {
         let buttons: Vec<(Button, Choice)> = choices
             .into_iter()
             .map(|choice| {
-                let word = match choice {
-                    Choice::ShowOnline => Word::ShowOnline,
-                    Choice::WhereGamesGo => Word::WhereGamesGo,
-                    Choice::Rescan => Word::Rescan,
-                    Choice::Help => Word::Help,
-                    Choice::ResetFilters => Word::ResetFilters,
-                    Choice::Retry => Word::Retry,
-                    Choice::ShowLocal => Word::ShowLocalOnly,
+                let (icon, word) = match choice {
+                    Choice::ShowOnline => (Icon::Cloud, Word::ShowOnline),
+                    Choice::WhereGamesGo => (Icon::Help, Word::WhereGamesGo),
+                    Choice::Rescan => (Icon::Scan, Word::Rescan),
+                    Choice::Help => (Icon::Help, Word::Help),
+                    Choice::ResetFilters => (Icon::Refresh, Word::ResetFilters),
+                    Choice::Retry => (Icon::Refresh, Word::Retry),
+                    Choice::ShowLocal => (Icon::Device, Word::ShowLocalOnly),
                 };
-                (Button::new(ui, root, texts.get(word), Look::RAISED), choice)
+                let mut button = Button::new(ui, root, texts.get(word), Look::RAISED);
+                button.set_icon(ui.scene(), Some(icon));
+                (button, choice)
             })
             .collect();
         let total = buttons

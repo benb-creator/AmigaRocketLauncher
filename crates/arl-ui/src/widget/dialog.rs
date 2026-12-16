@@ -9,7 +9,7 @@ use crate::screen::{Hint, Host, Overlay, Scrim, Transition, canvas_width};
 use crate::text::{Label, Picture};
 use crate::texts::Word;
 use crate::texture::{ImagePriority, ImageRequest, ImageSource};
-use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
+use crate::widget::button::{Button, Look, add_plate, set_area, set_position};
 use crate::{Action, NodeId, NodeKind, Recipe, Ui, theme};
 
 /// A dialog: made with `new`, `details` and one `button` per choice (`safe` and `cancel` mark the
@@ -250,7 +250,7 @@ impl<U: Host + 'static> Overlay<U> for Dialog<U> {
         let pixels = (Self::CODE * scene.get(scene.root()).map_or(1.0, |root| root.scale)).round();
         let parent = scene.root();
         let root = scene.add(parent, NodeKind::Group);
-        let plate = add_rect(scene, root, theme::SURFACE, [0.0; 4]);
+        let plate = add_plate(scene, root, theme::SURFACE, [0.0; 4], theme::RADIUS_DIALOG);
         let fit = |lines| Fit {
             width: inner,
             lines,
