@@ -1,5 +1,6 @@
 //! `ControlsSheet` (`ux.md` 2.5): how a game is played, one tab per device (joystick or pad, mouse,
-//! keyboard), each with the list "input → action"; the game's own words about its controls below.
+//! keyboard), each with the list "input → action"; the game's own words about its controls below. The
+//! joystick and pad tabs draw the pad with the buttons the game uses lit.
 //! Without data: the default joystick and "No controls known for this game".
 
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use arl_model::{ControlDevice, Details, Game};
 use arl_observable::List;
 
 use crate::anim::{Animation, Target};
+use crate::screen::controllers::{PadDrawing, Part};
 use crate::screen::launch::Player;
 use crate::screen::{Hint, Screen, Transition, canvas_width};
 use crate::text::Label;
@@ -40,6 +42,8 @@ struct Nodes {
     /// The labels of the tab shown.
     table: NodeId,
     labels: Vec<Label>,
+    /// Right of the table on the joystick and pad tabs.
+    pad: PadDrawing,
 }
 
 impl ControlsSheet {
@@ -56,6 +60,8 @@ impl ControlsSheet {
     const ROW_PITCH: f32 = 48.0;
     /// Where the actions start, right of the inputs.
     const ACTION_X: f32 = 480.0;
+    /// The drawn pad's size beside the table.
+    const PAD_SCALE: f32 = 0.6;
 
     /// The controls the game's details name, on `device`'s tab if it has one.
     pub fn new(game: &Game, details: &Details, device: Option<ControlDevice>) -> ControlsSheet {
@@ -130,7 +136,6 @@ impl ControlsSheet {
         for label in nodes.labels.drain(..) {
             ui.scene().remove(label.root());
         }
-        let width = canvas_width(ui.scene()) - 2.0 * theme::SAFE_X;
         let shown = &self.tabs[tab];
         // Amiberry's joystick on the pad: the D-pad moves, A fires.
         let mut rows: Vec<(String, String, bool)> = Vec::new();
@@ -138,6 +143,25 @@ impl ControlsSheet {
             shown.device,
             ControlDevice::Joystick | ControlDevice::Cd32Pad
         );
+        // The table ends before the pad; inputs of the game's pad mapping are SDL's button names.
+        let mut width = canvas_width(ui.scene()) - 2.0 * theme::SAFE_X;
+        ui.scene().node(nodes.pad.root()).visible = pad;
+        if pad {
+            width -= Self::PAD_SCALE * PadDrawing::WIDTH + theme::SPACE[4];
+            for part in Part::ALL {
+                let used = matches!(
+                    part,
+                    Part::Up | Part::Down | Part::Left | Part::Right | Part::A
+                ) || (shown.lines.iter())
+                    .any(|(input, _)| input.eq_ignore_ascii_case(part.sdl()));
+                let colour = if used {
+                    PadDrawing::LIT
+                } else {
+                    PadDrawing::NEW
+                };
+                nodes.pad.set_colour(ui.scene(), part, colour);
+            }
+        }
         if pad {
             rows.push((
                 texts.get(Word::ControlsDefault).to_owned(),
@@ -231,12 +255,16 @@ impl<U: Player + 'static> Screen<U> for ControlsSheet {
                 .collect();
             let table = ui.scene().add(root, NodeKind::Group);
             set_position(ui.scene(), table, theme::SAFE_X, 0.0);
+            let x = width - theme::SAFE_X - Self::PAD_SCALE * PadDrawing::WIDTH;
+            let pad = PadDrawing::new(ui, root, (x, Self::TABLE_Y), false);
+            ui.scene().node(pad.root()).scale = Self::PAD_SCALE;
             self.nodes = Some(Nodes {
                 root,
                 title,
                 buttons,
                 table,
                 labels: Vec::new(),
+                pad,
             });
             self.set_tab(ui, self.tab);
         }
@@ -263,6 +291,7 @@ impl<U: Player + 'static> Screen<U> for ControlsSheet {
         for label in &mut nodes.labels {
             label.update(ui);
         }
+        nodes.pad.update(ui);
     }
 
     fn act(&mut self, action: &Action, ui: &mut U) -> Transition<U> {
@@ -339,6 +368,7 @@ mod tests {
 
         for (device, input, action) in [
             (ControlDevice::Joystick, "Fire", "Shoot"),
+            (ControlDevice::Joystick, "b", "Jump"),
             (ControlDevice::Keyboard, "Space", "Smart bomb"),
         ] {
             details.controls().push(ControlLine {
@@ -351,9 +381,19 @@ mod tests {
         Screen::<Ui>::enter(&mut sheet, ui);
         assert_eq!(sheet.device(), ControlDevice::Keyboard);
         assert!(sheet.lines().iter().any(|line| line == "Smart bomb"));
+        let pad = &sheet.nodes.as_ref().unwrap().pad;
+        assert!(!ui.scene().get(pad.root()).unwrap().visible);
         Screen::<Ui>::act(&mut sheet, &Action::Left, ui);
         assert_eq!(sheet.device(), ControlDevice::Joystick);
         assert!(sheet.lines().iter().any(|line| line == "Shoot"));
+        // The pad shows the buttons the game uses: the default joystick's and its mapping's.
+        let pad = &sheet.nodes.as_ref().unwrap().pad;
+        let scene = ui.scene();
+        assert!(scene.get(pad.root()).unwrap().visible);
+        let colour = |part| pad.colour(scene, part);
+        assert_eq!(colour(Part::A), Some(PadDrawing::LIT));
+        assert_eq!(colour(Part::B), Some(PadDrawing::LIT));
+        assert_eq!(colour(Part::Y), Some(PadDrawing::NEW));
         assert!(
             !sheet
                 .lines()

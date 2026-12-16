@@ -17,14 +17,14 @@ use arl_media::text::{Fit, TextStyle};
 
 use super::{Hint, Screen, Transition, canvas_width};
 use crate::anim::{Animation, Target};
-use crate::text::Label;
+use crate::text::{Label, Stage};
 use crate::texts::{Texts, Word};
 use crate::widget::button::{Button, Look, add_rect, set_position};
 use crate::{Action, GamepadInfo, InputDevice, NodeId, NodeKind, Scene, Ui, theme};
 
 /// A button of the drawn pad.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Part {
+pub(crate) enum Part {
     Up,
     Down,
     Left,
@@ -43,7 +43,7 @@ enum Part {
 }
 
 impl Part {
-    const ALL: [Part; 14] = [
+    pub(crate) const ALL: [Part; 14] = [
         Part::Up,
         Part::Down,
         Part::Left,
@@ -125,7 +125,7 @@ impl Part {
     }
 
     /// SDL's name of the button in a mapping; HOME is Start and MENU is Back (`ux.md` 5).
-    fn sdl(self) -> &'static str {
+    pub(crate) fn sdl(self) -> &'static str {
         match self {
             Part::Up => "dpup",
             Part::Down => "dpdown",
@@ -168,21 +168,28 @@ impl Part {
     }
 }
 
-/// The pad as plates with the buttons' names; a plate's colour says whether its button was pressed.
-struct PadDrawing {
+/// The pad as plates with the buttons' names; a plate's colour says whether its button was pressed, or
+/// on the controls sheet whether the game uses it.
+pub(crate) struct PadDrawing {
+    root: NodeId,
     plates: Vec<(Part, NodeId, Label)>,
 }
 
 impl PadDrawing {
-    const WIDTH: f32 = 840.0;
+    pub(crate) const WIDTH: f32 = 840.0;
     const HEIGHT: f32 = 420.0;
     /// Not pressed yet, pressed before, pressed last or asked for.
-    const NEW: Colour = theme::SURFACE_HI;
+    pub(crate) const NEW: Colour = theme::SURFACE_HI;
     const SEEN: Colour = theme::TEXT_FAINT;
-    const LIT: Colour = theme::ACCENT;
+    pub(crate) const LIT: Colour = theme::ACCENT;
 
     /// At (x, y) in `parent`; an Xbox-style pad has LT and RT and its own names.
-    fn new(ui: &mut Ui, parent: NodeId, (x, y): (f32, f32), xbox: bool) -> PadDrawing {
+    pub(crate) fn new(
+        ui: &mut impl Stage,
+        parent: NodeId,
+        (x, y): (f32, f32),
+        xbox: bool,
+    ) -> PadDrawing {
         let scene = ui.scene();
         let root = scene.add(parent, NodeKind::Group);
         set_position(scene, root, x, y);
@@ -207,16 +214,30 @@ impl PadDrawing {
                 (part, plate, label)
             })
             .collect();
-        PadDrawing { plates }
+        PadDrawing { root, plates }
     }
 
-    fn set_colour(&mut self, scene: &mut Scene, part: Part, colour: Colour) {
+    pub(crate) fn root(&self) -> NodeId {
+        self.root
+    }
+
+    pub(crate) fn set_colour(&mut self, scene: &mut Scene, part: Part, colour: Colour) {
         if let Some((_, plate, _)) = self.plates.iter().find(|(of, ..)| *of == part) {
             scene.node(*plate).set_colour(colour);
         }
     }
 
-    fn update(&mut self, ui: &mut Ui) {
+    /// The colour of a button's plate.
+    #[cfg(test)]
+    pub(crate) fn colour(&self, scene: &Scene, part: Part) -> Option<Colour> {
+        let (_, plate, _) = self.plates.iter().find(|(of, ..)| *of == part)?;
+        match scene.get(*plate)?.kind {
+            NodeKind::Rect(colour) => Some(colour),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn update(&mut self, ui: &mut impl Stage) {
         for (_, _, label) in &mut self.plates {
             label.update(ui);
         }
@@ -823,15 +844,6 @@ mod tests {
         }
     }
 
-    /// The colour of a button's plate.
-    fn colour(pad: &PadDrawing, scene: &Scene, part: Part) -> Option<Colour> {
-        let (_, plate, _) = pad.plates.iter().find(|(of, ..)| *of == part)?;
-        match scene.get(*plate)?.kind {
-            NodeKind::Rect(colour) => Some(colour),
-            _ => None,
-        }
-    }
-
     /// The pad was used last, as when its buttons are pressed.
     fn use_pad(bench: &mut Bench) {
         let pad = pad("THEGamepad");
@@ -861,7 +873,7 @@ mod tests {
         screen.enter(&mut bench.ui);
         bench.pass(&mut screen);
         let lit = |screen: &ControllersScreen, bench: &mut Bench, part| {
-            colour(&screen.pad, bench.ui.scene(), part)
+            screen.pad.colour(bench.ui.scene(), part)
         };
         assert_eq!(
             lit(&screen, &mut bench, Part::A),
@@ -903,7 +915,7 @@ mod tests {
         let mut screen = ControllersScreen::new(&mut bench.ui);
         screen.act(&Action::Accept, &mut bench.ui);
         assert_eq!(
-            colour(&screen.pad, bench.ui.scene(), Part::B),
+            screen.pad.colour(bench.ui.scene(), Part::B),
             Some(PadDrawing::LIT)
         );
     }
