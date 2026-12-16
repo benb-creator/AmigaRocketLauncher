@@ -16,6 +16,7 @@ pub use bitmap::Bitmap;
 pub use colour::Colour;
 pub use decode::{DecodeError, Image};
 pub use ilbm::Ilbm;
+pub use qr::{Qr, QrError};
 pub use scale::{Area, Filter};
 pub use shape::{NinePatch, Shape};
 pub use text::FontSet;

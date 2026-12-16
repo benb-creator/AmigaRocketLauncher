@@ -280,7 +280,7 @@ fn one_image_asked_twice_is_made_once_and_a_cached_one_is_ready_at_once() {
 }
 
 #[test]
-fn missing_and_damaged_files_and_qr_codes_fail() {
+fn missing_and_damaged_files_fail() {
     let mut kit = Kit::new("failed", 1 << 20);
     let missing: Arc<Path> = kit.folder.0.join("missing.png").into();
     let damaged: Arc<Path> = kit.folder.0.join("damaged.jpg").into();
@@ -292,11 +292,6 @@ fn missing_and_damaged_files_and_qr_codes_fail() {
             Recipe::Thumb(ThumbSize::S160),
             ImagePriority::Visible,
         ),
-        kit.textures.request(ImageRequest {
-            source: ImageSource::Qr("https://example.org".into()),
-            recipe: FIT,
-            priority: ImagePriority::Visible,
-        }),
     ];
     kit.run();
     assert!(
@@ -312,6 +307,25 @@ fn missing_and_damaged_files_and_qr_codes_fail() {
         ImagePriority::Visible,
     );
     assert_eq!(again.state(), ImageState::Failed);
+}
+
+#[test]
+fn a_qr_code_is_as_large_as_the_recipe_allows_in_whole_modules() {
+    let mut kit = Kit::new("qr", 1 << 20);
+    let handle = kit.textures.request(ImageRequest {
+        source: ImageSource::Qr("https://example.org".into()),
+        recipe: Recipe::Fit {
+            width: 400,
+            height: 360,
+        },
+        priority: ImagePriority::Visible,
+    });
+    kit.run();
+    let ImageState::Ready(texture) = handle.state() else {
+        panic!("the code is made");
+    };
+    assert_eq!(texture.width, texture.height);
+    assert!((300..=360).contains(&texture.width), "{}", texture.width);
 }
 
 #[test]

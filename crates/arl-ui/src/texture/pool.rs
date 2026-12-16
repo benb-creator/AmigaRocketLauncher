@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::UNIX_EPOCH;
 
-use arl_media::{DecodeError, FontSet, Image, Recipe, Thumb, ThumbSize};
+use arl_media::{Colour, DecodeError, FontSet, Image, Qr, QrError, Recipe, Thumb, ThumbSize};
 
 use super::disk::{DiskCache, DiskKey};
 use super::{ImagePriority, ImageSource};
@@ -75,8 +75,8 @@ enum MakeError {
     Decode(#[from] DecodeError),
     #[error("no image to make it from")]
     NoImage,
-    #[error("QR codes are not made yet")]
-    Qr,
+    #[error(transparent)]
+    Qr(#[from] QrError),
 }
 
 impl MediaPool {
@@ -197,7 +197,19 @@ impl Shared {
                 (_, Some(path)) => self.load(path, 0, recipe)?,
                 (_, None) => return Err(MakeError::NoImage),
             },
-            ImageSource::Qr(_) => return Err(MakeError::Qr),
+            // As large as the recipe allows, in whole pixels per module; never cached on disk.
+            ImageSource::Qr(text) => {
+                let size = match recipe {
+                    Recipe::Fit { width, height } => width.min(height),
+                    Recipe::Page { width } => width,
+                    Recipe::Thumb(size) => size.width(),
+                    Recipe::Backdrop => 270,
+                };
+                Thumb {
+                    bitmap: Qr::new(text)?.bitmap(size),
+                    ambient: Colour::WHITE,
+                }
+            }
         };
         recipe.mask(&mut thumb.bitmap);
         Ok(thumb)
