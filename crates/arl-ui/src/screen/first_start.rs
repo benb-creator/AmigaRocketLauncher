@@ -1,6 +1,7 @@
 //! `FirstStart` (`ux.md` 2.10, `first-start.svg`): shown once, and again at any start while ROMs or
-//! games are missing. Three cards say what is there (Amiga ROMs, games on the drives, online games);
-//! "Start browsing" is always there and has the focus.
+//! games are missing. On a desktop it first asks where the games and the ROMs are. Three cards say
+//! what is there (Amiga ROMs, games on the drives, online games); "Start browsing" is always there and
+//! has the focus.
 
 use std::rc::Rc;
 
@@ -11,7 +12,7 @@ use arl_observable::{List, Subscriptions};
 
 use super::details::Named;
 use super::library::{Captions, LibraryScreen};
-use super::{Hint, Screen, Transition, canvas_width};
+use super::{Hint, Overlay, Screen, Transition, canvas_width};
 use crate::anim::{Animation, Target};
 use crate::bind::Watch;
 use crate::text::Label;
@@ -19,6 +20,7 @@ use crate::texts::{Texts, Word};
 use crate::texture::Icon;
 use crate::widget::button::{Button, Look, add_icon, add_plate, add_rect, set_area, set_position};
 use crate::widget::dialog::Dialog;
+use crate::widget::folder_picker::FolderPicker;
 use crate::widget::rom_dialog::RomDialog;
 use crate::widget::switch::Switch;
 use crate::{Action, NodeId, NodeKind, ShapeNode, Ui, theme};
@@ -29,6 +31,10 @@ pub struct FirstStart {
     texts: Texts,
     captions: Captions,
     root: NodeId,
+    /// The group of the cards; hidden while the folder step shows.
+    cards: NodeId,
+    /// The first step on a desktop, until it is done.
+    step: Option<FolderStep>,
     title: Label,
     subtitle: Label,
     roms: Card,
@@ -53,9 +59,89 @@ pub struct FirstStart {
 /// What can have the focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Item {
+    GameFolders,
+    RomFolder,
+    Continue,
     GetRoms,
     Online,
     Start,
+}
+
+/// The first step on a desktop: where the games are (several folders) and, if wanted, the ROMs.
+struct FolderStep {
+    root: NodeId,
+    title: Label,
+    subtitle: Label,
+    games: Card,
+    roms: Card,
+    choose_games: Button,
+    choose_roms: Button,
+    next: Button,
+    picker: FolderPicker,
+    /// What the picker was asked for: the game folders, else the ROM folder.
+    for_games: bool,
+}
+
+impl FolderStep {
+    fn new(ui: &mut Ui, parent: NodeId, x: f32, texts: &Texts) -> FolderStep {
+        let scene = ui.scene();
+        let root = scene.add(parent, NodeKind::Group);
+        let mut title = Label::new(scene, root, theme::DISPLAY_L, Fit::default());
+        let fit = Fit {
+            width: Card::WIDTH,
+            lines: 2,
+            ..Fit::default()
+        };
+        let mut subtitle = Label::new(scene, root, theme::BODY, fit);
+        subtitle.set_colour(scene, theme::TEXT_DIM);
+        set_position(scene, title.root(), x, FirstStart::TITLE_Y);
+        set_position(scene, subtitle.root(), x, FirstStart::TITLE_Y + 76.0);
+        title.set_text(ui, texts.get(Word::WhereGames), None);
+        subtitle.set_text(ui, texts.get(Word::WhereGamesText), None);
+        let card_y = |at: f32| FirstStart::CARDS_Y + at * FirstStart::CARD_PITCH;
+        let (games, roms) = (texts.get(Word::GameFoldersCard), texts.get(Word::WhereRoms));
+        let games = Card::new(ui, root, (x, card_y(0.0)), Icon::Folder, games);
+        let roms = Card::new(ui, root, (x, card_y(1.0)), Icon::Chip, roms);
+        let mut button = |at: f32| {
+            let button = Button::new(ui, root, texts.get(Word::ChooseFolder), Look::RAISED);
+            let left = x + Card::WIDTH - 28.0 - button.width();
+            let top = card_y(at) + (Card::HEIGHT - Button::HEIGHT) / 2.0;
+            set_position(ui.scene(), button.root(), left, top);
+            button
+        };
+        let (mut choose_games, choose_roms) = (button(0.0), button(1.0));
+        let next = Button::new(ui, root, texts.get(Word::Continue), Look::RAISED);
+        set_position(ui.scene(), next.root(), x, FirstStart::START_Y);
+        choose_games.set_focus(ui, true);
+        FolderStep {
+            root,
+            title,
+            subtitle,
+            games,
+            roms,
+            choose_games,
+            choose_roms,
+            next,
+            picker: FolderPicker::default(),
+            for_games: true,
+        }
+    }
+
+    fn update(&mut self, ui: &mut Ui) {
+        for label in [&mut self.title, &mut self.subtitle] {
+            label.update(ui);
+        }
+        for card in [&mut self.games, &mut self.roms] {
+            card.update(ui);
+        }
+        for button in [
+            &mut self.choose_games,
+            &mut self.choose_roms,
+            &mut self.next,
+        ] {
+            button.update(ui);
+        }
+    }
 }
 
 /// The state icon of a card.
@@ -158,13 +244,14 @@ impl FirstStart {
         let x = (canvas_width(ui.scene()) - Card::WIDTH) / 2.0;
         let scene = ui.scene();
         let parent = scene.root();
-        let root = scene.add(parent, NodeKind::Group);
+        let page = scene.add(parent, NodeKind::Group);
         add_rect(
             scene,
-            root,
+            page,
             theme::BG,
             [0.0, 0.0, theme::MAX_WIDTH, theme::HEIGHT],
         );
+        let root = scene.add(page, NodeKind::Group);
         let mut title = Label::new(scene, root, theme::DISPLAY_L, Fit::default());
         let mut subtitle = Label::new(scene, root, theme::BODY, Fit::default());
         subtitle.set_colour(scene, theme::TEXT_DIM);
@@ -237,11 +324,31 @@ impl FirstStart {
         subscriptions.add(changed.on(app.roms().set().list().changed()));
         subscriptions.add(changed.on(app.roms().scanning().changed()));
         subscriptions.add(changed.on(app.browser().visibility().show_online().changed()));
+        let library = &app.settings().library;
+        subscriptions.add(changed.on(library.device_folders.value().changed()));
+        subscriptions.add(changed.on(app.settings().emulation.rom_folder.value().changed()));
+        // A desktop asks first where games and ROMs are, until the first start was seen once and
+        // there is a game folder.
+        let seen = app.session().ui_state().get(Self::SEEN) == Some(&true.into());
+        let asked = seen && !library.device_folders.value().get().is_empty();
+        let step = (!app.capabilities().kiosk && !asked).then(|| {
+            ui.scene().node(root).visible = false;
+            FolderStep::new(ui, page, x, &texts)
+        });
+        let focus = match step {
+            Some(_) => Item::GameFolders,
+            None => Item::Start,
+        };
+        if step.is_some() {
+            start.set_focus(ui, false);
+        }
         let mut first = FirstStart {
             app,
             texts,
             captions,
-            root,
+            root: page,
+            cards: root,
+            step,
             title,
             subtitle,
             roms,
@@ -253,7 +360,7 @@ impl FirstStart {
             switch,
             start,
             note,
-            focus: Item::Start,
+            focus,
             pointer: (-1.0, -1.0),
             changed,
             _subscriptions: subscriptions,
@@ -354,6 +461,26 @@ impl FirstStart {
             (State::Done, text)
         };
         self.roms.set(ui, state, &text);
+        // The folder step: the chosen folders, and the ROMs found or the ROM folder.
+        if let Some(step) = &mut self.step {
+            let settings = self.app.settings();
+            let folders = settings.library.device_folders.value().get();
+            let paths: Vec<String> = folders.iter().map(|folder| Texts::path(folder)).collect();
+            let line = match paths.as_slice() {
+                [] => (State::Idle, texts.get(Word::NoGameFolder).to_string()),
+                _ => (State::Done, paths.join(", ")),
+            };
+            step.games.set(ui, line.0, &line.1);
+            let line = match (
+                found.is_empty(),
+                settings.emulation.rom_folder.value().get(),
+            ) {
+                (false, _) => (State::Done, text),
+                (true, Some(folder)) => (state, Texts::path(&folder)),
+                (true, None) => (State::Idle, texts.get(Word::RomFolderOptional).to_string()),
+            };
+            step.roms.set(ui, line.0, &line.1);
+        }
         let missing = found.is_empty();
         ui.scene().node(self.get_roms.root()).visible = missing;
         if !missing && self.focus == Item::GetRoms {
@@ -447,6 +574,9 @@ impl FirstStart {
 
     /// The items that can have the focus, top to bottom.
     fn items(&self) -> Vec<Item> {
+        if self.step.is_some() {
+            return vec![Item::GameFolders, Item::RomFolder, Item::Continue];
+        }
         let roms = self.app.roms().set().list().is_empty();
         [
             (Item::GetRoms, roms),
@@ -459,6 +589,11 @@ impl FirstStart {
     }
 
     fn set_focus(&mut self, ui: &mut Ui, item: Item) {
+        if let Some(step) = &mut self.step {
+            step.choose_games.set_focus(ui, item == Item::GameFolders);
+            step.choose_roms.set_focus(ui, item == Item::RomFolder);
+            step.next.set_focus(ui, item == Item::Continue);
+        }
         self.get_roms.set_focus(ui, item == Item::GetRoms);
         self.switch.set_focus(ui, item == Item::Online);
         self.start.set_focus(ui, item == Item::Start);
@@ -473,15 +608,58 @@ impl FirstStart {
             && x < switch.x + switch.width
             && y >= switch.y
             && y < switch.y + switch.height;
+        let step = self.step.as_ref();
+        let on =
+            |button: Option<&Button>| button.is_some_and(|button| button.contains(scene, (x, y)));
         self.items().into_iter().find(|item| match item {
+            Item::GameFolders => on(step.map(|step| &step.choose_games)),
+            Item::RomFolder => on(step.map(|step| &step.choose_roms)),
+            Item::Continue => on(step.map(|step| &step.next)),
             Item::GetRoms => self.get_roms.contains(scene, (x, y)),
             Item::Online => on_switch,
             Item::Start => self.start.contains(scene, (x, y)),
         })
     }
 
+    /// The folder step is done: the cards come in, with Start browsing focused.
+    fn finish_step(&mut self, ui: &mut Ui) {
+        let Some(step) = self.step.take() else {
+            return;
+        };
+        ui.scene().remove(step.root);
+        let scene = ui.scene();
+        scene.node(self.cards).visible = true;
+        scene.node(self.cards).opacity = 0.0;
+        ui.animator()
+            .animate(self.cards, Target::Opacity(1.0), Animation::StartFade);
+        self.set_focus(ui, Item::Start);
+    }
+
     /// Does what the focused item stands for.
     fn choose(&mut self, ui: &mut Ui) -> Transition {
+        let settings = self.app.settings();
+        if let Some(step) = &mut self.step {
+            let (button, title, start, many) = match self.focus {
+                Item::GameFolders => {
+                    let folders = settings.library.device_folders.value().get();
+                    let start = folders.first().cloned();
+                    (&mut step.choose_games, Word::WhereGames, start, true)
+                }
+                Item::RomFolder => {
+                    let start = settings.emulation.rom_folder.value().get();
+                    (&mut step.choose_roms, Word::WhereRoms, start, false)
+                }
+                _ => {
+                    self.finish_step(ui);
+                    return Transition::Stay;
+                }
+            };
+            button.press(ui);
+            step.for_games = many;
+            let title = self.texts.get(title);
+            step.picker.ask(ui, title, start.as_deref(), many);
+            return Transition::Stay;
+        }
         match self.focus {
             Item::GetRoms => {
                 self.get_roms.press(ui);
@@ -500,6 +678,7 @@ impl FirstStart {
                 }
                 Self::show_online(&self.app, &self.texts)
             }
+            Item::GameFolders | Item::RomFolder | Item::Continue => Transition::Stay,
             Item::Start => {
                 self.start.press(ui);
                 let session = self.app.session();
@@ -545,6 +724,29 @@ impl Screen for FirstStart {
         self.get_roms.update(ui);
         self.switch.update(ui);
         self.start.update(ui);
+        if let Some(step) = &mut self.step {
+            step.update(ui);
+        }
+    }
+
+    /// The folders chosen in the folder step go into the settings; without a folder dialog, the
+    /// path entry opens.
+    fn next(&mut self, _ui: &mut Ui) -> Transition {
+        let Some(step) = &self.step else {
+            return Transition::Stay;
+        };
+        let settings = self.app.settings();
+        match step.picker.take(&self.texts) {
+            Some(Ok(folders)) if step.for_games => settings.library.add_folders(folders),
+            Some(Ok(folders)) => {
+                if let Some(folder) = folders.into_iter().next() {
+                    settings.emulation.rom_folder.set(Some(folder));
+                }
+            }
+            Some(Err(entry)) => return Transition::Open(Box::new(entry) as Box<dyn Overlay>),
+            None => {}
+        }
+        Transition::Stay
     }
 
     fn act(&mut self, action: &Action, ui: &mut Ui) -> Transition {
@@ -557,6 +759,7 @@ impl Screen for FirstStart {
             Action::Up if at > 0 => self.set_focus(ui, items[at - 1]),
             Action::Down if at + 1 < items.len() => self.set_focus(ui, items[at + 1]),
             Action::Accept => return self.choose(ui),
+            Action::Back if self.step.is_some() => self.finish_step(ui),
             Action::Back => {
                 self.focus = Item::Start;
                 return self.choose(ui);
@@ -577,15 +780,16 @@ impl Screen for FirstStart {
     }
 
     fn hints(&self) -> Vec<Hint> {
-        [
-            (Action::Accept, Word::Select),
-            (Action::Back, Word::StartBrowsing),
-        ]
-        .map(|(action, word)| Hint {
-            action,
-            label: self.texts.get(word),
-        })
-        .to_vec()
+        let back = match self.step {
+            Some(_) => Word::Continue,
+            None => Word::StartBrowsing,
+        };
+        [(Action::Accept, Word::Select), (Action::Back, back)]
+            .map(|(action, word)| Hint {
+                action,
+                label: self.texts.get(word),
+            })
+            .to_vec()
     }
 }
 
@@ -633,6 +837,8 @@ mod tests {
         assert!(FirstStart::is_needed(&app), "never seen, nothing found");
         let mut first = FirstStart::new(&mut bench.ui);
         first.enter(&mut bench.ui);
+        // A desktop asks for folders first; Back goes on to the cards.
+        first.act(&Action::Back, &mut bench.ui);
         assert!(first.roms.text.text().contains("No Kickstart ROM"));
         assert!(first.games.text.text().contains("Insert a USB stick"));
         assert_eq!(first.focus, Item::Start, "Start browsing has the focus");
@@ -707,11 +913,51 @@ mod tests {
     }
 
     #[test]
+    fn a_desktop_asks_first_where_the_games_are() {
+        let mut bench = Bench::new("first-start-folders");
+        let app = bench.app();
+        let mut first = FirstStart::new(&mut bench.ui);
+        first.enter(&mut bench.ui);
+        bench.pass(&mut first);
+        let step = first
+            .step
+            .as_ref()
+            .expect("a desktop asks for folders first");
+        assert_eq!(step.title.text(), "Where are your Amiga games?");
+        assert!(step.games.text.text().contains("No folder"));
+        assert!(step.roms.text.text().contains("Optional"));
+        assert!(!bench.ui.scene().get(first.cards).unwrap().visible);
+        assert_eq!(first.focus, Item::GameFolders);
+        assert_eq!(first.hints()[1].label, "Continue");
+
+        // The headless display has no folder dialog: the path entry opens.
+        assert!(matches!(
+            first.act(&Action::Accept, &mut bench.ui),
+            Transition::Stay
+        ));
+        assert!(matches!(first.next(&mut bench.ui), Transition::Open(_)));
+        let folder = bench.home().join("Amiga games");
+        app.settings().library.add_folders([folder.clone()]);
+        bench.pass(&mut first);
+        let step = first.step.as_ref().unwrap();
+        assert!(step.games.text.text().contains("Amiga games"));
+
+        first.act(&Action::Down, &mut bench.ui);
+        first.act(&Action::Down, &mut bench.ui);
+        assert_eq!(first.focus, Item::Continue);
+        first.act(&Action::Accept, &mut bench.ui);
+        assert!(first.step.is_none());
+        assert!(bench.ui.scene().get(first.cards).unwrap().visible);
+        assert_eq!(first.focus, Item::Start);
+    }
+
+    #[test]
     fn several_drives_have_one_line_above_the_bar() {
         let mut bench = Bench::new("first-start-drives");
         let app = bench.app();
         let mut first = FirstStart::new(&mut bench.ui);
         first.enter(&mut bench.ui);
+        first.act(&Action::Back, &mut bench.ui);
         let sticks = [
             (1, "Thunderbird", SourceState::Ready),
             (
@@ -757,6 +1003,7 @@ mod tests {
     fn get_roms_opens_the_rom_dialog() {
         let mut bench = Bench::new("first-start-roms");
         let mut first = FirstStart::new(&mut bench.ui);
+        first.act(&Action::Back, &mut bench.ui);
         first.act(&Action::Up, &mut bench.ui);
         first.act(&Action::Up, &mut bench.ui);
         assert_eq!(first.focus, Item::GetRoms);

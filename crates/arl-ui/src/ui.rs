@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -143,7 +144,8 @@ impl Ui {
         splash.enter(self);
         let mut navigator: Option<Navigator> = None;
         // Heard from the start; shown once the library is there.
-        let mut notices = NoticeView::new(self.app.notices(), &self.frames);
+        let sources = Some(self.app.sources().clone());
+        let mut notices = NoticeView::new(self.app.notices(), &self.frames, sources);
         loop {
             // First, so results that arrived before the waker was set are not left waiting.
             let worked = self.app.pump(Self::PUMP_BUDGET);
@@ -348,6 +350,31 @@ impl Ui {
         node.width = self.width;
         node.height = HEIGHT;
         node.clip = true;
+    }
+
+    /// Asks for folders in the system's dialog (`Display::choose_folders`); the loop wakes when
+    /// `then` has the answer. While a game has the display there is no dialog.
+    pub fn choose_folders(
+        &mut self,
+        start: Option<&Path>,
+        many: bool,
+        then: impl FnOnce(Result<Vec<PathBuf>, DisplayError>) + Send + 'static,
+    ) {
+        let Some(display) = self.display.as_deref_mut() else {
+            then(Err(DisplayError::Unavailable(
+                "a game has the display".into(),
+            )));
+            return;
+        };
+        let waker = display.waker();
+        display.choose_folders(
+            start,
+            many,
+            Box::new(move |chosen| {
+                then(chosen);
+                waker();
+            }),
+        );
     }
 
     pub fn app(&self) -> &Rc<App> {

@@ -456,8 +456,6 @@ words! {
     AskEachTime => "Ask each time",
     TitlesUnderCovers => "Titles under covers",
     FetchNew => "Fetch game info for new games",
-    /// The user's game folders, with their paths.
-    GameFolders => "Game folders: {}",
     OnlineSources => "Online sources",
     NoOnlineSources => "The online sources are not loaded yet",
     GameInfoSources => "Game-info sources",
@@ -572,6 +570,29 @@ words! {
     /// "1,204 games on 3 drives".
     GamesOn => "{} on {}",
     InsertStick => "Insert a USB stick with Amiga games",
+    // Folders and sticks on a desktop (`ux.md` 2.10).
+    WhereGames => "Where are your Amiga games?",
+    WhereGamesText => "Games are looked for only in the folders and on the USB sticks you choose.",
+    GameFoldersCard => "Game folders",
+    NoGameFolder => "No folder chosen yet",
+    WhereRoms => "Where are your Kickstart ROMs?",
+    /// The ROM folder may be left out.
+    RomFolderOptional => "Optional: a folder with Kickstart ROM files",
+    ChooseFolder => "Choose folder …",
+    AddFolder => "Add folder",
+    Continue => "Continue",
+    /// The path entry when the system has no folder dialog.
+    TypeFolder => "The folder's path, typed on the keyboard; ~ is your home folder.",
+    /// A typed path.
+    FolderMissing => "There is no folder at {}",
+    /// A stick without ARL's marker on a desktop.
+    StickOffered => "{} is connected. Its files are left alone until you choose it.",
+    /// The toast's action, and the row in Settings.
+    LookForGames => "Look for games on {}",
+    AllSticks => "Look for games on all USB sticks",
+    RomFolder => "Folder with Kickstart ROMs",
+    NoFolder => "None",
+    Remove => "Remove",
     OnlineGamesCard => "Online games",
     /// The online sources by name.
     OnlineGamesFrom => "Free and licensed games from {} …",

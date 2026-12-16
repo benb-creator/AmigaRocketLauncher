@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use arl_model::{Source, SourceChange, SourceId, SourceKind, Timestamp};
@@ -16,7 +17,7 @@ use arl_store::db::SourceRow;
 use arl_store::stick::{Mounted, MountedSticks, StickIdentity, StickVolume};
 
 use crate::sync::{LibrarySync, Scan, ScanOrder};
-use crate::{Context, DatabasePlace, JobKind, JobSubject, Notice, NoticeKind};
+use crate::{Context, DatabasePlace, JobKind, JobSubject, Notice, NoticeAction, NoticeKind};
 
 /// This device, the sticks and the online sources; turns volumes into sources and scans them.
 pub struct Sources {
@@ -29,6 +30,10 @@ pub struct Sources {
     starting: RefCell<Option<Starting>>,
     /// The stick that holds the database (`DatabasePlace::FirstWritableStick`).
     database: RefCell<Option<SourceId>>,
+    /// Sticks put in that are not scanned until the user chooses them; not in the library.
+    offered: Rc<ObservableVec<Rc<Source>>>,
+    /// The identity of each offered stick.
+    waiting: RefCell<Vec<(Rc<Source>, StickIdentity)>>,
     this: Weak<Sources>,
 }
 
@@ -56,6 +61,8 @@ impl Sources {
             watcher: RefCell::new(None),
             starting: RefCell::new(None),
             database: RefCell::new(None),
+            offered: ObservableVec::new(),
+            waiting: RefCell::new(Vec::new()),
             this: this.clone(),
         })
     }
@@ -63,6 +70,42 @@ impl Sources {
     /// The same list as `Library::sources()`.
     pub fn list(&self) -> &Rc<ObservableVec<Rc<Source>>> {
         self.ctx.library.sources()
+    }
+
+    /// Sticks put in that are not scanned until `use_stick` (a desktop with `all_sticks` off): a stick
+    /// without ARL's marker that the user has not chosen. They are not in the library.
+    pub fn offered(&self) -> &Rc<ObservableVec<Rc<Source>>> {
+        &self.offered
+    }
+
+    /// Scans an offered stick, now and whenever it comes again: it gets ARL's marker (when it is
+    /// writable) and its id is remembered (`chosen_sticks`).
+    pub fn use_stick(&self, source: &Rc<Source>) {
+        let mut waiting = self.waiting.borrow_mut();
+        let Some(at) = waiting
+            .iter()
+            .position(|(offered, _)| Rc::ptr_eq(offered, source))
+        else {
+            return;
+        };
+        let (source, mut stick) = waiting.remove(at);
+        drop(waiting);
+        self.offered.remove(&source);
+        let chosen = &self.ctx.settings.library.chosen_sticks;
+        let mut ids = chosen.value().get().to_vec();
+        if !ids.contains(&stick.id) {
+            ids.push(stick.id);
+            chosen.set(ids.into());
+        }
+        if !stick.volume.read_only
+            && let Err(error) = stick.mark(Timestamp(self.ctx.environment.clock.now()))
+        {
+            log::warn!("no marker on {}: {error}", stick.volume.mount.display());
+        }
+        self.connect(source.clone(), stick.volume.serial);
+        self.tell(NoticeKind::SourceConnected {
+            name: source.name(),
+        });
     }
 
     /// Refused with the reason while a job works on the source or its files are being written.
@@ -254,7 +297,12 @@ impl Sources {
         let clock = self.ctx.environment.clock.clone();
         let mut sticks = MountedSticks::new();
         let platform = self.ctx.environment.platform.clone();
+        // New sticks get a marker while every stick is scanned (`all_sticks`).
+        let all = self.ctx.settings.library.all_sticks.value();
+        let marking = Arc::new(AtomicBool::new(all.get()));
+        let watched = marking.clone();
         let watcher = VolumeWatcher::start(platform, INTERVAL, move |event| {
+            sticks.set_marking(watched.load(Ordering::Relaxed));
             feed.send(match event {
                 VolumeEvent::Added(volume) => {
                     let stick = StickVolume {
@@ -275,6 +323,19 @@ impl Sources {
             })
         });
         *self.watcher.borrow_mut() = Some(watcher);
+        // Every stick from now on: the offered ones too.
+        let this = self.this.clone();
+        all.changed().attach(move |all: &bool| {
+            let Some(sources) = this.upgrade() else {
+                return;
+            };
+            marking.store(*all, Ordering::Relaxed);
+            if *all {
+                for source in sources.offered.snapshot() {
+                    sources.use_stick(&source);
+                }
+            }
+        });
     }
 
     fn arrive(&self, arrival: Arrival) {
@@ -288,10 +349,20 @@ impl Sources {
                     self.disconnect(&old);
                     self.add_stick(copy, free);
                 }
-                let source = self.add_stick(mounted.stick, Some(volume.free));
-                self.tell(NoticeKind::SourceConnected {
-                    name: source.name(),
-                });
+                let stick = mounted.stick;
+                let settings = &self.ctx.settings.library;
+                let chosen = stick.marker.is_some()
+                    || settings.all_sticks.value().get()
+                    || settings.chosen_sticks.value().get().contains(&stick.id);
+                if chosen {
+                    let source = self.add_stick(stick, Some(volume.free));
+                    self.tell(NoticeKind::SourceConnected {
+                        name: source.name(),
+                    });
+                } else {
+                    self.offer(stick, Some(volume.free));
+                    self.settle(Some(&volume.mount));
+                }
             }
             Arrival::Added(volume, Err(error)) => {
                 self.ctx.notices.emit(Notice {
@@ -310,6 +381,14 @@ impl Sources {
                 }
             }
             Arrival::Removed(mount) => {
+                let left: Vec<_> = (self.waiting.borrow_mut())
+                    .extract_if(.., |(offered, _)| {
+                        offered.root().is_some_and(|root| *root == *mount)
+                    })
+                    .collect();
+                for (offered, _) in left {
+                    self.offered.remove(&offered);
+                }
                 if let Some(source) = self.stick_at(&mount) {
                     let (name, writing) = (source.name(), self.sync.is_writing(source.id()));
                     let hidden = self.disconnect(&source);
@@ -325,6 +404,27 @@ impl Sources {
 
     /// A connected source for an identified stick.
     fn add_stick(&self, stick: StickIdentity, free: Option<u64>) -> Rc<Source> {
+        let source = Self::stick_source(&stick, free);
+        self.connect(source.clone(), stick.volume.serial);
+        source
+    }
+
+    /// Lists a stick the user has not chosen and asks whether to look for games on it.
+    fn offer(&self, stick: StickIdentity, free: Option<u64>) {
+        let source = Self::stick_source(&stick, free);
+        self.waiting.borrow_mut().push((source.clone(), stick));
+        self.offered.push(source.clone());
+        self.ctx.notices.emit(Notice {
+            kind: NoticeKind::StickOffered {
+                name: source.name(),
+            },
+            technical: None,
+            actions: vec![NoticeAction::UseStick(source)],
+        });
+    }
+
+    /// The source of a stick, not connected yet.
+    fn stick_source(stick: &StickIdentity, free: Option<u64>) -> Rc<Source> {
         let StickIdentity { volume, id, .. } = stick;
         // A volume without a label is named after its mount point.
         let name = match volume.label.as_str() {
@@ -336,7 +436,7 @@ impl Sources {
         };
         let root = Some(volume.mount.as_path().into());
         let source = Source::new(
-            SourceId::Stick(id),
+            SourceId::Stick(*id),
             SourceKind::Stick,
             name.into(),
             root,
@@ -344,7 +444,6 @@ impl Sources {
         );
         source.set_writable(!volume.read_only);
         source.set_free_space(free);
-        self.connect(source.clone(), volume.serial);
         source
     }
 
@@ -527,9 +626,10 @@ mod tests {
         Disk, DiskImage, FileRef, FloppySet, Game, Hashes, Kind, Media, ParsedName, RelPath,
         ScanUpdate, ScannedGame, SettingKey, SettingValue, SourceState, VariantId,
     };
-    use arl_platform::FakePlatform;
+    use arl_platform::{Capabilities, FakePlatform, Platform};
     use arl_store::CacheDb;
     use arl_store::pegasus::PegasusFile;
+    use arl_store::stick::StickMarker;
     use arl_testkit::StickTree;
 
     use super::*;
@@ -692,6 +792,8 @@ mod tests {
                 database: DatabasePlace::File(self.database.clone()),
                 ..Environment::for_tests(self.home.path())
             });
+            // Sticks without ARL's marker are scanned, as on a kiosk.
+            app.settings().library.all_sticks.set(true);
             let (root, gate) = (self.stick.clone(), gate.clone());
             app.sources().set_scanner(move |order| {
                 Scan::new(Scripted {
@@ -859,6 +961,66 @@ mod tests {
             [NoticeKind::SourceRemoved { hidden: 2, .. }]
         ));
         assert!(source(&app, SourceKind::Device).is_some());
+        app.shutdown();
+    }
+
+    #[test]
+    fn on_a_desktop_a_stick_without_marker_waits_until_chosen() {
+        let world = World::new("sources-desktop");
+        let (app, platform) = world.start(Vec::new(), found(), &Gate::opened());
+        // A desktop: only sticks with ARL's marker and chosen ones (the watcher starts later).
+        app.settings().library.all_sticks.set(false);
+        pump_until(&app, || app.startup().get() == Startup::Ready);
+        let (seen, _subscription) = notices(&app);
+        platform.set_volumes(vec![world.volume()]);
+        pump_until(&app, || !app.sources().offered().is_empty());
+        app.pump(Duration::from_millis(100));
+        assert!(source(&app, SourceKind::Stick).is_none(), "not scanned");
+        assert!(app.library().games().is_empty());
+        assert_eq!(StickMarker::read(&world.stick), Ok(None), "not written to");
+        assert!(matches!(
+            &seen.borrow()[..],
+            [NoticeKind::StickOffered { name }] if &**name == "GAMES"
+        ));
+
+        let offered = app.sources().offered().get(0).unwrap();
+        app.sources().use_stick(&offered);
+        pump_until_written(&app);
+        assert_eq!(titles(&app), ["Alpha", "Beta"]);
+        assert!(app.sources().offered().is_empty());
+        let SourceId::Stick(id) = offered.id() else {
+            panic!("{:?}", offered.id());
+        };
+        assert_eq!(StickMarker::read(&world.stick).unwrap().unwrap().id, *id);
+        let chosen = app.settings().library.chosen_sticks.value().get();
+        assert_eq!(&*chosen, [*id]);
+
+        // Out and in again: it has ARL's marker now and is scanned at once.
+        platform.set_volumes(Vec::new());
+        pump_until(&app, || source(&app, SourceKind::Stick).is_none());
+        platform.set_volumes(vec![world.volume()]);
+        pump_until(&app, || is_ready(&app, SourceKind::Stick));
+        assert!(app.sources().offered().is_empty());
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_kiosk_scans_every_stick() {
+        let world = World::new("sources-kiosk");
+        let platform = Arc::new(FakePlatform::new(world.home.path()));
+        platform.set_capabilities(Capabilities {
+            kiosk: true,
+            ..platform.capabilities()
+        });
+        platform.set_volumes(vec![world.volume()]);
+        let app = App::new(Environment {
+            platform,
+            ..Environment::for_tests(world.home.path())
+        });
+        assert!(app.settings().library.all_sticks.value().get());
+        pump_until(&app, || source(&app, SourceKind::Stick).is_some());
+        assert!(app.sources().offered().is_empty());
+        assert!(StickMarker::read(&world.stick).unwrap().is_some());
         app.shutdown();
     }
 
@@ -1133,6 +1295,8 @@ mod tests {
                 database: DatabasePlace::FirstWritableStick,
                 ..Environment::for_tests(world.home.path())
             });
+            // Sticks without ARL's marker are scanned, as on a kiosk.
+            app.settings().library.all_sticks.set(true);
             let root = world.stick.clone();
             app.sources().set_scanner(move |order| {
                 Scan::new(Scripted {
@@ -1175,11 +1339,14 @@ mod tests {
         let start = || {
             let platform = Arc::new(FakePlatform::new(home.path()));
             platform.set_volumes(vec![FakePlatform::stick(tree.root(), "SAMPLE")]);
-            App::new(Environment {
+            let app = App::new(Environment {
                 platform,
                 database: DatabasePlace::File(database.clone()),
                 ..Environment::for_tests(home.path())
-            })
+            });
+            // Sticks without ARL's marker are scanned, as on a kiosk.
+            app.settings().library.all_sticks.set(true);
+            app
         };
         let app = start();
         pump_until(&app, || is_ready(&app, SourceKind::Stick));

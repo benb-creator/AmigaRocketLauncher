@@ -6,7 +6,7 @@ use std::mem;
 use std::rc::Rc;
 
 use arl_core::{
-    LaunchCheck, LaunchOutcome, Notice, NoticeAction, NoticeKind, Notices, StartFailure,
+    LaunchCheck, LaunchOutcome, Notice, NoticeAction, NoticeKind, Notices, Sources, StartFailure,
 };
 use arl_media::Colour;
 use arl_model::Game;
@@ -14,7 +14,7 @@ use arl_observable::Subscription;
 
 use crate::bind::Frames;
 use crate::screen::details::Named;
-use crate::screen::{Host, Navigator, Transition};
+use crate::screen::{Host, Navigator, ToastAction, Transition};
 use crate::texts::{Texts, Word};
 use crate::texture::Icon;
 use crate::theme;
@@ -26,6 +26,8 @@ use crate::widget::download_button::DownloadWords;
 pub struct NoticeView {
     /// Heard since the last update, oldest first.
     heard: Rc<RefCell<Vec<Notice>>>,
+    /// For the offer of a stick; without, the offer is a plain toast.
+    sources: Option<Rc<Sources>>,
     _subscription: Subscription,
 }
 
@@ -33,7 +35,7 @@ impl NoticeView {
     /// The dialog after a launch shows at most this many lines of the emulator's log.
     const LOG_LINES: usize = 8;
 
-    pub fn new(notices: &Notices, frames: &Frames) -> NoticeView {
+    pub fn new(notices: &Notices, frames: &Frames, sources: Option<Rc<Sources>>) -> NoticeView {
         let heard: Rc<RefCell<Vec<Notice>>> = Rc::default();
         let subscription = notices.events().subscribe({
             let (heard, frames) = (heard.clone(), frames.clone());
@@ -44,6 +46,7 @@ impl NoticeView {
         });
         NoticeView {
             heard,
+            sources,
             _subscription: subscription,
         }
     }
@@ -52,8 +55,18 @@ impl NoticeView {
     pub fn update<U: Host + 'static>(&mut self, ui: &mut U, navigator: &mut Navigator<U>) {
         let heard = mem::take(&mut *self.heard.borrow_mut());
         for notice in heard {
+            let (words, act) = match (&notice.actions[..], &self.sources) {
+                ([NoticeAction::UseStick(stick)], Some(sources)) => {
+                    let (stick, sources) = (stick.clone(), sources.clone());
+                    let words = ui.texts().fill(Word::LookForGames, &[&stick.name()]);
+                    let act: ToastAction = Box::new(move || sources.use_stick(&stick));
+                    (Some(words), Some(act))
+                }
+                _ => (None, None),
+            };
             if let Some(text) = Self::toast(ui.texts(), &notice) {
-                navigator.add_toast(ui, Self::icon(&notice), &text);
+                let offer = words.as_deref().zip(act);
+                navigator.add_offer(ui, Self::icon(&notice), &text, offer);
             } else if let Some(dialog) = Self::dialog(ui.texts(), &notice) {
                 navigator.open(ui, Box::new(dialog));
             }
@@ -105,6 +118,7 @@ impl NoticeView {
         };
         let text = match &notice.kind {
             NoticeKind::SourceConnected { name } => texts.fill(Word::SourceConnected, &[&**name]),
+            NoticeKind::StickOffered { name } => texts.fill(Word::StickOffered, &[&**name]),
             NoticeKind::ScanFinished {
                 name,
                 games: all,
@@ -331,7 +345,7 @@ mod tests {
         let mut host = TestHost::new("t31-notices");
         let notices = Notices::new();
         let frames = host.kit.frames.clone();
-        let mut view = NoticeView::new(&notices, &frames);
+        let mut view = NoticeView::new(&notices, &frames, None);
         let mut navigator =
             Navigator::new(&mut host, Box::new(Blank(NodeId::default())), |_, _| {
                 Transition::Stay

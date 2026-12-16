@@ -8,6 +8,7 @@ pub mod badge;
 pub mod button;
 pub mod dialog;
 pub mod download_button;
+pub mod folder_picker;
 pub mod grid;
 pub mod hintbar;
 pub mod index_bar;

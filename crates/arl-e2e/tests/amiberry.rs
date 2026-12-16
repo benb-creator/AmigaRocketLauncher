@@ -219,6 +219,8 @@ fn start(home: &Home, roms: &Path, stick: &Path, program: &Path) -> (Rc<App>, Ar
         database: DatabasePlace::File(data.join("library.sqlite")),
         ..environment
     });
+    // The stick has no marker of ARL: scanned as on a kiosk.
+    app.settings().library.all_sticks.set(true);
     (app, emulator)
 }
 

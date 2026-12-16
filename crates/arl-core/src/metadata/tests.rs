@@ -112,6 +112,8 @@ impl World {
             }),
             ..environment
         });
+        // Sticks without ARL's marker are scanned, as on a kiosk.
+        app.settings().library.all_sticks.set(true);
         pump_until(&app, || app.startup().get() == Startup::Ready);
         app
     }
@@ -282,6 +284,7 @@ fn want_covers_puts_the_visible_games_first() {
         platform,
         ..environment
     });
+    app.settings().library.all_sticks.set(true);
     // Nothing is queued by itself: the test queues all three in one turn.
     app.settings().library.fetch_new.set(false);
     pump_until(&app, || app.library().games().len() == 3);

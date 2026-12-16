@@ -11,10 +11,11 @@ use crate::widget::Widget;
 use crate::widget::button::{add_icon, add_plate, set_area, set_position};
 use crate::{NodeId, NodeKind, Ui, theme};
 
-/// A message on a `surface` plate after its icon, up to two lines.
+/// A message on a `surface` plate after its icon, up to two lines, and what a click on it does.
 pub struct Toast {
     root: NodeId,
     label: Label,
+    action: Option<Label>,
     height: f32,
 }
 
@@ -26,12 +27,14 @@ impl Toast {
     /// Moves in from this far to the right.
     const SHIFT: f32 = 32.0;
 
-    /// A toast in `parent` with an icon in its colour, not shown yet.
+    /// A toast in `parent` with an icon in its colour, not shown yet; `action` names what a click
+    /// on it does, in `accent` below the text.
     pub fn new(
         stage: &mut impl Stage,
         parent: NodeId,
         (icon, colour): (Icon, Colour),
         text: &str,
+        action: Option<&str>,
     ) -> Toast {
         let scene = stage.scene();
         let root = scene.add(parent, NodeKind::Group);
@@ -42,9 +45,17 @@ impl Toast {
             lines: 2,
             ..Fit::default()
         };
-        let mut label = Label::new(scene, root, theme::BODY, fit);
+        let mut label = Label::new(scene, root, theme::BODY, fit.clone());
         label.set_text(stage, text, None);
-        let height = label.size().1 + 2.0 * Self::PADDING;
+        let mut height = label.size().1 + 2.0 * Self::PADDING;
+        let action = action.map(|words| {
+            let mut action = Label::new(stage.scene(), root, theme::BUTTON, fit);
+            action.set_colour(stage.scene(), theme::ACCENT);
+            action.set_text(stage, words, None);
+            set_position(stage.scene(), action.root(), Self::TEXT_X, height - 8.0);
+            height += action.size().1 + 8.0;
+            action
+        });
         let scene = stage.scene();
         set_area(scene, plate, [0.0, 0.0, Self::WIDTH, height]);
         set_position(scene, label.root(), Self::TEXT_X, Self::PADDING);
@@ -54,6 +65,7 @@ impl Toast {
         Toast {
             root,
             label,
+            action,
             height,
         }
     }
@@ -103,7 +115,11 @@ impl Toast {
 
     /// Shows the text once its texture is ready. True if the scene changed.
     pub fn update(&mut self, stage: &mut impl Stage) -> bool {
-        self.label.update(stage)
+        let action = self
+            .action
+            .as_mut()
+            .is_some_and(|action| action.update(stage));
+        self.label.update(stage) || action
     }
 }
 

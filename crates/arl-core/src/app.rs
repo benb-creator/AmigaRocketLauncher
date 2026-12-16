@@ -562,6 +562,7 @@ mod tests {
             platform,
             ..Environment::for_tests(home.path())
         });
+        app.settings().library.all_sticks.set(true);
         let stick = || {
             let sources = app.sources().list().snapshot();
             sources

@@ -283,12 +283,12 @@ Full screen: sections left (rows 56), options right. No accounts, logins or keys
 
 **Splash:** word mark on `bg`, at least 600 ms, until the database is open.
 
-**First start** appears once, and again at any start while ROMs or games are missing. Three cards, each with a state icon (tick `ok`, warning `accent`, progress ring):
+**First start** appears once, and again at any start while ROMs or games are missing. On a desktop (not a kiosk) it first asks "Where are your Amiga games?": a card "Game folders" with [Choose folder …] (the system's folder dialog, several folders; without one, a line to type the path in) and a card "Where are your Kickstart ROMs?" (optional; it shows the ROMs found, if any) with [Choose folder …], then [Continue]. It asks again while no game folder is chosen. Then three cards, each with a state icon (tick `ok`, warning `accent`, progress ring):
 
 | Card | States |
 |---|---|
 | Amiga ROMs | Found: "Kickstart 1.3 and 3.1 found on GAMES-1" (or "in Kickstarts", the folder of ROMs found outside sticks) · Missing: "No Kickstart ROM found" + [Get ROMs] (2.11) |
-| Games on your drives | Per drive: name, games found so far, scan progress · None: "Insert a USB stick with Amiga games" |
+| Games on your drives | One line above the scan bar: one drive by name with its games so far ("USB · GAMES-1: 1,204 games so far, still scanning …"), several as a total ("12 games on 3 drives so far · scanning 2 drives") · None: "Insert a USB stick with Amiga games" |
 | Online games | Toggle, off by default, with the source names |
 
 [Start browsing] is focused and always enabled: "You can browse now. ROMs are needed to play."
@@ -325,6 +325,7 @@ Browsing and downloading work without ROMs.
 
 | Event | UI |
 |---|---|
+| Inserted, not chosen (desktop) | A stick without ARL's marker is not read or written: toast "PHOTO is connected. Its files are left alone until you choose it." with "Look for games on PHOTO" (a click; also a row in Settings › Library). Chosen once, it gets the marker and is used whenever it comes. Settings › Library › "Look for games on all USB sticks" (on for a kiosk) uses every stick |
 | Inserted | Toast "GAMES-2 connected – scanning". Known games appear at once, new ones as they are found; a 3-high amber line under the top bar shows scan progress; toast at the end "GAMES-2: 412 games, 37 new" |
 | Removed | Toast "GAMES-2 removed – 412 games hidden"; its tiles fade out, the grid closes up. On Details of such a game: dialog "The stick with this game was removed" [OK] → Library |
 | Removed while writing or downloading | Dialog "GAMES-2 was removed while saving. The last download may be incomplete." [OK]; the download is marked failed |

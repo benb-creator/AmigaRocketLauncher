@@ -170,11 +170,16 @@ pub struct Navigator<U: 'static = Ui> {
     pointer: (f32, f32),
 }
 
-/// A toast and when it goes; the time starts at the first update after it came.
+/// A toast and when it goes; the time starts at the first update after it came. A click on it
+/// does its action, if it has one.
 struct Shown {
     toast: Toast,
     until: Option<Instant>,
+    action: Option<ToastAction>,
 }
+
+/// What a click on a toast does.
+pub type ToastAction = Box<dyn FnOnce()>;
 
 impl<U: Host + 'static> Navigator<U> {
     /// Closed screens and overlays keep their nodes this long for their way out; the longest of
@@ -219,9 +224,23 @@ impl<U: Host + 'static> Navigator<U> {
     }
 
     /// Passes an action down the chain: top overlay, top screen, global; then applies the transition.
+    /// A click on a toast with an action does it.
     pub fn act(&mut self, action: &Action, ui: &mut U) {
         if let Action::Point(x, y) = *action {
             self.pointer = (x, y);
+        }
+        if *action == Action::Click
+            && let Some(at) = self.toasts.iter().position(|shown| {
+                shown.action.is_some() && contains(ui.scene(), shown.toast.root(), self.pointer)
+            })
+        {
+            let shown = self.toasts.remove(at);
+            shown.toast.hide(ui);
+            self.stack_toasts(ui);
+            if let Some(act) = shown.action {
+                act();
+            }
+            return;
         }
         let mut transition = Transition::Pass;
         if let Some(overlay) = self.overlays.last_mut() {
@@ -266,7 +285,12 @@ impl<U: Host + 'static> Navigator<U> {
         self.hint_bar.set_hints(ui, &hints);
         self.hint_bar.update(ui);
         for shown in &mut self.toasts {
-            shown.until.get_or_insert(now + Self::TOAST_STAYS);
+            // An offer stays longer: there is something to do with it.
+            let stays = match shown.action {
+                Some(_) => 2 * Self::TOAST_STAYS,
+                None => Self::TOAST_STAYS,
+            };
+            shown.until.get_or_insert(now + stays);
             shown.toast.update(ui);
         }
         let count = self.toasts.len();
@@ -302,13 +326,29 @@ impl<U: Host + 'static> Navigator<U> {
     /// Shows a toast with an icon in its colour below the others; the oldest goes early when there are
     /// more than three.
     pub fn add_toast(&mut self, ui: &mut U, icon: (Icon, Colour), text: &str) {
-        let toast = Toast::new(ui, self.toast_layer, icon, text);
+        self.add_offer(ui, icon, text, None);
+    }
+
+    /// A toast with an action: its words, and what a click on the toast does.
+    pub fn add_offer(
+        &mut self,
+        ui: &mut U,
+        icon: (Icon, Colour),
+        text: &str,
+        action: Option<(&str, ToastAction)>,
+    ) {
+        let (words, action) = action.unzip();
+        let toast = Toast::new(ui, self.toast_layer, icon, text, words);
         let x = canvas_width(ui.scene()) - theme::SAFE_X - Toast::WIDTH;
         let y = self.toasts.iter().fold(Self::TOAST_Y, |y, shown| {
             y + shown.toast.height() + Self::TOAST_GAP
         });
         toast.show(ui, x, y);
-        self.toasts.push(Shown { toast, until: None });
+        self.toasts.push(Shown {
+            toast,
+            until: None,
+            action,
+        });
         if self.toasts.len() > Self::TOASTS {
             self.toasts.remove(0).toast.hide(ui);
             self.stack_toasts(ui);

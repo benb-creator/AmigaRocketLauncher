@@ -21,8 +21,8 @@ pub use arl_media::{Bitmap, Colour, Recipe, ThumbSize};
 pub use arl_model::PadButton;
 pub use bind::{Frames, ListWatch, Watch};
 pub use display::{
-    Display, DisplayError, DisplayInfo, DisplaySeed, GamepadInfo, InputEvent, Key, MouseButton,
-    PadAxis, PadId, PixelRect, Quad, Sampling, SoundId, TextureId,
+    Display, DisplayError, DisplayInfo, DisplaySeed, FolderAnswer, GamepadInfo, InputEvent, Key,
+    MouseButton, PadAxis, PadId, PixelRect, Quad, Sampling, SoundId, TextureId,
 };
 pub use headless::{DrawCall, HeadlessDisplay, HeadlessProbe, HeadlessSeed};
 pub use input::Action;

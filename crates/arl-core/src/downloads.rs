@@ -1368,6 +1368,7 @@ mod tests {
             });
             ctx.db.open(Some(database), |opened| opened.unwrap());
             ctx.settings.online.confirmed.set(true);
+            ctx.settings.library.all_sticks.set(true);
             let folders = Arc::from([home.join("games")]);
             ctx.settings.library.device_folders.set(folders);
             let sources = Sources::new(&ctx);

@@ -69,6 +69,10 @@ pub enum NoticeKind {
     SourceConnected {
         name: Arc<str>,
     },
+    /// A stick that is not scanned until the user chooses it (a desktop); offers `UseStick`.
+    StickOffered {
+        name: Arc<str>,
+    },
     ScanFinished {
         name: Arc<str>,
         games: u32,
@@ -125,6 +129,8 @@ pub enum NoticeAction {
     RetryDownload(Rc<Download>),
     ShowActivity,
     GetRoms,
+    /// Scans an offered stick (`Sources::offered`).
+    UseStick(Rc<Source>),
 }
 
 observable! {

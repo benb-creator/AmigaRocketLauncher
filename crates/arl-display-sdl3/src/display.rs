@@ -1,16 +1,17 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use arl_ui::{
-    Bitmap, Colour, Display, DisplayError, DisplayInfo, DisplaySeed, GamepadInfo, InputEvent,
-    PixelRect, Quad, Sampling, SoundId, TextureId,
+    Bitmap, Colour, Display, DisplayError, DisplayInfo, DisplaySeed, FolderAnswer, GamepadInfo,
+    InputEvent, PixelRect, Quad, Sampling, SoundId, TextureId,
 };
 use sdl3::audio::{AudioSpec, AudioSpecWAV};
+use sdl3::dialog::{DialogError, show_open_folder_dialog};
 use sdl3::event::{Event, EventSender};
 use sdl3::iostream::IOStream;
 use sdl3::pixels::{Color, PixelFormat};
@@ -253,6 +254,26 @@ impl Display for Sdl3Display {
             return;
         }
         self.seed.options.fullscreen = on;
+    }
+
+    /// `SDL_ShowOpenFolderDialog`: on Linux through the desktop portal, else zenity; without
+    /// either, `then` hears an error.
+    fn choose_folders(&mut self, start: Option<&Path>, many: bool, then: FolderAnswer) {
+        // SDL panics on a start that is no UTF-8.
+        let start = start.filter(|start| start.to_str().is_some());
+        let window = self.session.canvas.window();
+        show_open_folder_dialog(
+            start,
+            many,
+            window,
+            Box::new(move |chosen, _| {
+                then(match chosen {
+                    Ok(folders) => Ok(folders),
+                    Err(DialogError::Canceled) => Ok(Vec::new()),
+                    Err(error) => Err(DisplayError::Unavailable(error.to_string())),
+                })
+            }),
+        );
     }
 
     fn gamepads(&self) -> Vec<GamepadInfo> {

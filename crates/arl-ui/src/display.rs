@@ -1,3 +1,4 @@
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -29,6 +30,14 @@ pub trait Display {
     /// Gives up window, renderer, textures, input devices and audio, so that another program can take the screen.
     fn release(self: Box<Self>) -> Box<dyn DisplaySeed>;
 
+    /// Asks for folders in the system's own dialog, starting at `start`; several with `many`. `then`
+    /// gets the chosen ones (none when the dialog was cancelled), maybe from another thread, or an
+    /// error when there is no such dialog. Default: there is none.
+    fn choose_folders(&mut self, start: Option<&Path>, many: bool, then: FolderAnswer) {
+        let _ = (start, many);
+        then(Err(DisplayError::Unavailable("no folder dialog".into())));
+    }
+
     /// The pixels drawn since `begin`, RGBA, for tests and screenshots.
     fn pixels(&mut self) -> Result<Bitmap, DisplayError> {
         Err(DisplayError::Unavailable(
@@ -36,6 +45,9 @@ pub trait Display {
         ))
     }
 }
+
+/// Receives the folders of `Display::choose_folders`.
+pub type FolderAnswer = Box<dyn FnOnce(Result<Vec<PathBuf>, DisplayError>) + Send>;
 
 /// What remains of a released display; acquiring it again gives a new display.
 pub trait DisplaySeed {

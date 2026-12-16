@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -369,6 +369,39 @@ fn one_scrim_lies_below_the_top_overlay_at_its_level() {
     finish(&mut ui.kit);
     assert_eq!(ui.node(scrim).opacity, 0.0);
     assert_eq!(ui.node(layer).children(), [scrim]);
+}
+
+#[test]
+fn a_click_on_an_offer_does_its_action() {
+    let mut ui = TestHost::new("toast-offer");
+    let log = Log::default();
+    let mut navigator = navigator(&mut ui, &log, Probe::idle("library", &log));
+    let done = Rc::new(Cell::new(false));
+    let act: ToastAction = Box::new({
+        let done = done.clone();
+        move || done.set(true)
+    });
+    let offer = Some(("Look for games on PHOTO", act));
+    navigator.add_offer(
+        &mut ui,
+        (Icon::Usb, theme::TEXT),
+        "PHOTO is connected.",
+        offer,
+    );
+    let start = Instant::now();
+    navigator.update(&mut ui, start);
+    assert_eq!(
+        navigator.wait(start),
+        Some(Duration::from_secs(10)),
+        "it stays longer"
+    );
+    finish(&mut ui.kit);
+    let toast = ui.node(navigator.toast_layer).children()[0];
+    let (x, y) = (ui.node(toast).x + 20.0, ui.node(toast).y + 20.0);
+    navigator.act(&Action::Point(x, y), &mut ui);
+    navigator.act(&Action::Click, &mut ui);
+    assert!(done.get());
+    assert_eq!(navigator.toasts().count(), 0);
 }
 
 #[test]

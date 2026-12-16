@@ -195,6 +195,18 @@ impl SettingValue for Arc<[PathBuf]> {
     }
 }
 
+impl SettingValue for Arc<[StickId]> {
+    fn text(&self) -> SettingText {
+        let lines: Vec<String> = self.iter().map(StickId::to_string).collect();
+        SettingText::from(lines.join("\n").as_str())
+    }
+
+    /// Lines that are no stick id are left out.
+    fn parse(text: &str) -> Option<Arc<[StickId]>> {
+        Some(text.lines().filter_map(StickId::parse).collect())
+    }
+}
+
 impl SettingValue for Arc<[OnlineKey]> {
     fn text(&self) -> SettingText {
         let lines: Vec<&str> = self.iter().map(|key| &*key.0).collect();
@@ -276,8 +288,8 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The defaults; a kiosk (`ARL_KIOSK`) starts full screen with `~/Amiga games`, a desktop in a
-    /// window without game folders (the first start asks for them).
+    /// The defaults; a kiosk (`ARL_KIOSK`) starts full screen with `~/Amiga games` and scans every
+    /// stick, a desktop starts in a window without game folders (the first start asks for them).
     pub fn new(paths: &AppPaths, kiosk: bool) -> Settings {
         let on_off = vec![true, false];
         Settings {
@@ -297,6 +309,8 @@ impl Settings {
                     },
                     Vec::new(),
                 ),
+                all_sticks: Setting::new("library.all_sticks", kiosk, on_off.clone()),
+                chosen_sticks: Setting::new("library.chosen_sticks", Arc::from([]), Vec::new()),
             },
             online: OnlineSettings {
                 confirmed: Setting::new("online.confirmed", false, on_off.clone()),
@@ -408,6 +422,8 @@ impl Settings {
             &library.titles_under_covers,
             &library.fetch_new,
             &library.device_folders,
+            &library.all_sticks,
+            &library.chosen_sticks,
             &online.confirmed,
             &online.sources_off,
             &online.providers_off,
@@ -455,6 +471,26 @@ pub struct LibrarySettings {
     pub fetch_new: Setting<bool>,
     /// The user's game folders: the device source (`SourceId::Device`); downloads go into the first.
     pub device_folders: Setting<Arc<[PathBuf]>>,
+    /// Every USB stick is scanned; off (on a desktop), only sticks with ARL's marker and chosen ones.
+    pub all_sticks: Setting<bool>,
+    /// Sticks the user chose to be scanned, also those that cannot hold a marker.
+    pub chosen_sticks: Setting<Arc<[StickId]>>,
+}
+
+impl LibrarySettings {
+    /// Adds game folders that are not there yet, after the others.
+    pub fn add_folders(&self, folders: impl IntoIterator<Item = PathBuf>) {
+        let mut all = self.device_folders.value().get().to_vec();
+        let count = all.len();
+        for folder in folders {
+            if !all.contains(&folder) {
+                all.push(folder);
+            }
+        }
+        if all.len() > count {
+            self.device_folders.set(all.into());
+        }
+    }
 }
 
 /// Settings › Online.

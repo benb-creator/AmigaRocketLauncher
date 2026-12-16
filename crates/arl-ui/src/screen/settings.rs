@@ -1,6 +1,7 @@
 //! `SettingsScreen` (`ux.md` 2.9): the sections on the left, the options of the chosen one on the right,
 //! each bound to its `Setting` and following it. There are no accounts, logins or keys anywhere.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use arl_core::{AnySetting, App, SettingText, SettingValue, Settings};
@@ -18,6 +19,7 @@ use crate::text::Label;
 use crate::texts::{Texts, Word};
 use crate::texture::Icon;
 use crate::widget::button::{add_rect, set_position};
+use crate::widget::folder_picker::FolderPicker;
 use crate::widget::panel::{Panel, PanelEvent, Side as Edge};
 use crate::widget::rom_dialog::RomDialog;
 use crate::{Action, GamepadInfo, NodeId, NodeKind, Ui, theme};
@@ -39,6 +41,10 @@ pub struct SettingsScreen {
     side: Side,
     /// The canvas width the panels were made for.
     width: f32,
+    /// Asks for game folders or the ROM folder.
+    picker: FolderPicker,
+    /// What the picker was asked for: game folders, else the ROM folder.
+    for_games: bool,
     /// A setting, a source, the ROMs or the input device changed.
     changed: Watch,
     _subscriptions: Subscriptions,
@@ -115,6 +121,12 @@ enum Act {
     /// Switches a setting between its two values, or lists all of them.
     Setting(fn(&Settings) -> &dyn AnySetting),
     DownloadTarget,
+    /// Adds game folders.
+    AddFolder,
+    RemoveFolder(PathBuf),
+    /// Scans an offered stick.
+    UseStick(Rc<Source>),
+    RomFolder,
     /// An online source on or off.
     Source(Rc<Source>),
     /// A game-info source on or off, by its id.
@@ -202,6 +214,7 @@ impl SettingsScreen {
         // Both lists track the sources' properties.
         subscriptions.add(changed.on(app.library().sources().changed()));
         subscriptions.add(changed.on(app.online().sources().changed()));
+        subscriptions.add(changed.on(app.sources().offered().changed()));
         subscriptions.add(changed.on(app.roms().set().list().changed()));
         subscriptions.add(changed.on(app.roms().scanning().changed()));
         // A pad used for the first time is a new controller.
@@ -218,6 +231,8 @@ impl SettingsScreen {
             picks: Vec::new(),
             side: Side::Sections,
             width,
+            picker: FolderPicker::default(),
+            for_games: true,
             changed,
             _subscriptions: subscriptions,
         };
@@ -340,10 +355,7 @@ impl SettingsScreen {
                     Some(id) => self.captions.place(&id),
                     None => texts.get(Word::AskEachTime).to_string(),
                 };
-                let folders = settings.library.device_folders.value().get();
-                let folders: Vec<String> =
-                    folders.iter().map(|folder| Texts::path(folder)).collect();
-                vec![
+                let mut lines = vec![
                     Line::row(
                         texts.get(Word::SaveDownloadsTo),
                         target,
@@ -354,8 +366,33 @@ impl SettingsScreen {
                     }),
                     setting(Word::FetchNew, |settings| &settings.library.fetch_new),
                     command(Word::RescanDrives, Act::Rescan),
-                    Line::note(texts.fill(Word::GameFolders, &[&folders.join(", ")])),
-                ]
+                    heading(Word::GameFoldersCard),
+                ];
+                // Each folder by its path; choosing one removes it.
+                let folders = settings.library.device_folders.value().get();
+                lines.extend(folders.iter().map(|folder| {
+                    let remove = texts.get(Word::Remove).to_string();
+                    Line::row(
+                        &Texts::path(folder),
+                        remove,
+                        Act::RemoveFolder(folder.clone()),
+                    )
+                }));
+                if folders.is_empty() {
+                    lines.push(Line::note(texts.get(Word::NoGameFolder).into()));
+                }
+                lines.push(command(Word::AddFolder, Act::AddFolder));
+                // A kiosk scans every stick; a desktop only those the user chose.
+                if !self.app.capabilities().kiosk {
+                    lines.push(setting(Word::AllSticks, |settings| {
+                        &settings.library.all_sticks
+                    }));
+                    for stick in self.app.sources().offered().snapshot() {
+                        let words = texts.fill(Word::LookForGames, &[&stick.name()]);
+                        lines.push(Line::row(&words, String::new(), Act::UseStick(stick)));
+                    }
+                }
+                lines
             }
             Section::Online => {
                 let mut lines = vec![heading(Word::OnlineSources)];
@@ -395,6 +432,14 @@ impl SettingsScreen {
                 Line::note(self.roms_found()),
                 command(Word::CheckAgain, Act::CheckAgain),
                 command(Word::GetRoms, Act::GetRoms),
+                Line::row(
+                    texts.get(Word::RomFolder),
+                    (settings.emulation.rom_folder.value().get()).map_or_else(
+                        || texts.get(Word::NoFolder).into(),
+                        |folder| Texts::path(&folder),
+                    ),
+                    Act::RomFolder,
+                ),
                 setting(Word::Picture, |settings| &settings.emulation.picture),
                 heading(Word::GameDefaults),
                 setting(Word::AmigaModel, |settings| &settings.emulation.machine),
@@ -626,6 +671,33 @@ impl SettingsScreen {
                 let values = [ask].into_iter().chain(targets).collect();
                 self.open_list(ui, &title, values);
             }
+            Act::AddFolder | Act::RomFolder => {
+                self.for_games = matches!(act, Act::AddFolder);
+                let start = match self.for_games {
+                    true => settings
+                        .library
+                        .device_folders
+                        .value()
+                        .get()
+                        .first()
+                        .cloned(),
+                    false => settings.emulation.rom_folder.value().get(),
+                };
+                self.picker
+                    .ask(ui, &title, start.as_deref(), self.for_games);
+            }
+            Act::RemoveFolder(folder) => {
+                let setting = &settings.library.device_folders;
+                let folders = setting.value().get();
+                setting.set(
+                    folders
+                        .iter()
+                        .filter(|other| **other != folder)
+                        .cloned()
+                        .collect(),
+                );
+            }
+            Act::UseStick(stick) => self.app.sources().use_stick(&stick),
             Act::Source(source) => {
                 let off = settings.online.sources_off.value().get();
                 let on = matches!(source.id(), SourceId::Online(key) if !off.contains(key));
@@ -736,6 +808,22 @@ impl SettingsScreen {
 impl Screen for SettingsScreen {
     fn root(&self) -> NodeId {
         self.root
+    }
+
+    /// Chosen folders go into the settings; without a folder dialog, the path entry opens.
+    fn next(&mut self, _ui: &mut Ui) -> Transition {
+        let settings = self.app.settings();
+        match self.picker.take(&self.texts) {
+            Some(Ok(folders)) if self.for_games => settings.library.add_folders(folders),
+            Some(Ok(folders)) => {
+                if let Some(folder) = folders.into_iter().next() {
+                    settings.emulation.rom_folder.set(Some(folder));
+                }
+            }
+            Some(Err(entry)) => return Transition::Open(Box::new(entry)),
+            None => {}
+        }
+        Transition::Stay
     }
 
     /// Both columns slide in from their edges (`ux.md` 4, row 10).
@@ -963,6 +1051,7 @@ impl Screen for LogScreen {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::collections::HashSet;
+    use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -1014,6 +1103,11 @@ pub(crate) mod tests {
             self.ui.app().clone()
         }
 
+        /// The test's own folder.
+        pub(crate) fn home(&self) -> PathBuf {
+            self._folder.0.clone()
+        }
+
         /// One pass of the loop for `screen`: worker results, then the screen applies its changes.
         pub(crate) fn pass(&mut self, screen: &mut dyn Screen) {
             self.ui.app().pump(Duration::from_millis(50));
@@ -1045,6 +1139,44 @@ pub(crate) mod tests {
     /// The texts of the options list, in order.
     fn items(screen: &SettingsScreen) -> Vec<String> {
         screen.lines.iter().map(|line| line.text.clone()).collect()
+    }
+
+    #[test]
+    fn game_folders_are_added_and_removed() {
+        let mut bench = Bench::new("settings-folders");
+        let app = bench.app();
+        let folder = bench.home().join("Amiga games");
+        app.settings().library.add_folders([folder.clone()]);
+        let mut screen = SettingsScreen::new(&mut bench.ui);
+        screen.enter(&mut bench.ui);
+        bench.pass(&mut screen);
+        let row = |screen: &SettingsScreen, act: fn(&Act) -> bool| {
+            (screen.lines.iter())
+                .position(|line| matches!(&line.kind, Kind::Row(row) if act(row)))
+                .unwrap()
+        };
+        let texts: Vec<&str> = screen.lines.iter().map(|line| line.text.as_str()).collect();
+        assert!(
+            texts.contains(&"Look for games on all USB sticks"),
+            "{texts:?}"
+        );
+        let at = row(&screen, |act| matches!(act, Act::RemoveFolder(_)));
+        assert!(screen.lines[at].text.ends_with("Amiga games"));
+        screen.choose(&mut bench.ui, at);
+        assert!(
+            app.settings()
+                .library
+                .device_folders
+                .value()
+                .get()
+                .is_empty()
+        );
+
+        // Without a folder dialog, "Add folder" opens the path entry.
+        bench.pass(&mut screen);
+        let at = row(&screen, |act| matches!(act, Act::AddFolder));
+        screen.choose(&mut bench.ui, at);
+        assert!(matches!(screen.next(&mut bench.ui), Transition::Open(_)));
     }
 
     #[test]
@@ -1111,9 +1243,11 @@ pub(crate) mod tests {
             .filter(|(setting, before)| setting.get() != **before)
             .map(|(setting, _)| setting.key())
             .collect();
+        // Folders come from the folder dialog, chosen sticks from offered ones.
         let shown_elsewhere = [
             "online.confirmed",
             "library.device_folders",
+            "library.chosen_sticks",
             "emulation.rom_folder",
         ];
         for setting in settings.all() {

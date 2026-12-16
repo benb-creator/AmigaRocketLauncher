@@ -103,6 +103,22 @@ pub struct StickIdentity {
 }
 
 impl StickIdentity {
+    /// Writes a marker with this id on a volume that has none, so that it keeps the id.
+    pub fn mark(&mut self, now: Timestamp) -> Result<(), StoreError> {
+        if self.marker.is_some() {
+            return Ok(());
+        }
+        let marker = StickMarker {
+            id: self.id,
+            created: now,
+            serial: self.volume.serial.clone(),
+            label: self.volume.label.clone(),
+        };
+        marker.write(&self.volume.mount)?;
+        self.marker = Some(marker);
+        Ok(())
+    }
+
     /// Whether the volume is the one its marker was written on.
     fn is_original(&self) -> bool {
         match (&self.marker, &self.volume.serial) {
@@ -121,17 +137,27 @@ pub struct Mounted {
 }
 
 /// The identities of the mounted volumes. Gives each newly mounted volume its id: the id of its
-/// marker; else a new marker's when the volume is writable; else one derived from serial, label
-/// and capacity. Of two mounted volumes with one id (a copied stick), the one whose serial matches
-/// the marker keeps the id, else the one mounted first; the other gets a new id.
-#[derive(Debug, Default)]
+/// marker; else a new marker's when the volume is writable and marking is on; else one derived from
+/// serial, label and capacity. Of two mounted volumes with one id (a copied stick), the one whose
+/// serial matches the marker keeps the id, else the one mounted first; the other gets a new id.
+#[derive(Debug)]
 pub struct MountedSticks {
     sticks: Vec<StickIdentity>,
+    marking: bool,
 }
 
 impl MountedSticks {
+    /// Marking is on.
     pub fn new() -> MountedSticks {
-        MountedSticks::default()
+        MountedSticks {
+            sticks: Vec::new(),
+            marking: true,
+        }
+    }
+
+    /// Whether volumes without a marker get one; off, they get a derived id and are not written to.
+    pub fn set_marking(&mut self, on: bool) {
+        self.marking = on;
     }
 
     /// Identifies a volume that was just mounted. Reads its marker and writes one when needed, also
@@ -175,9 +201,9 @@ impl MountedSticks {
         Some(self.sticks.remove(place))
     }
 
-    /// A new identity for a volume: a new marker, or a derived id when no marker can be written.
+    /// A new identity for a volume: a new marker, or a derived id when no marker is to be written.
     fn renewed(&self, volume: StickVolume, now: Timestamp) -> StickIdentity {
-        if !volume.read_only {
+        if self.marking && !volume.read_only {
             let marker = StickMarker::new(volume.serial.clone(), volume.label.clone(), now);
             match marker.write(&volume.mount) {
                 Ok(()) => {
@@ -215,6 +241,12 @@ impl MountedSticks {
             id,
             marker: None,
         }
+    }
+}
+
+impl Default for MountedSticks {
+    fn default() -> MountedSticks {
+        MountedSticks::new()
     }
 }
 
@@ -340,6 +372,25 @@ mod tests {
         let second = sticks.add(again, Timestamp(NOW.0 + 60)).unwrap();
         assert_eq!(second.stick.id, first.stick.id);
         assert_eq!(second.stick.marker, Some(marker));
+    }
+
+    #[test]
+    fn without_marking_a_stick_is_not_written_until_marked() {
+        let folder = TempFolder::new();
+        let mut sticks = MountedSticks::new();
+        sticks.set_marking(false);
+        let stick = volume(&folder, "a", "AAAA-0001");
+        let mut mounted = sticks.add(stick.clone(), NOW).unwrap().stick;
+        assert_eq!(mounted.marker, None);
+        assert_eq!(StickMarker::read(&stick.mount).unwrap(), None);
+
+        // Chosen by the user: the marker keeps the derived id, also when marking is on again.
+        let id = mounted.id;
+        mounted.mark(NOW).unwrap();
+        assert_eq!(marker_id(&stick), id);
+        sticks.remove(&stick.mount);
+        sticks.set_marking(true);
+        assert_eq!(sticks.add(stick, NOW).unwrap().stick.id, id);
     }
 
     #[test]

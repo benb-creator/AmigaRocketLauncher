@@ -759,7 +759,7 @@ impl DetailsScreen {
                 .find(|source| source.id() == variant.source())
         });
         let drive_icon = match drive.map(|source| source.kind()) {
-            Some(SourceKind::Device) => Icon::Device,
+            Some(SourceKind::Device) => Icon::Folder,
             Some(SourceKind::Online) => Icon::Cloud,
             _ => Icon::Usb,
         };

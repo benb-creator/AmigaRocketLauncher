@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use arl_media::Bitmap;
 use arl_ui::{
-    Colour, Display, DisplayError, DisplayInfo, DisplaySeed, GamepadInfo, InputEvent, Key,
-    PixelRect, Quad, Sampling, SoundId, TextureId,
+    Colour, Display, DisplayError, DisplayInfo, DisplaySeed, FolderAnswer, GamepadInfo, InputEvent,
+    Key, PixelRect, Quad, Sampling, SoundId, TextureId,
 };
 
 /// One step of a script.
@@ -218,6 +218,10 @@ impl Display for Scripted {
 
     fn set_fullscreen(&mut self, on: bool) {
         self.display.set_fullscreen(on)
+    }
+
+    fn choose_folders(&mut self, start: Option<&Path>, many: bool, then: FolderAnswer) {
+        self.display.choose_folders(start, many, then)
     }
 
     fn gamepads(&self) -> Vec<GamepadInfo> {
