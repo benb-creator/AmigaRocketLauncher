@@ -162,6 +162,23 @@ impl Entry {
         })
     }
 
+    /// The numbers in a title key, sorted; titles whose numbers differ name other games:
+    /// "Turrican 2" is not "Turrican 3". Numbers of a machine are no part of the name ("CD32").
+    pub(crate) fn numbers(text: &str) -> Vec<&str> {
+        const MACHINES: [&str; 2] = ["cd", "a"];
+        let words: Vec<&str> = text.split(' ').collect();
+        let mut numbers: Vec<&str> = (words.iter().enumerate())
+            .filter(|(at, word)| {
+                !word.is_empty()
+                    && word.bytes().all(|b| b.is_ascii_digit())
+                    && !(*at > 0 && MACHINES.contains(&words[at - 1]))
+            })
+            .map(|(_, word)| *word)
+            .collect();
+        numbers.sort_unstable();
+        numbers
+    }
+
     /// The keys of the companies in a list: "Innerprise, Rainbow Arts", TOSEC's "A - B".
     pub(crate) fn makers(companies: &str) -> Vec<TitleKey> {
         companies
@@ -610,13 +627,15 @@ impl<'a> Groups<'a> {
         }
     }
 
-    /// True if two games have titles that may name one game: the same main title, one compact
-    /// key starting the other ("OutRun Arcade"), or a shared word that is not a number.
+    /// True if two games have titles that may name one game: the same numbers, and the same main
+    /// title, one compact key starting the other ("OutRun Arcade"), or a shared word that is not
+    /// a number. Data files give a sequel the id of the first game now and then.
     fn titles_fit(&self, a: usize, b: usize) -> bool {
         self.keys[a].iter().any(|x| {
             self.keys[b].iter().any(|y| {
                 !x.compact.is_empty()
                     && !y.compact.is_empty()
+                    && Entry::numbers(&x.full) == Entry::numbers(&y.full)
                     && (x.main == y.main
                         || x.compact.starts_with(&*y.compact)
                         || y.compact.starts_with(&*x.compact)
@@ -783,6 +802,24 @@ pub(crate) mod tests {
             "Monkey Island 2: LeChuck's Revenge"
         );
         assert_eq!(index.get(&id("av:dotc2de")).unwrap().id, id("hol:2001"));
+    }
+
+    #[test]
+    fn sequels_that_share_a_wrong_id_stay_apart() {
+        let index = ReferenceIndex::new(vec![
+            reference("Rick Dangerous", &["wd:Q1872394", "lemon:894"]),
+            reference("Rick Dangerous II", &["wd:Q3935000", "lemon:894"]),
+            reference("Pinball Dreams", &["wd:Q7194777", "hol:1648"]),
+            reference("Pinball Dreams CD32", &["av:pinballdreamscd32", "hol:1648"]),
+        ]);
+        let game = |text: &str| index.get(&id(text)).unwrap();
+        assert_eq!(game("wd:Q3935000").title, "Rick Dangerous II");
+        assert_ne!(game("wd:Q1872394").id, game("wd:Q3935000").id);
+        assert_eq!(
+            game("av:pinballdreamscd32").id,
+            game("wd:Q7194777").id,
+            "the number of a machine is no part of the name"
+        );
     }
 
     #[test]

@@ -3,12 +3,14 @@
 
 use std::collections::HashMap;
 use std::fmt::Write;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::SystemTime;
 
 use arl_model::{
-    Credit, KnownId, Language, MetadataRecord, PartialDate, ProviderId, Timestamp, Video, Year,
+    Credit, KnownId, Language, MetadataRecord, PartialDate, ProviderId, Timestamp, TitleKey, Video,
+    Year,
 };
 use arl_net::{Request, WorkContext};
 use serde::{Deserialize, Serialize};
@@ -198,12 +200,21 @@ impl Items {
     }
 
     /// The item of the game's Wikidata id, else of its first id that an item has.
+    /// The item of a game: of several (a game joined with its add-on), the one with its title.
     fn find(&self, known: &KnownGame) -> Option<&Item> {
         let wikidata = known.ids.iter().filter(|id| id.0.starts_with("wd:"));
-        wikidata
+        let mut found = wikidata
             .chain(&known.ids)
-            .find_map(|id| self.by_id.get(id))
-            .map(|&n| &self.items[n])
+            .filter_map(|id| self.by_id.get(id))
+            .map(|&n| &self.items[n]);
+        let first = found.next()?;
+        let title = TitleKey::of(&known.title).full;
+        Some(
+            iter::once(first)
+                .chain(found)
+                .find(|item| TitleKey::of(&item.title).full == title)
+                .unwrap_or(first),
+        )
     }
 
     /// Reads the answer of the query service (SPARQL results in JSON): rows of item, field and
@@ -684,6 +695,17 @@ pub(crate) mod tests {
         let beholder = record(&["wd:Q1385731"]).unwrap();
         assert_eq!(beholder.date.unwrap().year, Year(1990));
         assert_eq!(beholder.date.unwrap().month, None);
+
+        // Of a game joined with another item, the item with its title.
+        let joined = KnownGame {
+            title: "Eye of the Beholder".into(),
+            ..known(&["wd:Q1052386", "wd:Q1385731"])
+        };
+        let record_of_joined = wikidata.record(Some(&joined), &clues("Game.lha"), &ctx);
+        assert_eq!(
+            record_of_joined.unwrap().unwrap().date.unwrap().year,
+            Year(1990)
+        );
 
         // A game Wikidata does not know, or none at all, has no record.
         assert_eq!(record(&["hol:999999"]), None);

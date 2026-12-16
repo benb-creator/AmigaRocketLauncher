@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use arl_model::{Format, KnownId, MatchMethod, MatchState, TitleKey};
+use arl_model::{Format, KnownId, MatchMethod, MatchState, ParsedName, TitleKey};
 
 use crate::index::Entry;
 use crate::{Clues, ReferenceIndex};
@@ -54,6 +54,23 @@ impl Matcher {
                 }
             }
         }
+        // "Sid Meier's Civilization": the title without the name of the person before it.
+        if let Some(title) = Matcher::unowned(&clues.name.title) {
+            let mut name = clues.name.clone();
+            name.title = title.to_string();
+            let (state, found) = self.matches(&Clues {
+                name,
+                ..clues.clone()
+            });
+            if let MatchState::Sure { .. } = state {
+                return (state, found);
+            }
+            for id in found {
+                if !candidates.contains(&id) {
+                    candidates.push(id);
+                }
+            }
+        }
         candidates.truncate(Matcher::CANDIDATES);
         let state = if candidates.is_empty() {
             MatchState::Unknown
@@ -61,6 +78,17 @@ impl Matcher {
             MatchState::Unsure
         };
         (state, candidates)
+    }
+
+    /// The title after a person's name in the possessive, two or three words long: "Civilization"
+    /// for "Sid Meier's Civilization", none for "Dragon's Lair".
+    fn unowned(title: &str) -> Option<&str> {
+        let (owner, rest) = ["'s ", "’s "]
+            .iter()
+            .find_map(|mark| title.split_once(mark))?;
+        let words = owner.split_whitespace().count();
+        let rest = rest.trim();
+        ((2..=3).contains(&words) && rest.contains(char::is_alphanumeric)).then_some(rest)
     }
 }
 
@@ -206,10 +234,11 @@ impl Step for ExactTitle {
             })
             .collect();
         if !whole.is_empty() {
-            return Finding::of(index, whole);
+            return Finding::of(index, ExactTitle::likeliest(index, name, whole));
         }
         let short: Vec<u32> = agreeing
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|&n| {
                 index.entries[n as usize]
                     .keys
@@ -217,7 +246,47 @@ impl Step for ExactTitle {
                     .any(|known| known.main == key.full)
             })
             .collect();
-        Finding::of(index, short)
+        if !short.is_empty() {
+            return Finding::of(index, short);
+        }
+        // Another subtitle of the same release: "Dune II - The Battle for Arrakis" (US) is "Dune II:
+        // The Building of a Dynasty" (Europe).
+        let other: Vec<u32> = agreeing
+            .into_iter()
+            .filter(|&n| {
+                key.main != key.full
+                    && index.entries[n as usize]
+                        .keys
+                        .iter()
+                        .any(|known| known.main == key.main && known.main != known.full)
+            })
+            .collect();
+        Finding::of(index, ExactTitle::likeliest(index, name, other))
+    }
+}
+
+impl ExactTitle {
+    /// Of several games with the title, those that agree on the year, then also on the publisher,
+    /// then those named without a note in brackets: "Bloodwych", not "Bloodwych (The Extended
+    /// Levels)"; "Cannon Fodder" of 1993, not the new campaign of 2008 by the same publisher.
+    fn likeliest(index: &ReferenceIndex, name: &ParsedName, found: Vec<u32>) -> Vec<u32> {
+        let entry = |n: &u32| &index.entries[*n as usize];
+        let year = |n: &u32| name.year.is_some_and(|year| entry(n).has_year(year));
+        let maker = |n: &u32| {
+            (name.publisher.as_deref()).is_some_and(|publisher| entry(n).has_maker(publisher))
+        };
+        let plain = |n: &u32| !entry(n).game.title.contains(['(', '[']);
+        let mut found = found;
+        for test in [&year as &dyn Fn(&u32) -> bool, &maker, &plain] {
+            if found.len() < 2 {
+                break;
+            }
+            let kept: Vec<u32> = found.iter().copied().filter(|n| test(n)).collect();
+            if !kept.is_empty() {
+                found = kept;
+            }
+        }
+        found
     }
 }
 
@@ -229,18 +298,9 @@ impl Fuzzy {
     /// the sure score: "Turrican 2" is never "Turrican 3".
     fn similarity(local: &TitleKey, known: &TitleKey) -> f32 {
         const DIFFERENT_NUMBERS: f32 = 0.8;
-        let numbers = |text: &str| -> Vec<String> {
-            let mut numbers: Vec<String> = text
-                .split(' ')
-                .filter(|word| word.bytes().all(|b| b.is_ascii_digit()))
-                .map(str::to_string)
-                .collect();
-            numbers.sort_unstable();
-            numbers
-        };
-        let local_numbers = numbers(&local.full);
+        let local_numbers = Entry::numbers(&local.full);
         let capped = |score: f32, text: &str| {
-            if numbers(text) == local_numbers {
+            if Entry::numbers(text) == local_numbers {
                 score
             } else {
                 score.min(DIFFERENT_NUMBERS)
@@ -496,6 +556,62 @@ mod tests {
             ..nameless()
         };
         assert_eq!(unsure(&matcher, &shared), ["Odyssey", "Odyssey"]);
+    }
+
+    #[test]
+    fn of_several_games_with_the_title_the_likeliest_is_sure() {
+        let game = |title: &str, id: &str, year: u16, publisher: &str| Reference {
+            ids: vec![KnownId(id.into())],
+            title: title.into(),
+            year: Some(arl_model::Year(year)),
+            publisher: Some(publisher.into()),
+            ..Reference::default()
+        };
+        let matcher = Matcher::new(Arc::new(ReferenceIndex::new(vec![
+            game("Bloodwych", "hol:157", 1989, "Image Works"),
+            game(
+                "Bloodwych (The Extended Levels)",
+                "hol:158",
+                1989,
+                "Image Works",
+            ),
+            game("Cannon Fodder", "hol:2917", 1993, "Virgin"),
+            game(
+                "Cannon Fodder (50 fps)",
+                "av:cannonfodder50fps",
+                2026,
+                "Virgin",
+            ),
+            game("Tetris (Mirrorsoft)", "hol:1358", 1987, "Mirrorsoft"),
+            game("Tetris (Infogrames)", "hol:1359", 1988, "Infogrames"),
+            game("Civilization", "hol:3030", 1991, "MicroProse"),
+            game(
+                "Dune II: The Building of a Dynasty",
+                "hol:440",
+                1993,
+                "Virgin",
+            ),
+        ])));
+        for (file, title) in [
+            ("Bloodwych (1989)(Image Works).adf", "Bloodwych"),
+            (
+                "Cannon Fodder (1993)(Virgin)(Disk 1 of 3).adf",
+                "Cannon Fodder",
+            ),
+            ("Tetris (1988)(Mirrorsoft).adf", "Tetris (Mirrorsoft)"),
+            (
+                "Sid Meier's Civilization (1992)(MicroProse)(Disk 1 of 4).adf",
+                "Civilization",
+            ),
+            (
+                "Dune II - The Battle for Arrakis (1993)(Virgin)(Disk 1 of 3).adf",
+                "Dune II: The Building of a Dynasty",
+            ),
+        ] {
+            assert_eq!(sure(&matcher, &clues(file)).0, title, "{file}");
+        }
+        assert_eq!(Matcher::unowned("Sid Meier's Pirates!"), Some("Pirates!"));
+        assert_eq!(Matcher::unowned("Dragon's Lair"), None);
     }
 
     #[test]
