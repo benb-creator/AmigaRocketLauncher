@@ -378,7 +378,7 @@ impl Settings {
                     Motion::Full,
                     vec![Motion::Full, Motion::Reduced],
                 ),
-                sounds: Setting::new("screen.sounds", true, on_off.clone()),
+                sounds: Setting::new("screen.sounds", false, on_off.clone()),
                 hints: Setting::new("screen.hints", true, on_off),
             },
             system: SystemSettings {
@@ -665,15 +665,15 @@ mod tests {
         assert_eq!(settings.screen.fit.value().get(), 0);
         assert!(settings.library.fetch_new.value().get());
 
-        settings.screen.sounds.set(false);
         settings.screen.sounds.set(true);
         settings.screen.sounds.set(false);
+        settings.screen.sounds.set(true);
         turn.flush();
         jobs.shutdown();
         let stored: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
         let expected = serde_json::json!({"format": 1, "settings": {
-            "later.key": "x", "screen.motion": "reduced", "screen.sounds": "off"
+            "later.key": "x", "screen.motion": "reduced", "screen.sounds": "on"
         }});
         assert_eq!(stored, expected);
     }

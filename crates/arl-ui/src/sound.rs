@@ -1,50 +1,24 @@
-//! The four UI sounds of `ux.md` 1.7 (move, select, back, launch): short, quiet tones made at start,
-//! so no sound files ship.
+//! The UI sound of `ux.md` 1.7: a short, quiet tone when a game starts, made at start, so no
+//! sound files ship. Moving the focus, selecting and going back make no sound (`decisions.md`).
 
 use std::f32::consts::TAU;
 
-use crate::{Action, Display, SoundId};
+use crate::{Display, SoundId};
 
 /// A UI sound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sound {
-    Move,
-    Select,
-    Back,
     Launch,
 }
 
 impl Sound {
-    const ALL: [Sound; 4] = [Sound::Move, Sound::Select, Sound::Back, Sound::Launch];
-
-    /// The sound of an action, if it has one.
-    pub fn of(action: &Action) -> Option<Sound> {
-        match action {
-            Action::Up
-            | Action::Down
-            | Action::Left
-            | Action::Right
-            | Action::PreviousSection
-            | Action::NextSection
-            | Action::PageUp
-            | Action::PageDown
-            | Action::First
-            | Action::Last
-            | Action::Wheel(_) => Some(Sound::Move),
-            Action::Accept | Action::Click => Some(Sound::Select),
-            Action::Back => Some(Sound::Back),
-            _ => None,
-        }
-    }
+    const ALL: [Sound; 1] = [Sound::Launch];
 
     /// A tone gliding from one pitch to another while it fades out, as a WAV file: 16-bit PCM, mono.
     fn wav(self) -> Vec<u8> {
         const RATE: u32 = 22_050;
         // From and to in Hz, milliseconds, volume.
         let (from, to, ms, volume) = match self {
-            Sound::Move => (1320.0, 1320.0, 30, 0.10),
-            Sound::Select => (880.0, 1320.0, 70, 0.16),
-            Sound::Back => (660.0, 440.0, 70, 0.16),
             Sound::Launch => (330.0, 1320.0, 400, 0.18),
         };
         let count = RATE * ms / 1000;
@@ -80,7 +54,7 @@ impl Sound {
 /// The UI sounds loaded into a display; the display keeps them across `release` and `acquire`.
 pub struct Sounds {
     /// In the order of `Sound::ALL`; none where the display could not load one.
-    ids: [Option<SoundId>; 4],
+    ids: [Option<SoundId>; 1],
 }
 
 impl Sounds {
@@ -121,12 +95,7 @@ mod tests {
         let mut display = HeadlessDisplay::new(1280, 720);
         let probe = display.probe();
         let sounds = Sounds::new(&mut display);
-        sounds.play(&mut display, Sound::Select);
-        sounds.play(&mut display, Sound::Back);
-        let played = probe.played();
-        assert_eq!(played.len(), 2);
-        assert_ne!(played[0], played[1]);
-        assert_eq!(Sound::of(&Action::Down), Some(Sound::Move));
-        assert_eq!(Sound::of(&Action::Point(1.0, 1.0)), None);
+        sounds.play(&mut display, Sound::Launch);
+        assert_eq!(probe.played().len(), 1);
     }
 }

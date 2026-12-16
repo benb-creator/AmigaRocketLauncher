@@ -481,7 +481,7 @@ mod tests {
         assert_eq!(settings.library.download_target.value().get(), Some(stick));
         assert_eq!(settings.library.device_folders.value().get(), folders);
         assert!(
-            settings.screen.sounds.value().get(),
+            !settings.screen.sounds.value().get(),
             "an unchanged setting keeps its default"
         );
         assert_eq!(app.session().focused(), focused);

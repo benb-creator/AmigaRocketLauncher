@@ -1564,13 +1564,14 @@ pub(crate) mod tests {
         );
         let root = bench.ui.scene().root();
         assert_eq!(bench.ui.scene().get(root).unwrap().scale, 0.97);
-        assert_eq!(bench.probe.played().len(), 1, "the sound of moving");
+        assert!(!settings.screen.sounds.value().get(), "sounds are off");
 
-        settings.screen.sounds.set(false);
+        // Moving the focus makes no sound, also with sounds on.
+        settings.screen.sounds.set(true);
         bench
             .probe
             .add_input([key(true), key(false), InputEvent::Quit]);
         bench.ui.run().unwrap();
-        assert_eq!(bench.probe.played().len(), 1, "no sound while they are off");
+        assert!(bench.probe.played().is_empty());
     }
 }

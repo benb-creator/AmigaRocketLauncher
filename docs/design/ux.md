@@ -107,7 +107,7 @@ After 20 s without input in the Library, unfocused tiles dim to 55 %; any input 
 
 - Icons: one set of outline icons on a 24 grid, drawn 36 high as tinted textures (28 in text lines, chips and badges; 96 in empty states). Files, names and uses: `icons/README.md`.
 - **Hint bar:** bottom left, meta size, `text-dim`: button glyph + word for the actions of the focused element. Glyphs follow the device used last (THEGAMEPAD, Xbox-style pad, key caps; `icons/README.md` 3). One hint bar for the whole screen; overlays replace its content.
-- Sound: four short UI sounds (move, select, back, launch), quiet, on by default, switchable in Settings.
+- Sound: one short, quiet sound when a game starts, off by default (Settings › UI sounds). Moving the focus, selecting, clicking and going back make no sound (`decisions.md`).
 
 ## 2. Screens and navigation
 
@@ -334,7 +334,7 @@ Full screen: sections left (rows 56), options right. No accounts, logins or keys
 | Online | Each online source on/off with its licence note · Game-info sources on/off · Update online lists (weekly / only by hand) |
 | Emulation | Kickstart ROMs found (version, where) + "Check again" + "Get ROMs" (2.11) · Picture: sharp pixels / fill screen · Defaults for games without own settings |
 | Controllers | Connected controllers · Test · Remap buttons · Confirm with bottom or right button |
-| Screen and sound | Full screen / window (desktop) · Screen fit 0–5 % · Motion: full / reduced · UI sounds · Button hints on/off |
+| Screen and sound | Full screen / window (desktop) · Screen fit 0–5 % · Motion: full / reduced · UI sounds (off) · Button hints on/off |
 | System | Language · Storage used per drive · About: version, licences (Amiberry GPL-3 with source link, fonts, others), credits for the game-info sources, WHDLoad note · Show log |
 
 ### 2.10 First start and empty states – `first-start.svg`

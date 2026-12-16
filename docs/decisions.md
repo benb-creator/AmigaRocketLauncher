@@ -45,6 +45,10 @@ Decisions by the user, and defaults that the user has not objected to. Design an
 - **No user registration, ever.** API keys and permissions are obtained once by the developer and ship with the app (where the service's terms allow it).
 - **System disks are not in the library** (default, 2026-12-16). Amiga Forever's OS disks (`amiga-os-*-workbench.adf`, `-extras`, `-fonts`, `-install`, `-locale`, `-storage`, `af-boot.adf`, `aros-*-boot.adf`) and Workbench disks and hard files (`workbench-311.hdf`, `Workbench1.3.adf`) are recognised by their names and left out: they are no games, and "Apps and demos" (`ux.md` 2.2) holds only applications, demos and disk magazines. A library that listed them loses them at its next scan. ROM files (`aros-rom.bin`, Kickstarts) are never games.
 
+## Interface
+
+- **No click sounds** (user, 2026-12-16: "remove that 'blop' sound every time I click something"). Moving the focus, selecting, clicking and going back make no sound, with keys, pad or mouse. The only UI sound left is the short one when a game starts; Settings › UI sounds (`screen.sounds`) switches it and is off by default.
+
 ## Language
 
 - **Rust** (decided 2026-12-16): it is clearly the better choice for THEA1200 and THEA500 Mini (32-bit ARM, old kernel/glibc, little RAM), where Node.js can't run. See `docs/research/rust-option.md`.

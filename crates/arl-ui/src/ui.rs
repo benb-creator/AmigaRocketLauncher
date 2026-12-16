@@ -226,9 +226,6 @@ impl Ui {
                 if action == Action::Quit {
                     return Ok(Ending::Quit);
                 }
-                if let Some(sound) = Sound::of(&action) {
-                    self.play(sound);
-                }
                 if let Some(navigator) = &mut navigator {
                     navigator.act(&action, self);
                 }
