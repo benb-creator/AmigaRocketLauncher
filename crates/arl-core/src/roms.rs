@@ -51,8 +51,9 @@ impl Roms {
 
     /// Searches this device at once, each stick when it joins `Library::sources()`, this device
     /// again when the ROM folder of the settings changes; a stick that leaves takes its ROMs along.
-    /// Without a ROM folder, the game folders are looked through for one, at once and when they
-    /// change.
+    /// Without a ROM folder, the game folders are looked through for one when they change, so a
+    /// ROM folder the user removed stays removed. On a desktop only the places the user chose are
+    /// searched: the ROM folder, the game folders and the sticks in use.
     pub fn with_table(ctx: &Context, table: RomTable) -> Rc<Roms> {
         let roms = Rc::new_cyclic(|this: &Weak<Roms>| {
             let mut subscriptions = Subscriptions::default();
@@ -103,7 +104,6 @@ impl Roms {
             }
         });
         roms.search_all();
-        roms.walk();
         roms
     }
 
@@ -183,11 +183,17 @@ impl Roms {
 
     fn search_device(&self) {
         let environment = &self.ctx.environment;
+        // A desktop uses only what the user chose (decision "Only the folders the user selected").
+        let own = (environment.platform.capabilities().kiosk).then(|| {
+            (
+                environment.paths.data.join("roms"),
+                environment.platform.clone(),
+            )
+        });
         self.search(
             SourceId::Device,
             Places::Device {
-                roms: environment.paths.data.join("roms"),
-                platform: environment.platform.clone(),
+                own,
                 chosen: self.ctx.settings.emulation.rom_folder.value().get(),
             },
         );
@@ -423,11 +429,10 @@ impl Roms {
 enum Places {
     /// The root of a stick.
     Stick(Arc<Path>),
-    /// `<data>/roms`, the platform's ROM folders (Amiga Forever, Amiberry), the folder of the
-    /// settings or the first folder below it with Kickstarts.
+    /// On a kiosk, `<data>/roms` and the platform's ROM folders (Amiga Forever, Amiberry); the
+    /// folder of the settings or the first folder below it with Kickstarts.
     Device {
-        roms: PathBuf,
-        platform: Arc<dyn Platform>,
+        own: Option<(PathBuf, Arc<dyn Platform>)>,
         chosen: Option<PathBuf>,
     },
 }
@@ -475,7 +480,11 @@ impl RomSearch {
                     })
                     .collect()
             }
-            Places::Device { roms, platform, .. } => {
+            Places::Device { own: None, .. } => Vec::new(),
+            Places::Device {
+                own: Some((roms, platform)),
+                ..
+            } => {
                 let mut folders: Vec<(PathBuf, bool)> = Vec::new();
                 for folder in iter::once(roms.clone()).chain(platform.rom_folders()) {
                     if !folders.iter().any(|(known, _)| *known == folder) {
@@ -648,7 +657,7 @@ mod tests {
         AmigaModel, Kickstart, KickstartVersion, MachineProfile, RomIdentity, StickId,
     };
     use arl_observable::Subscription;
-    use arl_platform::FakePlatform;
+    use arl_platform::{Capabilities, FakePlatform};
     use arl_testkit::{RomBuilder, RomKey, StickTree};
 
     use super::*;
@@ -700,10 +709,14 @@ mod tests {
         RomTable::new(roms.iter().map(|rom| rom.identity.clone()).collect())
     }
 
-    /// A context on a fake platform whose ROM folders are `rom_folders` below the home, with a
-    /// database in memory.
+    /// A context on a kiosk's fake platform whose ROM folders are `rom_folders` below the home,
+    /// with a database in memory.
     fn context(home: &TestHome, rom_folders: &[&str]) -> Context {
         let platform = Arc::new(FakePlatform::new(home.path()));
+        platform.set_capabilities(Capabilities {
+            kiosk: true,
+            ..platform.capabilities()
+        });
         platform.set_rom_folders(
             rom_folders
                 .iter()
@@ -757,6 +770,34 @@ mod tests {
             move |notice: &Notice| notices.borrow_mut().push(notice.clone())
         });
         (notices, subscription)
+    }
+
+    #[test]
+    fn a_desktop_searches_only_the_rom_folder_the_user_chose() {
+        let [.., ks30, _, ks31] = test_roms();
+        let home = TestHome::new("roms-desktop");
+        let files = StickTree::at(home.path());
+        files.add_file("data/roms/kick39106.A1200", &ks30.file);
+        files.add_file("Amiberry/ROMs/kick39106.A1200", &ks30.file);
+        files.add_file("mine/kick40068.A1200", &ks31.file);
+        let platform = Arc::new(FakePlatform::new(home.path()));
+        platform.set_rom_folders(vec![home.path().join("Amiberry/ROMs")]);
+        let ctx = Context::new(Environment {
+            platform,
+            ..Environment::for_tests(home.path())
+        });
+        ctx.db
+            .open(None, |opened| opened.expect("a database in memory"));
+        let roms = Roms::with_table(&ctx, table(&test_roms()));
+        settle(&ctx, &roms);
+        assert!(
+            ctx.roms.list().is_empty(),
+            "nothing the user did not choose"
+        );
+        let mine = home.path().join("mine");
+        ctx.settings.emulation.rom_folder.set(Some(mine));
+        settle(&ctx, &roms);
+        assert_eq!(paths(&ctx), [files.path("mine/kick40068.A1200")]);
     }
 
     #[test]

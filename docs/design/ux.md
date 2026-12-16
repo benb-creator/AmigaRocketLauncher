@@ -239,7 +239,7 @@ Right panel, 600 wide. The one place that sets what the wall shows; the former B
 - Focus when the Browse by list opens: the current tree. Opened with the More tab while the current tree has a tab on screen: the first tree without one. Opened with the More tab, the list is the panel's only level: B closes the panel and the focus is on More again.
 - Inside one filter the ticked values are alternatives (or); different filters combine (and). Every value shows how many games would remain.
 - Switch, sources and filters are global: they apply in every tree and survive a restart. The amber number on the View button is always visible. Exception: in the Folders tree every connected source is listed, ticked or not.
-- First time the switch goes to "Local + Online": dialog "Show online games? Free and licensed games from Amigaland, archive.org, Aminet, … are listed. A game is downloaded only when you choose it, and saved to your stick." [Turn on] [Not now].
+- The switch to "Local + Online" takes effect at once, with no dialog first (user, 2026-12-16: "don't warn before 'online'"). The online lists are fetched only once it was on.
 
 **Index (alphabet jump).** A section list that follows the sort: letters (`#`, A–Z) for titles, years for year sorts, star bands for rating, "Today / This week / This month / Earlier" for date sorts; none for "Most played". Only sections that exist are listed. L / R jump to the previous / next section. While jumping, a transient index bar (96 wide, at the right edge inside the safe area, over a `bg` 92 % strip) shows all sections with the current one in amber, and a bubble in the screen centre shows the target ("M", "1991") in Barlow Condensed 160. With the mouse, the bar appears when the pointer is within 96 of the right edge; clicking a section jumps.
 
@@ -337,17 +337,17 @@ Full screen: sections left (rows 56), options right. No accounts, logins or keys
 
 **Splash:** word mark on `bg`, at least 600 ms, until the database is open.
 
-**First start** appears once, and again at any start while ROMs or games are missing. Cards have a state icon (tick `ok`, warning `accent`, progress ring) and are as high as their text; [Start browsing] is always enabled: "You can browse now. ROMs are needed to play."
+**First start** appears once, and again at any start while ROMs or games are missing. Cards have a state icon (tick `ok`, warning `accent`, progress ring) and are as high as their text; [Start browsing] is always enabled. Beside it, only while no Kickstart ROM is found (not while ROMs are looked for, not once they are found): "You can browse now. ROMs are needed to play."
 
 On a desktop (not a kiosk) it is one page, "Where are your Amiga games?":
 
 | Card | States |
 |---|---|
-| Game folders | The folders' names, or "No folder chosen yet"; [Choose folder …] (the system's folder dialog, several folders; without one, a line to type the path in). Below, live while the page shows: "176 games in 2 folders and 1 stick so far · scanning" with the scan bar (sticks in use count too) |
+| Game folders | The folders' names, or "No folder chosen yet"; [Choose folder …] (the system's folder dialog, several folders; without one, a line to type the path in). Below, live while the page shows: "176 games in 2 folders and 1 stick so far · scanning" with the scan bar (the sticks the user chose count too). Before anything is chosen, no count and no bar: nothing is scanned |
 | Kickstart ROMs | Looking: "Looking for ROMs in your game folders …" · Found: tick, "Kickstart 1.3 and 3.1 found in ~/Games/Amiga/ROMs", [Change …] · None: warning, "No Kickstart ROM found", [Choose folder …] [Get ROMs] |
-| Online games | Toggle, as below |
+| Online games | Toggle with the source names; it turns at once, no question first |
 
-Right after a game folder is chosen (and at the start while there is no ROM folder), a quick look through the game folders for Kickstarts: breadth first, at most 4 levels, 2000 folders and 1.5 s, no hidden folders, no archives, Amiga Forever's encoded ROMs with `rom.key`. The first folder with a Kickstart becomes the ROM folder, unless the user has chosen one: a choice always wins. Kickstarts the game scan finds in the game folders do the same later. Nothing waits for the look.
+Right after a game folder is chosen, a quick look through the game folders for Kickstarts: breadth first, at most 4 levels, 2000 folders and 1.5 s, no hidden folders, no archives, Amiga Forever's encoded ROMs with `rom.key`. The first folder with a Kickstart becomes the ROM folder, unless the user has chosen one: a choice always wins. Kickstarts the game scan finds in the game folders do the same later. Nothing waits for the look.
 
 On a kiosk, three cards:
 
@@ -357,7 +357,7 @@ On a kiosk, three cards:
 | Games on your drives | One line above the scan bar: one drive by name with its games so far ("USB · GAMES-1: 1,204 games so far, still scanning …"), several as a total ("12 games on 3 drives so far · scanning 2 drives") · None: "Insert a USB stick with Amiga games" |
 | Online games | Toggle, off by default, with the source names |
 
-[Start browsing] is focused and always enabled: "You can browse now. ROMs are needed to play."
+[Start browsing] is focused and always enabled, with the line about ROMs as above.
 
 Local folders are never called "this device": one game folder is shown by its name ("Amiga games"), several as "Your folders"; Settings and the details page show their paths, with `~` for the home folder.
 
@@ -391,7 +391,7 @@ Browsing and downloading work without ROMs.
 
 | Event | UI |
 |---|---|
-| Inserted, not chosen (desktop) | A stick without ARL's marker is not read or written: toast "PHOTO is left untouched" with "Look for games on PHOTO" (a click; also a row in Settings › Library). Chosen once, it gets the marker and is used whenever it comes. Settings › Library › "Look for games on all USB sticks" (on for a kiosk) uses every stick |
+| Inserted, not chosen (desktop) | A USB stick the user has not chosen is not read or written, marker or not: toast "PHOTO is left untouched" with "Look for games on PHOTO" (a click; also a row in Settings › Library). Chosen once, it is used whenever it comes and listed under Settings › Library › Game folders, where it can be removed. Fixed drives and host mounts (other partitions, /mnt, /media) are never offered: only a folder the user adds. Settings › Library › "Look for games on all USB sticks" uses every stick (and lists each) |
 | Inserted | Toast "GAMES-2 connected – scanning". Known games appear at once, new ones as they are found; a 3-high amber line under the top bar (y 120–123, above the location line) shows scan progress; toast at the end "GAMES-2: 412 games, 37 new" |
 | Removed | Toast "GAMES-2 removed – 412 games hidden"; its tiles fade out, the grid closes up. On Details of such a game: dialog "The stick with this game was removed" [OK] → Library |
 | Removed while writing or downloading | Dialog "GAMES-2 was removed while saving. The last download may be incomplete." [OK]; the download is marked failed |
@@ -529,7 +529,7 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 - Per source: id, kind (your game folders, USB stick, online), name (stick label), state (connected, scanning with progress, ready, offline, error with reason), writable, free space, number of games, ticked by the user, is download target. Online sources also: licence note, age of the list, on/off.
 - Events: source added, source removed, ROMs found on a source.
 - Commands: tick / untick, eject (result: done or busy with reason), rescan, set download target.
-- The switch Local / Local + Online as a settable value, and whether the user has confirmed online games once.
+- The switch Local / Local + Online as a settable value, and whether online games were on once (the lists are fetched only then).
 
 **Category trees**
 - List of trees (2.2) with id, name, icon id, number of games under the current switch, sources and filters.

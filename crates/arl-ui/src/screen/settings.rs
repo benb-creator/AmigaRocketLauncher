@@ -8,6 +8,7 @@ use arl_core::{AnySetting, App, SettingText, SettingValue, Settings};
 use arl_media::text::Fit;
 use arl_model::{
     KickstartRom, Language, MachineProfile, ProviderId, RomRole, Source, SourceId, SourceKind,
+    StickId,
 };
 use arl_observable::{List, Subscriptions};
 
@@ -128,7 +129,10 @@ enum Act {
     RemoveFolder(PathBuf),
     /// Scans an offered stick.
     UseStick(Rc<Source>),
+    /// Takes a stick off the chosen ones.
+    DropStick(StickId),
     RomFolder,
+    RemoveRomFolder,
     /// An online source on or off.
     Source(Rc<Source>),
     /// A game-info source on or off, by its id.
@@ -380,12 +384,22 @@ impl SettingsScreen {
                         Act::RemoveFolder(folder.clone()),
                     )
                 }));
-                if folders.is_empty() {
+                // A desktop's sticks in use: the user chose each.
+                let sticks = settings.library.chosen_sticks.value().get();
+                let kiosk = self.app.capabilities().kiosk;
+                if !kiosk {
+                    lines.extend(sticks.iter().map(|stick| {
+                        let name = texts.fill(Word::UsbNamed, &[&stick.name]);
+                        let remove = texts.get(Word::Remove).to_string();
+                        Line::row(&name, remove, Act::DropStick(stick.id))
+                    }));
+                }
+                if folders.is_empty() && (kiosk || sticks.is_empty()) {
                     lines.push(Line::note(texts.get(Word::NoGameFolder).into()));
                 }
                 lines.push(command(Word::AddFolder, Act::AddFolder));
                 // A kiosk scans every stick; a desktop only those the user chose.
-                if !self.app.capabilities().kiosk {
+                if !kiosk {
                     lines.push(setting(Word::AllSticks, |settings| {
                         &settings.library.all_sticks
                     }));
@@ -429,24 +443,32 @@ impl SettingsScreen {
                 }
                 lines
             }
-            Section::Emulation => vec![
-                heading(Word::KickstartRoms),
-                Line::note(self.roms_found()),
-                command(Word::CheckAgain, Act::CheckAgain),
-                command(Word::GetRoms, Act::GetRoms),
-                Line::row(
-                    texts.get(Word::RomFolder),
-                    (settings.emulation.rom_folder.value().get()).map_or_else(
-                        || texts.get(Word::NoFolder).into(),
-                        |folder| Texts::path(&folder),
+            Section::Emulation => {
+                let folder = settings.emulation.rom_folder.value().get();
+                let mut lines = vec![
+                    heading(Word::KickstartRoms),
+                    Line::note(self.roms_found()),
+                    command(Word::CheckAgain, Act::CheckAgain),
+                    command(Word::GetRoms, Act::GetRoms),
+                    Line::row(
+                        texts.get(Word::RomFolder),
+                        folder.as_ref().map_or_else(
+                            || texts.get(Word::NoFolder).into(),
+                            |folder| Texts::path(folder),
+                        ),
+                        Act::RomFolder,
                     ),
-                    Act::RomFolder,
-                ),
-                setting(Word::Picture, |settings| &settings.emulation.picture),
-                heading(Word::GameDefaults),
-                setting(Word::AmigaModel, |settings| &settings.emulation.machine),
-                setting(Word::Video, |settings| &settings.emulation.video),
-            ],
+                    setting(Word::Picture, |settings| &settings.emulation.picture),
+                    heading(Word::GameDefaults),
+                    setting(Word::AmigaModel, |settings| &settings.emulation.machine),
+                    setting(Word::Video, |settings| &settings.emulation.video),
+                ];
+                // The ROM folder can be given up, as each place ARL uses.
+                if folder.is_some() {
+                    lines.insert(5, command(Word::RemoveRomFolder, Act::RemoveRomFolder));
+                }
+                lines
+            }
             Section::Controllers => {
                 let pads = ui.gamepads();
                 let names: Vec<&str> = pads.iter().map(|pad| pad.name.as_str()).collect();
@@ -699,6 +721,8 @@ impl SettingsScreen {
                 );
             }
             Act::UseStick(stick) => self.app.sources().use_stick(&stick),
+            Act::DropStick(id) => self.app.sources().drop_stick(&id),
+            Act::RemoveRomFolder => settings.emulation.rom_folder.set(None),
             Act::Source(source) => {
                 let off = settings.online.sources_off.value().get();
                 let on = matches!(source.id(), SourceId::Online(key) if !off.contains(key));
@@ -1056,7 +1080,7 @@ pub(crate) mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use arl_core::{Environment, Motion, Startup};
+    use arl_core::{ChosenStick, Environment, Motion, Startup};
     use arl_model::{OnlineKey, StickId};
     use arl_platform::{Capabilities, FakePlatform, Platform};
 
@@ -1197,6 +1221,43 @@ pub(crate) mod tests {
         let at = row(&screen, |act| matches!(act, Act::AddFolder));
         screen.choose(&mut bench.ui, at);
         assert!(matches!(screen.next(&mut bench.ui), Transition::Open(_)));
+
+        // A chosen stick is listed, also while it is out, and can be taken off.
+        let id = StickId([3; 16]);
+        let stick = ChosenStick {
+            id,
+            name: "GAMES-1".into(),
+        };
+        app.settings().library.chosen_sticks.set(Arc::from([stick]));
+        bench.pass(&mut screen);
+        let at = row(&screen, |act| matches!(act, Act::DropStick(_)));
+        assert_eq!(screen.lines[at].text, "USB · GAMES-1");
+        screen.choose(&mut bench.ui, at);
+        assert!(
+            app.settings()
+                .library
+                .chosen_sticks
+                .value()
+                .get()
+                .is_empty()
+        );
+
+        // The ROM folder too can be given up.
+        screen.act(&Action::Left, &mut bench.ui);
+        screen.act(&Action::Down, &mut bench.ui);
+        screen.act(&Action::Down, &mut bench.ui);
+        assert_eq!(screen.section(), Section::Emulation);
+        let removing = |screen: &SettingsScreen| {
+            (screen.lines.iter()).any(|line| matches!(line.kind, Kind::Row(Act::RemoveRomFolder)))
+        };
+        assert!(!removing(&screen));
+        app.settings().emulation.rom_folder.set(Some(bench.home()));
+        bench.pass(&mut screen);
+        let at = row(&screen, |act| matches!(act, Act::RemoveRomFolder));
+        screen.choose(&mut bench.ui, at);
+        assert_eq!(app.settings().emulation.rom_folder.value().get(), None);
+        bench.pass(&mut screen);
+        assert!(!removing(&screen));
     }
 
     #[test]

@@ -6,10 +6,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use arl_model::{Source, SourceChange, SourceId, SourceKind, Timestamp};
+use arl_model::{Source, SourceChange, SourceId, SourceKind, StickId, Timestamp};
 use arl_observable::{List, Observable, ObservableVec};
 use arl_platform::{PlatformError, VolumeEvent, VolumeInfo, VolumeWatcher};
 use arl_store::StoreError;
@@ -17,7 +16,9 @@ use arl_store::db::SourceRow;
 use arl_store::stick::{Mounted, MountedSticks, StickIdentity, StickVolume};
 
 use crate::sync::{LibrarySync, Scan, ScanOrder};
-use crate::{Context, DatabasePlace, JobKind, JobSubject, Notice, NoticeAction, NoticeKind};
+use crate::{
+    ChosenStick, Context, DatabasePlace, JobKind, JobSubject, Notice, NoticeAction, NoticeKind,
+};
 
 /// This device, the sticks and the online sources; turns volumes into sources and scans them.
 pub struct Sources {
@@ -32,8 +33,8 @@ pub struct Sources {
     database: RefCell<Option<SourceId>>,
     /// Sticks put in that are not scanned until the user chooses them; not in the library.
     offered: Rc<ObservableVec<Rc<Source>>>,
-    /// The identity of each offered stick.
-    waiting: RefCell<Vec<(Rc<Source>, StickIdentity)>>,
+    /// The serial of each offered stick, for its row once chosen.
+    waiting: RefCell<Vec<(Rc<Source>, Option<String>)>>,
     this: Weak<Sources>,
 }
 
@@ -72,14 +73,13 @@ impl Sources {
         self.ctx.library.sources()
     }
 
-    /// Sticks put in that are not scanned until `use_stick` (a desktop with `all_sticks` off): a stick
-    /// without ARL's marker that the user has not chosen. They are not in the library.
+    /// USB sticks put in that a desktop does not use until the user chooses them (`use_stick`):
+    /// nothing on them is read or written. They are not in the library.
     pub fn offered(&self) -> &Rc<ObservableVec<Rc<Source>>> {
         &self.offered
     }
 
-    /// Scans an offered stick, now and whenever it comes again: it gets ARL's marker (when it is
-    /// writable) and its id is remembered (`chosen_sticks`).
+    /// Scans an offered stick, now and whenever it comes again (`chosen_sticks`).
     pub fn use_stick(&self, source: &Rc<Source>) {
         let mut waiting = self.waiting.borrow_mut();
         let Some(at) = waiting
@@ -88,24 +88,59 @@ impl Sources {
         else {
             return;
         };
-        let (source, mut stick) = waiting.remove(at);
+        let (source, serial) = waiting.remove(at);
         drop(waiting);
         self.offered.remove(&source);
-        let chosen = &self.ctx.settings.library.chosen_sticks;
-        let mut ids = chosen.value().get().to_vec();
-        if !ids.contains(&stick.id) {
-            ids.push(stick.id);
-            chosen.set(ids.into());
-        }
-        if !stick.volume.read_only
-            && let Err(error) = stick.mark(Timestamp(self.ctx.environment.clock.now()))
-        {
-            log::warn!("no marker on {}: {error}", stick.volume.mount.display());
-        }
-        self.connect(source.clone(), stick.volume.serial);
+        self.choose(&source);
+        self.connect(source.clone(), serial);
         self.tell(NoticeKind::SourceConnected {
             name: source.name(),
         });
+    }
+
+    /// Puts a stick among the chosen ones, under its name now.
+    fn choose(&self, source: &Source) {
+        let SourceId::Stick(id) = source.id() else {
+            return;
+        };
+        let chosen = &self.ctx.settings.library.chosen_sticks;
+        let mut sticks = chosen.value().get().to_vec();
+        sticks.retain(|stick| stick.id != *id);
+        sticks.push(ChosenStick {
+            id: *id,
+            name: source.name(),
+        });
+        chosen.set(sticks.into());
+    }
+
+    /// The user takes a stick off the chosen ones: it is not used any more; when it is in, it
+    /// leaves the library with its games and is offered again.
+    pub fn drop_stick(&self, id: &StickId) {
+        let chosen = &self.ctx.settings.library.chosen_sticks;
+        let sticks = chosen.value().get();
+        chosen.set(
+            sticks
+                .iter()
+                .filter(|stick| stick.id != *id)
+                .cloned()
+                .collect(),
+        );
+        let id = SourceId::Stick(*id);
+        let sources = self.list().snapshot();
+        let Some(source) = sources.iter().find(|source| *source.id() == id) else {
+            return;
+        };
+        let serial = self
+            .rows
+            .borrow()
+            .get(&id)
+            .and_then(|row| row.serial.clone());
+        let offer = Source::new(id, SourceKind::Stick, source.name(), source.root(), None);
+        offer.set_writable(source.writable());
+        offer.set_free_space(source.free_space());
+        self.disconnect(source);
+        self.waiting.borrow_mut().push((offer.clone(), serial));
+        self.offered.push(offer);
     }
 
     /// Refused with the reason while a job works on the source or its files are being written.
@@ -297,13 +332,16 @@ impl Sources {
         let clock = self.ctx.environment.clock.clone();
         let mut sticks = MountedSticks::new();
         let platform = self.ctx.environment.platform.clone();
-        // New sticks get a marker while every stick is scanned (`all_sticks`).
-        let all = self.ctx.settings.library.all_sticks.value();
-        let marking = Arc::new(AtomicBool::new(all.get()));
-        let watched = marking.clone();
+        // A kiosk marks its sticks; a desktop neither reads nor writes anything on a stick the user
+        // did not choose, and takes no fixed drive for a stick.
+        let kiosk = platform.capabilities().kiosk;
+        sticks.set_markers(kiosk);
         let watcher = VolumeWatcher::start(platform, INTERVAL, move |event| {
-            sticks.set_marking(watched.load(Ordering::Relaxed));
             feed.send(match event {
+                // Passed by as if it went, which also ends the start-up's wait for it.
+                VolumeEvent::Added(volume) if !kiosk && !volume.removable => {
+                    Arrival::Removed(volume.mount)
+                }
                 VolumeEvent::Added(volume) => {
                     let stick = StickVolume {
                         mount: volume.mount.clone(),
@@ -325,11 +363,11 @@ impl Sources {
         *self.watcher.borrow_mut() = Some(watcher);
         // Every stick from now on: the offered ones too.
         let this = self.this.clone();
+        let all = self.ctx.settings.library.all_sticks.value();
         all.changed().attach(move |all: &bool| {
             let Some(sources) = this.upgrade() else {
                 return;
             };
-            marking.store(*all, Ordering::Relaxed);
             if *all {
                 for source in sources.offered.snapshot() {
                     sources.use_stick(&source);
@@ -351,11 +389,16 @@ impl Sources {
                 }
                 let stick = mounted.stick;
                 let settings = &self.ctx.settings.library;
-                let chosen = stick.marker.is_some()
-                    || settings.all_sticks.value().get()
-                    || settings.chosen_sticks.value().get().contains(&stick.id);
-                if chosen {
+                let listed = (settings.chosen_sticks.value().get())
+                    .iter()
+                    .any(|chosen| chosen.id == stick.id);
+                let all = settings.all_sticks.value().get();
+                if stick.marker.is_some() || all || listed {
                     let source = self.add_stick(stick, Some(volume.free));
+                    // A desktop lists every stick it uses, also those of "all sticks".
+                    if !listed && !self.ctx.environment.platform.capabilities().kiosk {
+                        self.choose(&source);
+                    }
                     self.tell(NoticeKind::SourceConnected {
                         name: source.name(),
                     });
@@ -412,7 +455,9 @@ impl Sources {
     /// Lists a stick the user has not chosen and asks whether to look for games on it.
     fn offer(&self, stick: StickIdentity, free: Option<u64>) {
         let source = Self::stick_source(&stick, free);
-        self.waiting.borrow_mut().push((source.clone(), stick));
+        self.waiting
+            .borrow_mut()
+            .push((source.clone(), stick.volume.serial));
         self.offered.push(source.clone());
         self.ctx.notices.emit(Notice {
             kind: NoticeKind::StickOffered {
@@ -782,13 +827,12 @@ mod tests {
             FakePlatform::stick(&self.stick, "GAMES")
         }
 
-        /// A run with these volumes mounted at its start, whose scans of the stick report the
-        /// script once the gate is open.
-        fn start(
+        /// A run on a desktop with these volumes mounted at its start; scans of the stick report
+        /// the script.
+        fn desktop(
             &self,
             volumes: Vec<VolumeInfo>,
             script: Script,
-            gate: &Arc<Gate>,
         ) -> (Rc<App>, Arc<FakePlatform>) {
             let platform = Arc::new(FakePlatform::new(self.home.path()));
             platform.set_volumes(volumes);
@@ -797,8 +841,38 @@ mod tests {
                 database: DatabasePlace::File(self.database.clone()),
                 ..Environment::for_tests(self.home.path())
             });
-            // Sticks without ARL's marker are scanned, as on a kiosk.
-            app.settings().library.all_sticks.set(true);
+            let root = self.stick.clone();
+            app.sources().set_scanner(move |order| {
+                Scan::new(Scripted {
+                    order,
+                    root: root.clone(),
+                    script: script.clone(),
+                    gate: Gate::opened(),
+                })
+            });
+            (app, platform)
+        }
+
+        /// A run on a kiosk with these volumes mounted at its start, whose scans of the stick
+        /// report the script once the gate is open.
+        fn start(
+            &self,
+            volumes: Vec<VolumeInfo>,
+            script: Script,
+            gate: &Arc<Gate>,
+        ) -> (Rc<App>, Arc<FakePlatform>) {
+            let platform = Arc::new(FakePlatform::new(self.home.path()));
+            platform.set_volumes(volumes);
+            // A kiosk: every stick is scanned and gets ARL's marker.
+            platform.set_capabilities(Capabilities {
+                kiosk: true,
+                ..platform.capabilities()
+            });
+            let app = App::new(Environment {
+                platform: platform.clone(),
+                database: DatabasePlace::File(self.database.clone()),
+                ..Environment::for_tests(self.home.path())
+            });
             let (root, gate) = (self.stick.clone(), gate.clone());
             app.sources().set_scanner(move |order| {
                 Scan::new(Scripted {
@@ -970,42 +1044,81 @@ mod tests {
     }
 
     #[test]
-    fn on_a_desktop_a_stick_without_marker_waits_until_chosen() {
+    fn on_a_desktop_only_the_sticks_the_user_chose_are_used() {
         let world = World::new("sources-desktop");
-        let (app, platform) = world.start(Vec::new(), found(), &Gate::opened());
-        // A desktop: only sticks with ARL's marker and chosen ones (the watcher starts later).
-        app.settings().library.all_sticks.set(false);
+        // An older build's marker, a fixed drive with games, and the stick.
+        StickMarker::new(None, "GAMES".into(), Timestamp(0))
+            .write(&world.stick)
+            .unwrap();
+        let marker = fs::read(world.stick.join(StickMarker::PATH)).unwrap();
+        let fixed = world.home.path().join("data-disk");
+        fs::create_dir_all(fixed.join("Games")).unwrap();
+        fs::write(fixed.join("Games/Gamma.adf"), [0u8; 64]).unwrap();
+        let fixed = VolumeInfo {
+            removable: false,
+            ..FakePlatform::stick(&fixed, "DATA")
+        };
+        let (app, platform) = world.desktop(vec![fixed.clone()], found());
         pump_until(&app, || app.startup().get() == Startup::Ready);
         let (seen, _subscription) = notices(&app);
-        platform.set_volumes(vec![world.volume()]);
+        platform.set_volumes(vec![fixed.clone(), world.volume()]);
         pump_until(&app, || !app.sources().offered().is_empty());
         app.pump(Duration::from_millis(100));
+        assert_eq!(
+            app.sources().offered().len(),
+            1,
+            "a fixed drive is not offered"
+        );
         assert!(source(&app, SourceKind::Stick).is_none(), "not scanned");
         assert!(app.library().games().is_empty());
-        assert_eq!(StickMarker::read(&world.stick), Ok(None), "not written to");
         assert!(matches!(
             &seen.borrow()[..],
             [NoticeKind::StickOffered { name }] if &**name == "GAMES"
         ));
 
+        // Chosen: used and listed; nothing of ARL's is written on it but the games' files.
         let offered = app.sources().offered().get(0).unwrap();
         app.sources().use_stick(&offered);
         pump_until_written(&app);
         assert_eq!(titles(&app), ["Alpha", "Beta"]);
         assert!(app.sources().offered().is_empty());
-        let SourceId::Stick(id) = offered.id() else {
+        let SourceId::Stick(id) = *offered.id() else {
             panic!("{:?}", offered.id());
         };
-        assert_eq!(StickMarker::read(&world.stick).unwrap().unwrap().id, *id);
         let chosen = app.settings().library.chosen_sticks.value().get();
-        assert_eq!(&*chosen, [*id]);
+        assert_eq!(
+            chosen
+                .iter()
+                .map(|stick| (stick.id, &*stick.name))
+                .collect::<Vec<_>>(),
+            [(id, "GAMES")]
+        );
+        assert_eq!(
+            fs::read(world.stick.join(StickMarker::PATH)).unwrap(),
+            marker
+        );
 
-        // Out and in again: it has ARL's marker now and is scanned at once.
-        platform.set_volumes(Vec::new());
+        // Out and in again: used at once.
+        platform.set_volumes(vec![fixed.clone()]);
         pump_until(&app, || source(&app, SourceKind::Stick).is_none());
-        platform.set_volumes(vec![world.volume()]);
+        platform.set_volumes(vec![fixed.clone(), world.volume()]);
         pump_until(&app, || is_ready(&app, SourceKind::Stick));
         assert!(app.sources().offered().is_empty());
+
+        // Taken off the chosen ones: its games go and it is offered again.
+        app.sources().drop_stick(&id);
+        pump_until(&app, || source(&app, SourceKind::Stick).is_none());
+        app.pump(Duration::ZERO);
+        assert!(app.library().games().is_empty());
+        assert!(
+            app.settings()
+                .library
+                .chosen_sticks
+                .value()
+                .get()
+                .is_empty()
+        );
+        assert_eq!(app.sources().offered().len(), 1);
         app.shutdown();
     }
 

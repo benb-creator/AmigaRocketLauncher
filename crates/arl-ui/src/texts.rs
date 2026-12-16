@@ -609,6 +609,7 @@ words! {
     LookForGames => "Look for games on {}",
     AllSticks => "Look for games on all USB sticks",
     RomFolder => "Folder with Kickstart ROMs",
+    RemoveRomFolder => "Stop using the ROM folder",
     NoFolder => "None",
     Remove => "Remove",
     OnlineGamesCard => "Online games",
@@ -618,12 +619,6 @@ words! {
     StartBrowsing => "Start browsing",
     BrowseNow => "You can browse now. ROMs are needed to play.",
     // The first time online games are shown (`ux.md` 2.3).
-    ShowOnlineTitle => "Show online games?",
-    /// The online sources by name.
-    ShowOnlineText => "Free and licensed games from {} are listed. A game is downloaded only when you choose it, and saved to your stick.",
-    SitesThatAllowIt => "sites that allow it",
-    TurnOn => "Turn on",
-    NotNow => "Not now",
     // Empty states (`ux.md` 2.10).
     Unreachable => "Can't reach the online sources",
     UnreachableText => "Your own games are still here",

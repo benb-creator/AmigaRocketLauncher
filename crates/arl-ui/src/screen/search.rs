@@ -555,8 +555,8 @@ impl SearchScreen {
             }
             Part::ShowOnline => {
                 self.show_online.press(ui);
-                // The first time a dialog asks; the online games take the focus once they show.
-                return FirstStart::show_online(ui.app(), &self.texts);
+                // The online games take the focus once they show.
+                FirstStart::show_online(ui.app());
             }
         }
         Transition::Stay
@@ -1211,21 +1211,13 @@ mod tests {
         );
         let offer = bench.screen.show_online.text().to_string();
         assert!(offer.contains("2 online games"), "{offer}");
-        // Down from the local results to the row; A asks the first time, "Turn on" turns the switch
-        // on and the online games take the focus.
+        // Down from the local results to the row; A turns the switch on at once and the online
+        // games take the focus.
         bench.act(Action::NextSection);
         bench.act(Action::Down);
         assert_eq!(bench.screen.focus, Part::ShowOnline);
-        let Transition::Open(mut dialog) = bench.act(Action::Accept) else {
-            panic!("the first time a dialog asks");
-        };
+        assert!(matches!(bench.act(Action::Accept), Transition::Stay));
         let visibility = bench.ui.app().browser().visibility().clone();
-        assert!(
-            !visibility.show_online().get(),
-            "nothing changes before the answer"
-        );
-        dialog.enter(&mut bench.ui);
-        dialog.act(&Action::Accept, &mut bench.ui);
         bench.pass();
         assert!(visibility.show_online().get());
         assert!(bench.ui.app().settings().online.confirmed.value().get());

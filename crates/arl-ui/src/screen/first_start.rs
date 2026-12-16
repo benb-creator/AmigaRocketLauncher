@@ -19,7 +19,6 @@ use crate::text::Label;
 use crate::texts::{Texts, Word};
 use crate::texture::Icon;
 use crate::widget::button::{Button, Look, add_icon, add_plate, add_rect, set_area, set_position};
-use crate::widget::dialog::Dialog;
 use crate::widget::folder_picker::FolderPicker;
 use crate::widget::rom_dialog::RomDialog;
 use crate::widget::switch::Switch;
@@ -245,7 +244,6 @@ impl FirstStart {
         };
         title.set_text(ui, &heading, None);
         subtitle.set_text(ui, texts.get(words), None);
-        note.set_text(ui, texts.get(Word::BrowseNow), None);
         let (games, roms) = match desktop {
             true => ((Icon::Folder, Word::GameFoldersCard), Word::KickstartRoms),
             false => ((Icon::Usb, Word::GamesOnDrives), Word::AmigaRoms),
@@ -327,33 +325,12 @@ impl FirstStart {
         first
     }
 
-    /// Shows online games. The first time, a dialog asks before (`ux.md` 2.3); its "Turn on" also lets the
-    /// online lists be fetched (`Settings.online.confirmed`). For every switch to online games: the
-    /// top bar, the View panel, this page and the empty library.
-    pub fn show_online(app: &Rc<App>, texts: &Texts) -> Transition {
-        if app.settings().online.confirmed.value().get() {
-            app.browser().visibility().show_online().set(true);
-            return Transition::Stay;
-        }
-        let names = Self::online_names(app);
-        let names = match names.is_empty() {
-            true => texts.get(Word::SitesThatAllowIt).to_string(),
-            false => names,
-        };
-        let app = app.clone();
-        let dialog = Dialog::new(
-            texts.get(Word::ShowOnlineTitle),
-            texts.fill(Word::ShowOnlineText, &[&names]),
-        )
-        .button(texts.get(Word::TurnOn), move |_| {
-            app.settings().online.confirmed.set(true);
-            app.browser().visibility().show_online().set(true);
-            Transition::Close
-        })
-        .safe()
-        .button(texts.get(Word::NotNow), |_| Transition::Close)
-        .cancel();
-        Transition::Open(Box::new(dialog))
+    /// Shows online games at once, with no question before (decision "No warning before
+    /// online"); from then on the online lists may be fetched (`online.confirmed`). For every switch
+    /// to online games: the top bar, the View panel, this page, the search and the empty library.
+    pub fn show_online(app: &App) {
+        app.settings().online.confirmed.set(true);
+        app.browser().visibility().show_online().set(true);
     }
 
     /// The names of the online sources, "Amigaland, archive.org, Aminet"; empty before their lists load.
@@ -446,6 +423,13 @@ impl FirstStart {
         self.choose_roms.set_text(ui, choose);
         ui.scene().node(self.get_roms.root()).visible = missing;
         self.roms_missing = missing;
+        // The line beside Start browsing warns only while no ROM is found.
+        let note = if missing {
+            texts.get(Word::BrowseNow)
+        } else {
+            ""
+        };
+        self.note.set_text(ui, note, None);
         // The text keeps clear of the buttons on its right.
         let mut buttons = 0.0;
         if missing {
@@ -726,11 +710,11 @@ impl FirstStart {
             }
             Item::Online => {
                 let online = self.app.browser().visibility().show_online();
-                if online.get() {
-                    online.set(false);
-                    return Transition::Stay;
+                match online.get() {
+                    true => online.set(false),
+                    false => Self::show_online(&self.app),
                 }
-                Self::show_online(&self.app, &self.texts)
+                Transition::Stay
             }
             Item::Start => {
                 self.start.press(ui);
@@ -941,16 +925,12 @@ mod tests {
         assert!(first.online.text.text().contains("Aminet"));
         first.act(&Action::Up, &mut bench.ui);
         assert_eq!(first.focus, Item::Online);
-        assert!(matches!(
-            first.act(&Action::Accept, &mut bench.ui),
-            Transition::Open(_)
-        ));
-        assert!(!app.browser().visibility().show_online().get());
-        app.settings().online.confirmed.set(true);
+        // No question first: the switch turns at once, and the lists may be fetched.
         assert!(matches!(
             first.act(&Action::Accept, &mut bench.ui),
             Transition::Stay
         ));
+        assert!(app.settings().online.confirmed.value().get());
         bench.pass(&mut first);
         assert!(first.switch.is_on());
         first.act(&Action::Accept, &mut bench.ui);
@@ -1023,8 +1003,10 @@ mod tests {
         first.enter(&mut bench.ui);
         settle(&mut bench, &mut first);
         assert_eq!(first.title.text(), "Where are your Amiga games?");
+        // Nothing is scanned before a folder is chosen: no count, no bar.
         assert!(first.games.text.text().contains("No folder"));
         assert_eq!(first.games.status.text(), "");
+        assert!(!bench.ui.scene().get(first.progress).unwrap().visible);
         assert_eq!(first.focus, Item::GameFolders);
         assert_eq!(
             first.items(),
@@ -1057,6 +1039,7 @@ mod tests {
                 .contains("Looking for ROMs in your game folders")
         );
         assert!(!first.items().contains(&Item::GetRoms), "not while looking");
+        assert_eq!(first.note.text(), "", "no warning while looking");
 
         // Nothing there: Get ROMs beside Choose folder, and the line to browse without them.
         settle(&mut bench, &mut first);
@@ -1078,6 +1061,7 @@ mod tests {
         );
         assert!(!first.items().contains(&Item::GetRoms));
         assert_eq!(first.choose_roms.text(), "Change …");
+        assert_eq!(first.note.text(), "", "no warning with ROMs");
     }
 
     #[test]

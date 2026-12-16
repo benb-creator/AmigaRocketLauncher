@@ -509,20 +509,17 @@ fn the_menu_marks_the_focused_game_as_a_favourite() {
 }
 
 #[test]
-fn the_first_switch_to_online_games_asks() {
+fn the_switch_to_online_games_turns_at_once() {
     let mut bench = Bench::new("panels-online", six_games);
     let mut view = ViewPanel::new(&mut bench.ui, JumpRequest::new());
     view.enter(&mut bench.ui);
     let online = bench.app().browser().visibility().show_online().get();
     assert!(!online);
-    // The switch has the focus first.
+    // The switch has the focus first; no question comes before.
     assert!(matches!(
         view.act(&Action::Accept, &mut bench.ui),
-        Transition::Open(_)
+        Transition::Stay
     ));
-    assert!(!bench.app().browser().visibility().show_online().get());
-    bench.app().settings().online.confirmed.set(true);
-    view.act(&Action::Accept, &mut bench.ui);
     assert!(bench.app().browser().visibility().show_online().get());
     view.act(&Action::Accept, &mut bench.ui);
     assert!(!bench.app().browser().visibility().show_online().get());

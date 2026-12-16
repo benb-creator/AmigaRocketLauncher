@@ -44,9 +44,9 @@ pub use roms::Roms;
 pub use scan::Scanner;
 pub use session::Session;
 pub use settings::{
-    AnySetting, ConfirmButton, ControllerSettings, EmulationSettings, LibrarySettings, ListUpdates,
-    Motion, OnlineSettings, Picture, ScreenSettings, Setting, SettingText, SettingValue, Settings,
-    SystemSettings,
+    AnySetting, ChosenStick, ConfirmButton, ControllerSettings, EmulationSettings, LibrarySettings,
+    ListUpdates, Motion, OnlineSettings, Picture, ScreenSettings, Setting, SettingText,
+    SettingValue, Settings, SystemSettings,
 };
 pub use sources::{EjectRefusal, Sources};
 pub use stick_prep::{CoverEncoder, PrepFolders, PrepObstacle, PrepPlan, PrepResult, StickPrep};

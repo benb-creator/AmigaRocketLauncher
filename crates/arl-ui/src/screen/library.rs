@@ -523,10 +523,10 @@ impl LibraryScreen {
                 match self.top_bar.focused() {
                     Some(TopItem::Switch) => {
                         let online = self.browser.visibility().show_online();
-                        if !online.get() {
-                            return FirstStart::show_online(&self.app, &self.captions.texts);
+                        match online.get() {
+                            true => online.set(false),
+                            false => FirstStart::show_online(&self.app),
                         }
-                        online.set(false);
                     }
                     Some(TopItem::BrowseBy) => return self.act_on_rest(&Action::Home, ui),
                     Some(TopItem::View) => return self.act_on_rest(&Action::View, ui),
@@ -582,7 +582,7 @@ impl LibraryScreen {
     fn choose(&mut self, ui: &mut Ui, choice: Choice) -> Transition {
         let texts = &self.captions.texts;
         match choice {
-            Choice::ShowOnline => return FirstStart::show_online(&self.app, texts),
+            Choice::ShowOnline => FirstStart::show_online(&self.app),
             Choice::ShowLocal => self.browser.visibility().show_online().set(false),
             Choice::ResetFilters => self.filtering.reset(),
             Choice::Retry => self.app.online().update_lists(),
@@ -1844,11 +1844,8 @@ pub(crate) mod tests {
         }
         let item = bench.screen.top_bar.focused();
         assert_eq!(item, Some(TopItem::Switch));
-        // The first time, a dialog asks; once confirmed, the switch turns at once.
-        assert!(matches!(bench.act(Action::Accept), Transition::Open(_)));
-        assert!(!bench.app().browser().visibility().show_online().get());
-        bench.app().settings().online.confirmed.set(true);
-        bench.act(Action::Accept);
+        // The switch turns at once, with no question first.
+        assert!(matches!(bench.act(Action::Accept), Transition::Stay));
         assert!(bench.app().browser().visibility().show_online().get());
         assert!(bench.screen.top_bar.is_online());
         bench.act(Action::Accept);
@@ -2018,8 +2015,10 @@ pub(crate) mod tests {
         bench.act(Action::Accept);
         assert!(!bench.app().browser().visibility().show_online().get());
         assert_eq!(case(&bench), Some(Case::Library { online: false }));
-        // Without the confirmation, "Show online games" asks first.
-        assert!(matches!(bench.act(Action::Accept), Transition::Open(_)));
+        // "Show online games" turns them on at once.
+        assert!(matches!(bench.act(Action::Accept), Transition::Stay));
+        assert!(bench.app().browser().visibility().show_online().get());
+        bench.app().browser().visibility().show_online().set(false);
         // Help on a stick without games opens the button overview.
         let games = Source::new(stick(), SourceKind::Stick, "GAMES-1".into(), None, None);
         games.set_state(SourceState::Ready);

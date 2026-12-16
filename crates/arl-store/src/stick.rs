@@ -103,22 +103,6 @@ pub struct StickIdentity {
 }
 
 impl StickIdentity {
-    /// Writes a marker with this id on a volume that has none, so that it keeps the id.
-    pub fn mark(&mut self, now: Timestamp) -> Result<(), StoreError> {
-        if self.marker.is_some() {
-            return Ok(());
-        }
-        let marker = StickMarker {
-            id: self.id,
-            created: now,
-            serial: self.volume.serial.clone(),
-            label: self.volume.label.clone(),
-        };
-        marker.write(&self.volume.mount)?;
-        self.marker = Some(marker);
-        Ok(())
-    }
-
     /// Whether the volume is the one its marker was written on.
     fn is_original(&self) -> bool {
         match (&self.marker, &self.volume.serial) {
@@ -136,8 +120,8 @@ pub struct Mounted {
     pub displaced: Option<StickIdentity>,
 }
 
-/// The identities of the mounted volumes. Gives each newly mounted volume its id: the id of its
-/// marker; else a new marker's when the volume is writable and marking is on; else one derived from
+/// The identities of the mounted volumes. Gives each newly mounted volume its id: with markers on,
+/// the id of its marker, else a new marker's when the volume is writable; else one derived from
 /// serial, label and capacity. Of two mounted volumes with one id (a copied stick), the one whose
 /// serial matches the marker keeps the id, else the one mounted first; the other gets a new id.
 #[derive(Debug)]
@@ -147,7 +131,7 @@ pub struct MountedSticks {
 }
 
 impl MountedSticks {
-    /// Marking is on.
+    /// Markers are on.
     pub fn new() -> MountedSticks {
         MountedSticks {
             sticks: Vec::new(),
@@ -155,8 +139,9 @@ impl MountedSticks {
         }
     }
 
-    /// Whether volumes without a marker get one; off, they get a derived id and are not written to.
-    pub fn set_marking(&mut self, on: bool) {
+    /// Whether markers are read and written; off (a desktop), a volume gets its derived id and is
+    /// neither read nor written to.
+    pub fn set_markers(&mut self, on: bool) {
         self.marking = on;
     }
 
@@ -164,7 +149,11 @@ impl MountedSticks {
     /// on a displaced copy. Fails only when the marker cannot be read.
     pub fn add(&mut self, volume: StickVolume, now: Timestamp) -> Result<Mounted, StoreError> {
         self.remove(&volume.mount);
-        let mut stick = match StickMarker::read(&volume.mount) {
+        let marker = match self.marking {
+            true => StickMarker::read(&volume.mount),
+            false => Ok(None),
+        };
+        let mut stick = match marker {
             Ok(Some(marker)) => StickIdentity {
                 volume,
                 id: marker.id,
@@ -375,22 +364,27 @@ mod tests {
     }
 
     #[test]
-    fn without_marking_a_stick_is_not_written_until_marked() {
+    fn without_markers_a_stick_is_neither_read_nor_written() {
         let folder = TempFolder::new();
         let mut sticks = MountedSticks::new();
-        sticks.set_marking(false);
+        sticks.set_markers(false);
         let stick = volume(&folder, "a", "AAAA-0001");
-        let mut mounted = sticks.add(stick.clone(), NOW).unwrap().stick;
+        let mounted = sticks.add(stick.clone(), NOW).unwrap().stick;
         assert_eq!(mounted.marker, None);
-        assert_eq!(StickMarker::read(&stick.mount).unwrap(), None);
+        assert_eq!(
+            StickMarker::read(&stick.mount).unwrap(),
+            None,
+            "not written"
+        );
 
-        // Chosen by the user: the marker keeps the derived id, also when marking is on again.
+        // A marker of an older build is not read: the id stays the derived one.
         let id = mounted.id;
-        mounted.mark(NOW).unwrap();
-        assert_eq!(marker_id(&stick), id);
+        StickMarker::new(None, "GAMES".into(), NOW)
+            .write(&stick.mount)
+            .unwrap();
         sticks.remove(&stick.mount);
-        sticks.set_marking(true);
-        assert_eq!(sticks.add(stick, NOW).unwrap().stick.id, id);
+        let again = sticks.add(stick, NOW).unwrap().stick;
+        assert_eq!((again.id, again.marker), (id, None));
     }
 
     #[test]

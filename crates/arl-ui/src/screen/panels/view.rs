@@ -534,10 +534,10 @@ impl ViewPanel {
         match key {
             Key::Online => {
                 let online = browser.visibility().show_online();
-                if !online.get() {
-                    return FirstStart::show_online(&self.app, &self.texts);
+                match online.get() {
+                    true => online.set(false),
+                    false => FirstStart::show_online(&self.app),
                 }
-                online.set(false);
             }
             Key::Sort => self.open(ui, Level::Sort, Word::SortBy),
             Key::Jump => self.open(ui, Level::Jump, Word::JumpTo),

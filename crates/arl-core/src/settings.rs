@@ -195,15 +195,32 @@ impl SettingValue for Arc<[PathBuf]> {
     }
 }
 
-impl SettingValue for Arc<[StickId]> {
+/// A stick the user chose for games, with its name then, to list it also while it is out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChosenStick {
+    pub id: StickId,
+    pub name: Arc<str>,
+}
+
+/// One stick per line: its id, a space, its name.
+impl SettingValue for Arc<[ChosenStick]> {
     fn text(&self) -> SettingText {
-        let lines: Vec<String> = self.iter().map(StickId::to_string).collect();
+        let lines: Vec<String> = (self.iter())
+            .map(|stick| format!("{} {}", stick.id, stick.name))
+            .collect();
         SettingText::from(lines.join("\n").as_str())
     }
 
-    /// Lines that are no stick id are left out.
-    fn parse(text: &str) -> Option<Arc<[StickId]>> {
-        Some(text.lines().filter_map(StickId::parse).collect())
+    /// Lines that start with no stick id are left out.
+    fn parse(text: &str) -> Option<Arc<[ChosenStick]>> {
+        let stick = |line: &str| {
+            let (id, name) = line.split_once(' ').unwrap_or((line, ""));
+            Some(ChosenStick {
+                id: StickId::parse(id)?,
+                name: name.into(),
+            })
+        };
+        Some(text.lines().filter_map(stick).collect())
     }
 }
 
@@ -471,10 +488,10 @@ pub struct LibrarySettings {
     pub fetch_new: Setting<bool>,
     /// The user's game folders: the device source (`SourceId::Device`); downloads go into the first.
     pub device_folders: Setting<Arc<[PathBuf]>>,
-    /// Every USB stick is scanned; off (on a desktop), only sticks with ARL's marker and chosen ones.
+    /// Every USB stick is scanned; off (on a desktop), only the chosen ones.
     pub all_sticks: Setting<bool>,
-    /// Sticks the user chose to be scanned, also those that cannot hold a marker.
-    pub chosen_sticks: Setting<Arc<[StickId]>>,
+    /// The sticks the user chose for games.
+    pub chosen_sticks: Setting<Arc<[ChosenStick]>>,
 }
 
 impl LibrarySettings {
