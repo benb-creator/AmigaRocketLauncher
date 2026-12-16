@@ -1,0 +1,525 @@
+# THEA1200 front end: ARL as an Amiga program
+
+How ARL looks, behaves and is built on the THEA1200, where the Rust ARL cannot run (`thea1200-route.md` §9). Insert the ARL stick, switch on, and ARL's cover grid appears instead of the device's carousel.
+
+Inputs: `docs/research/thea1200-route-b.md` (cited as B §n), `thea1200-route.md` (A §n), `ux.md`, `stick-catalog.md`, `decisions.md`, `code-style.md`, `architecture.md`.
+
+Nothing here was built or measured: times and sizes are targets and estimates. Facts about the device keep the marks of the research; where it says "not verified", this design names a fallback (3.6) or an open point (section 8).
+
+Words: **front end** = the Amiga program `arl` on the stick. **ARL on the PC** = the Rust ARL on a PC or Raspberry Pi, which prepares the stick.
+
+## 0. Decisions at a glance
+
+| Question | Decision | Reason |
+|---|---|---|
+| What it is | A second program, in C, for a 68020 with AmigaOS 3.1. The hook in `S:User-Startup` starts it before Workbench loads (B §4). It reads what ARL on the PC wrote and writes one small state file | Host execution is refused on the device; the device has no network |
+| Reset | Never. Starting a game and leaving it do not reset the Amiga | User, 2026-12-16 (`decisions.md`) |
+| Games | Every game starts through WHDLoad: its own install, or ARL's generic slave with the game's disk images. The quit key ends in ARL. Games without such a way are listed as "Can't start on THEA1200", with the reason | Same decision; WHDLoad returns to its caller (B §2, verified locally) |
+| During a game | The front end stays in memory, without screen, pictures and buffers, and waits for WHDLoad | Fastest way back; no second start-up path |
+| Screen | 1280×720, 16 bit. One back buffer in RAM; changed rectangles are copied to the screen. 8-bit screen through a colour table as fallback | Works the same with Picasso96, CyberGraphX and neither; the board has 4 MB (B §3) |
+| Look | Library and Details of `ux.md` at 2/3 size: same colours, fonts, positions. Focus is ring and glow. No backdrop, no scaling of tiles | Each of the left-out effects redraws large areas per frame |
+| Motion | Cuts. Only the row scroll slides, and becomes a cut by itself when a frame is late | Input never waits for an animation |
+| Pictures, text | Made on the PC: tiles, category tiles and covers as raw 16-bit pixels, fonts and icons as coverage tables. The front end decodes and sorts nothing | 68020; one code path for drawing |
+| Trees and tabs | In the catalog, with their order and words | A change of `ux.md` 2.2 needs no new front end |
+| Input | Keyboard, mouse, pad through `lowlevel.library`; the roles of `ux.md` 5. The "<" Back button is on every page that has a way back | User wants it on screen |
+| Code | Folder `amiga/`. Logic apart from UI, both apart from AmigaOS calls; logic and widgets are tested on Linux | `code-style.md`, `architecture.md` 5 |
+| Catalog | Version 2.0 (`stick-catalog.md`) | Section 4 |
+
+## 1. Version 1
+
+### 1.1 Screens
+
+| Screen | Shows | `ux.md` |
+|---|---|---|
+| Library | Top bar: tree tabs, Menu. Location line: Back button, path, number of games. Marquee. Grid of 7 columns: "All" tile, category tiles, game tiles. Hint bar | 2.1, 2.2 |
+| View panel | Its list "Browse by" only: every tree of the catalog | 2.3 |
+| Details | Back button and path. Cover, title, fact line, chips, description, Play, Favourite, key line, source line | 2.5, first view |
+| Reader | The whole description | 2.5 |
+| Launch | Cover, title, "Back to ARL: F10" | 2.7 |
+| Menu panel | Add to / Remove from favourites (focused game) · About · Quit to Workbench (asks) | 2.8 |
+| Messages | A full page with headline, one sentence and buttons: no game list, stick can't be read, not enough memory. Dialogs: quit, WHDLoad missing | 2.10, 2.12 |
+
+```
+Hook → arl → [Message, if something is missing] → Library, as the user left it
+Library
+ ├ a tab (click; Tab key; Up from the grid; B at the top level, then Left / Right, A) → that tree
+ │    last tab ("More" in ux.md 2.2) or X → View panel: Browse by
+ ├ A on a category tile → one level down          B, or the Back button → one level up
+ ├ A on a game → Details
+ │    ├ Play → Launch → WHDLoad → back on Details, focus on Play
+ │    ├ A on a cut description → Reader
+ │    └ B, or the Back button → Library
+ └ MENU → Menu panel → Quit to Workbench
+```
+
+- B never quits. "Quit to Workbench" ends the program; the Workbench then loads as usual.
+- About: version of the front end, date and number of games of the catalog, and the notes the licences ask for: WHDLoad by Bert Jahn; fonts Inter and Barlow Condensed (SIL Open Font License); descriptions from Wikipedia (CC BY-SA 4.0).
+- Empty lists: Favourites "No favourites yet – Mark a game with the star on its page"; Recently played "Nothing played yet".
+
+### 1.2 Layout at 1280×720
+
+Pixels = units of `ux.md` × 2/3, rounded. Safe margins 64 left and right, 36 top and bottom.
+
+| Area | y in pixels | Content |
+|---|---|---|
+| Top bar | 36–79 | Tabs from x 64, as `ux.md` 2.2. Menu (three dots) at x 1173–1216. On Details and in the Reader this row holds the Back button and the path instead |
+| Location line | 84–113 | Back button: disc 29 at x 64, `arrow-left`; only inside a category. Path, as `ux.md` 2.2. Right: "214 games" |
+| Marquee | 119–181 | Title (35 px), fact line (17 px): `year · genre path · publisher`. Category: name and `n games · m sub-categories` |
+| Grid | 196–660, clipped at 180 | Tile 144×180, gaps 24 and 29, row pitch 209, 7 columns from x 64. Two rows and the top 46 of a third |
+| Hint bar | 668–689 | Glyph and word per action, for the device used last |
+
+Details: cover 224×280 at 64, 88. Right of it from x 320: title (51 px, two lines, then "…"), fact line `year · publisher · genre path`, chips (29 high), description (19 px, column 640 wide, 6 lines, then "…"), credit line ("From Wikipedia, CC BY-SA 4.0"), action row (43 high): Play (first focus) · Favourite. Under it the key line "Back to ARL: F10" (and "· Next disk: …" when the launch record has a disk key), the source line, and in `error` the reason of a start that failed. The place of the screenshots stays empty in version 1.
+
+Sizes that fall between pixels may move by one in the build; order, sizes and colours hold.
+
+### 1.3 What differs from the look in `ux.md`
+
+| `ux.md` | Front end |
+|---|---|
+| Focused tile: scale 1.10, ring, glow (1.5) | Ring (3 thick, 3 away) and glow (32 wide, in the game's ambient colour); no scale |
+| Backdrop from the focused cover (1.6) | Plain `bg` |
+| Bottom fade over the third row | The grid ends at y 660 |
+| Scrim 60 % under a panel | The page is darkened once when the panel opens |
+| Animations 1–29 (4) | Only 3, the row scroll: 120 ms, by time. A frame later than 40 ms ends it at once; while the D-pad is held it is a cut. Everything else is a cut |
+| Index bar and bubble on a jump | The bubble only |
+| Idle dim, sounds, toasts | None |
+| Buttons, tabs, rows, chips, colours, type | As `ux.md` 1.1, 1.2, 1.5 |
+
+A game that cannot start has the badge `play-off` in the top right corner of its tile (disc 27, `bg` at 88 %), and its fact line begins with "Can't start on THEA1200 ·".
+
+### 1.4 Left out in version 1
+
+| Area | Not there |
+|---|---|
+| Online | Switch Local / Online, online games, downloads, cloud badges, activity indicator and panel |
+| Finding | Search and the on-screen keyboard; sort orders; filters; sources. Instead: L / R and letter keys jump by first letter. Titles are always A–Z, "Recently played" by last start |
+| Trees | Recently added, Controls, Languages |
+| Details | Screenshots and the slideshow, image viewer, videos, controls sheet, manual and reviews, ratings, version list, emulator settings, "Wrong game?", About section, previous / next game with L / R |
+| Menu | Refetch info, games to identify, rescan, prepare stick, eject, activity, help |
+| Settings | All of them, the first start page, the ROM dialog, language choice. Texts of the front end are English; names from the catalog have the language of ARL on the PC |
+| Devices | A second stick; shut down and restart (the device's own HOME menu does that) |
+| Screens | Any size but 1280×720; AGA screens |
+
+Screenshots on Details are the first addition after version 1 (a catalog 2.1 with a third picture pack).
+
+### 1.5 Budgets
+
+Targets on the device with the A1200 preset (68020, 10 MB) and JIT on. Not measured; B04 measures locally, B11 on the device, and `log.txt` records them at every start. Without JIT the front end works, slower, and the slide falls away by its own rule.
+
+| What | Target |
+|---|---|
+| `arl` starts → Library with plates | 1.0 s |
+| … → first 21 tiles shown | 1.5 s |
+| Reading a tile (51,840 bytes at an offset) | 5 ms; 3 per pass of the loop |
+| Input → changed pixels on screen | 40 ms |
+| Focus moves in a row (two tiles, marquee) | 20 ms |
+| Row scroll | 120 ms as slide, 60 ms as cut |
+| Open a category, change the tree | 100 ms with plates, tiles within 300 ms more |
+| Open Details | 200 ms |
+| **Play → WHDLoad runs** | 1 s, of it 0.5 s launch screen. WHDLoad's own loading comes on top |
+| **Quit key → Details complete** | 1 s after WHDLoad hands back; aim 0.5 s. The grid is one press of B away, its tiles read again within 300 ms |
+| Idle | No drawing, no reads; 2 wake-ups per second, 50 with a pad |
+
+| Memory | 2,000 games | 5,000 games |
+|---|---|---|
+| Program | 0.2 MB | 0.2 MB |
+| Catalog (all but texts and pictures) | 0.6 MB | 1.5 MB |
+| Fonts, icons, shapes | 0.5 MB | 0.5 MB |
+| Back buffer | 1.8 MB | 1.8 MB |
+| Tiles: 64 at most, 28 at least | 3.3 MB | 3.3 MB |
+| Detail cover | 0.1 MB | 0.1 MB |
+| While browsing | 6.5 MB | 7.4 MB |
+| While a game runs (program and catalog) | 0.8 MB | 1.7 MB |
+
+- The tile cache takes what is free after everything else, less 1 MB that stays free. Under 28 tiles, or under 4 MB free at start: the message "Not enough memory" (3.6).
+- How the preset's 10 MB are split and how much is free when the hook runs is not verified (B §2: 2 MB chip + 8 MB fast locally; the user saw a setting with 2 MB fast).
+- The catalog's limit is 16,000 games (`stick-catalog.md` 3).
+
+## 2. Input
+
+Roles as in `ux.md` 5. Every function is reachable with directions and one button.
+
+| Role | Keyboard | Mouse | Pad (`lowlevel.library`, port 2, CD32 pad) | Joystick |
+|---|---|---|---|---|
+| Move | Cursor keys | Pointing at an item focuses it | D-pad | Stick |
+| A: open, activate | Return, Enter, Space | Left click | Red | Fire |
+| B: back | Esc, Backspace | Right click; the Back button; the hint "Back" | Blue | Second button; hold fire 700 ms |
+| X: View panel (Browse by) | F4 | The last tab | Green | – |
+| Y: Search | – (not in version 1) | – | Yellow, no function | – |
+| L / R: previous / next letter | Shift + cursor up / down; a letter key jumps to that letter | Wheel: one row per notch, if the system reports one | Reverse / Forward | – |
+| HOME: focus to the current tree's tab | Tab | Click on a tab | – (the device keeps HOME) | – |
+| MENU | F10 | Click on the three dots | Play | – |
+| Favourite | Ctrl+D | The star on Details | – | – |
+| Quit to Workbench | Ctrl+Q (asks) | Menu | Menu | Menu |
+
+- An Amiga keyboard has no Page Up, Page Down, Home, End or F12; hence Shift + cursor and no F12.
+- **Hold A for 700 ms = B**; A acts on release. D-pad repeat: after 350 ms, then every 110 ms, after 10 repeats every 70 ms (`ux.md` 4, row 2).
+- **Back is visible.** The Back button ("<", `arrow-left` in a disc) is at x 64 in the Library inside a category (location line), on Details and in the Reader (top row). It takes the focus like any item (Up from the grid), and a click works. On Details and in the Reader the path after it names where Back leads. At the top level of a tree there is none: nothing is above but the tabs, as in `ux.md` 2.2.
+- Hints are buttons for the mouse (`ux.md` 5). The pointer hides after 3 s and on any key or pad input.
+- Library hints: A Details (on a category: Open) · B Back · X Browse by · L R Jump · MENU Menu. Glyphs follow the device used last: pad glyphs, key names in a box, mouse buttons.
+- The pad is read once per pass of the loop while one is connected. Port 1 is read only when `lowlevel.library` reports a game controller there, so the mouse stays untouched.
+- Not verified (B §10.6): whether THEGAMEPAD reaches Amiga programs in Workbench mode as a CD32 pad, which of its buttons arrive as which, whether MENU arrives at all, and whether the device's Workbench has `lowlevel.library`. The button table is one array; B11 checks it on the device. Until then keyboard and mouse are the sure way.
+- In a game WHDLoad has the input. The quit key is on the keyboard; WHDLoad has no quit on the pad (B §2), see open point 9.
+
+## 3. Starting games and coming back
+
+### 3.1 The rule for every launch method
+
+1. No reset: neither the start nor the end of a game resets the Amiga or ends the Workbench session.
+2. One key ends the game, and the user is in ARL, on the game's page.
+3. Times: Play → the game's loader runs within 1 s of ARL's own time; quit key → ARL's page within 1 s after the loader hands back.
+
+A method that cannot keep this is not used. So there is no floppy change with restart and no way back through the device's HOME menu, and B §1.2 (option b) and probe 2's questions about it are closed.
+
+### 3.2 Two ways, both WHDLoad
+
+| | Way 1: the game's WHDLoad install | Way 2: ARL's generic slave |
+|---|---|---|
+| What starts | The slave written for this game | One slave for all games, made from WHDLoad's public-domain Kickstart emulation (`kick13.s`, `kick31.s`, B §1.4); it boots `Disk.1` as a real Amiga boots DF0: |
+| Game data | As the user has it (a WHDLoad archive or drawer), or filled in on the PC from the user's disk images when the install's data are files or plain disk images (B §1.3) | The user's disk images, copied as `Disk.1`, `Disk.2`, … |
+| Kickstart | Some installs need a Kickstart file (40 % in B §1.3's census) | Always: 1.3 or 3.1, by the game's model |
+| Works for | Games with an install the user has; with disk images, only releases the slave accepts (69 % of slaves check, B §1.3) | Games that load through the system; not games with their own disk loader (B §1.4: about half at best, an inference, not tried) |
+| On the stick | A drawer with the slave and its data | A drawer with a copy of the slave and the disk images |
+
+- For the front end both are the same thing: a drawer, a slave name, options. It has one launch method, WHDLoad, behind a table of methods by code (5.1), so a later method needs no change to the screens or the catalog.
+- ARL on the PC decides per game which launch records it writes, in this order: 1. a complete install the user has; 2. an install the user has, filled from the user's disk images; 3. the generic slave with the disk images; 4. none, with the reason. A floppy game can have records of 2 and 3.
+- Several disks: an install handles its disks itself. The generic slave gets all of them as `Disk.1`, `Disk.2`, …; how the next one is put in (more drives, or a disk key) is open (point 5).
+- Install archives are not fetched from whdload.de by ARL: its `robots.txt` forbids automatic downloads of `.lha` (B §1.3). ARL uses installs it finds in the user's folders.
+- How well way 2 works is being researched: the generic slave is not built or tried, and the numbers above are the research's. Open points 5–8.
+
+### 3.3 The start
+
+1. **Play.** The front end takes the game's launch records in the catalog's order, the one that started last time first (state file).
+2. **Checks**, per record, cheap first: WHDLoad is on the stick; the drawer and the slave exist; the Kickstart file exists in `DEVS:Kickstarts/` with the size the catalog names, and its `.RTB` beside it. A record that fails is passed over. The Kickstart check is not optional: in B §2 WHDLoad, given an unreadable Kickstart file and `NoReq`, repeated its error without end.
+3. **State is written** before the start: the game gets the next start number, the session is "Details of this game". A game that crashes the Amiga still is the last one played.
+4. **Launch screen**, 500 ms: cover in the centre, title, "Back to ARL: F10" with the record's quit key, "Next disk: …" when it has a disk key.
+5. **Give back**: tiles, cover, fonts, back buffer, the screen and its window, the pad. Kept: program, catalog, state.
+6. **Run and wait**: `WHDLoad "<slave>" <options>` with the drawer as current directory, input and output to `NIL:`. The options are the catalog's, complete (`stick-catalog.md` 5).
+7. **WHDLoad returns**: screen, buffers, fonts and pad again; Details of the game, focus on Play; the result goes into the state file. Keys still held (the quit key F10 is also ARL's Menu key) count only after they were released.
+
+Which WHDLoad: `ARL/WHDLoad` (the copy ARL on the PC fetched from whdload.de), else `THEA1200/whdboot/WHDLoad` (RGL's package), else `C:WHDLoad`; looked for once at start. Kickstart files: `ARL/start` adds the stick's folders to `DEVS:` (section 4).
+
+### 3.4 Coming back
+
+| WHDLoad's return code (B §2) | Meaning | Front end |
+|---|---|---|
+| 0, 5 | Ended with the quit key | Details, focus on Play |
+| 109 | Not a release this install supports | The next launch record starts at once; the launch screen says "Trying the disk version". Without one: Details, "Did not start: this is not a release its WHDLoad install supports" |
+| 20 | Out of memory | Details, "Did not start: not enough memory". No further record |
+| 10 or more, other | Error | Next record; without one: Details, "Did not start: WHDLoad reported error n" |
+| WHDLoad could not be run | – | Dialog "WHDLoad could not be started" |
+
+- The record that ran last without error is tried first next time.
+- WHDLoad's own requesters (a missing file, a damaged install) appear on the Workbench screen and take a key or a click. The option `NoReq` is not used: whether it caused the endless error of B §2 is not verified.
+- A game that hangs still ends with the quit key (the vector base can be moved on a 68020, B §2); the front end then sees code 0.
+
+### 3.5 Games that cannot start
+
+A game without a launch record is in every list like the others, with the `play-off` badge. Details shows, in place of Play, the disabled button "Can't start on THEA1200" and under it the reason from the catalog. ARL on the PC writes the reason as one sentence, such as:
+
+| Case | Reason |
+|---|---|
+| Disk image with copy protection (IPF, SCP) and no WHDLoad install | "Its disks have a copy protection that only an original disk drive or a WHDLoad install can handle." |
+| CD32 or CDTV game without install | "CD games need a WHDLoad install." |
+| Hard file | "Hard files are not supported yet." |
+| The Kickstart it needs is not among the user's ROMs | "It needs Kickstart 1.3, which ARL did not find among your ROMs." |
+| Tried on the device, every record failed | "It did not start on the THEA1200." |
+
+The tree "Can't start on THEA1200" under Browse by lists them all. The preparation's summary on the PC lists them before anything is written.
+
+### 3.6 When something is missing on the device
+
+| Missing | What happens |
+|---|---|
+| `Picasso96API.library` and `cybergraphics.library` | 8-bit screen, 1280×720, 252 fixed colours; pictures go through a table |
+| No screen mode of 1280×720 | One line on the console; the Workbench loads |
+| `lowlevel.library`, or no CD32 pad | Keyboard and mouse; a joystick with one button works through hold |
+| Catalog absent, incomplete or of another major version | Message "No game list on this stick": "Prepare the stick with ARL on a PC or Raspberry Pi." [Quit to Workbench] |
+| Catalog damaged | Message "The game list on this stick is damaged": "Prepare the stick again." [Quit to Workbench], with the file and the fault under "Details" |
+| Fonts absent (`ARL/ui/`) | The message "No game list on this stick", in the system's font |
+| A picture can't be read | A plate with the title; nothing else |
+| The stick can't be read while browsing | Message "The stick can't be read": "Put the ARL stick back in. If nothing changes, switch the THEA1200 off and on." [Try again] [Quit to Workbench]. AmigaOS's own "insert volume" requester is switched off |
+| State can't be written (stick full or read-only) | Favourites and "Recently played" work until power-off; the Menu panel says "Can't save to the stick" |
+| WHDLoad | Play opens the dialog "WHDLoad is not on this stick. Prepare the stick again with ARL on a PC that is online." |
+| A Kickstart file | That launch record is passed over; without another: "Did not start: the Kickstart file kick34005.A500 is not on this stick" |
+| Under 4 MB free | Message "Not enough memory": "ARL needs 4 MB of free memory, 2.1 MB are free. Choose more memory in the THEA1200's Workbench settings." [Quit to Workbench] |
+
+### 3.7 What is remembered
+
+`ARL/state/state.dat` (`stick-catalog.md` 8), written by the front end only:
+
+- Per game: favourite, number of its last start, times started, result of the last start, the launch record that worked.
+- The session: tree, category, focused tile, Library or Details. Written before a start, at Quit to Workbench, and when the focus has rested 5 s on another tile than the saved one. Restored at start (`ux.md` 2.1).
+- "Recently played" = games started on the device, newest first, then the catalog's recent ranks.
+- ARL on the PC takes the file into its database at the next preparation and removes it (R07).
+
+`ARL/state/log.txt` is written anew at each start: version, free memory, screen mode and backend, pixel format, libraries found, pad type, WHDLoad found, and the measured times of 1.5. It answers most open points of section 8 from one run on the device.
+
+## 4. The stick
+
+```
+ARL/arl               the front end
+ARL/start             run by the hook
+ARL/install           adds the hook to S:User-Startup
+ARL/uninstall         takes it out again
+ARL/README            what this folder is; licences of the fonts and of the texts
+ARL/WHDLoad           WHDLoad, as ARL on the PC fetched it from whdload.de
+ARL/devs/Kickstarts/  Kickstart files for WHDLoad, only when the stick has no THEA1200/Kickstarts/
+ARL/ui/               fonts, icons, shapes
+ARL/catalog/          the catalog
+ARL/state/            state.dat, log.txt; written on the THEA1200
+Games/ Programs/ Demos/   one WHDLoad drawer per launch record, by letter as before
+```
+
+`ARL/start`:
+
+```
+; Amiga Rocket Launcher: run by S:User-Startup on the THEA1200
+If EXISTS DH2:THEA1200/Kickstarts
+  Assign DEVS: DH2:THEA1200 ADD      ; WHDLoad looks for Kickstarts in DEVS:Kickstarts/
+EndIf
+If EXISTS DH2:ARL/devs/Kickstarts
+  Assign DEVS: DH2:ARL/devs ADD
+EndIf
+Stack 32000
+DH2:ARL/arl
+```
+
+`ARL/install` appends to `S:User-Startup`, once, after copying it to `S:User-Startup.pre-arl` (B §4):
+
+```
+;ARL begin
+If EXISTS DH2:ARL/start
+  Execute DH2:ARL/start
+EndIf
+;ARL end
+```
+
+- Only the scripts name `DH2:` (the stick with the Workbench, A §1). The program finds the stick as the parent of its own folder.
+- The user's steps, once: prepare the stick on the PC (the stick that holds the THEA1200's Workbench); on the THEA1200 open the Shell (System › System › Shell, A §1) and type `execute DH2:ARL/install`; set Options › Device options › Boot mode to Workbench. From then on: switch on, ARL appears.
+- Without the `ARL` folder the hook does nothing. Removing the stick removes ARL; on the device only the Boot mode stays (A §3). If the front end ever blocks the start, deleting `ARL/start` on a PC brings the Workbench back.
+- Writing the hook from the PC (B §4) is left for later.
+
+Catalog changes: all in `stick-catalog.md`, section 1. In short: raw RGB565 tiles and covers in two pack files, category tiles as pictures, trees with tabs and ranges, launch records with the reason for games without one, descriptions with credit, fonts and icons, the state file.
+
+## 5. Software design of the C program
+
+### 5.1 Layers and modules
+
+Files are under `amiga/src/`. "Linux" = also compiled and tested with the host compiler.
+
+| Layer | Files | Type and responsibility | Linux |
+|---|---|---|---|
+| base | `base/types.h`, `base/be.h` | Fixed-size integers; big-endian reads from bytes | yes |
+| | `base/mem.c` | Allocation with a count of the bytes in use; the only place that allocates | yes |
+| | `base/file.h`, `sys/file_amiga.c`, `host/file_posix.c` | `File`: size, read at an offset, exists; write a new file and swap it in | both |
+| | `base/log.c`, `base/clock.h` | Log lines; milliseconds since start | yes |
+| logic | `logic/catalog.c` | `Catalog`: opens and checks the catalog; games, launch records, trees, categories, lists; reads a description; names the slot of a picture | yes |
+| | `logic/state.c` | `State`: favourites, starts, results, session; reads and writes `state.dat` | yes |
+| | `logic/library.c` | `Library`: trees, the node the user is in, its path, and the `View` (what the grid shows: "All" tile, categories, games); "Recently played" and Favourites; index letters. Notifies listeners | yes |
+| | `logic/launcher.c` | `Launcher`: a game's launch records in the order to try, the checks, the command line, what a return code means, the next record. `LaunchMethod`: a table by method code with one entry, WHDLoad | yes |
+| | `sys/run_amiga.c`, `host/run_fake.c` | `Runner`: runs a command line in a drawer and waits for its return code; the fake records the line and returns a scripted code | both |
+| UI | `ui/display.c`, `sys/display_p96.c`, `sys/display_cgx.c`, `sys/display_chunky8.c`, `host/display_memory.c` | `Display`: the screen, its back buffer, copying rectangles to the screen. `display_open` picks the backend | memory |
+| | `ui/canvas.c` | `Canvas`: draws into the back buffer (fill, picture, coverage mask in a colour, text, darken), clips, keeps the list of changed rectangles | yes |
+| | `ui/font.c` | `Font`: an `ARLF` file; measures, wraps, cuts with "…" | yes |
+| | `ui/cache.c` | `PictureCache`: tiles by slot within a byte budget; wanted list; loads in steps. Notifies listeners | yes |
+| | `ui/input.c`, `sys/input_amiga.c` | `Input`: turns keys, mouse and pad into `InputEvent`s by role; repeat, hold, device used last | yes, with scripted devices |
+| | `ui/widget/*.c` | Grid, Tabs, LocationLine, Marquee, HintBar, Buttons, TextBlock, Panel, Dialog: one file each | yes |
+| | `ui/screen/*.c` | Library, Details, Reader, Launch, Message; panels View and Menu: one file each | yes |
+| | `ui/app.c` | `App`: owns logic and UI objects, the stack of screens, the main loop | yes |
+| | `main.c` | Arguments, opens the libraries, makes the `App` | no |
+
+Arguments: none starts the UI; `arl list` prints the catalog's games (a first check on the device without any graphics); `arl bench` measures the times of 1.5; `arl version`.
+
+About 4,000 lines of C and 1,500 of tests (estimate; B §9 counted 3,200 with an ILBM decoder and a floppy launcher that are gone, and without text drawing, panels, Reader and state).
+
+### 5.2 Logic, UI and system apart
+
+- `base/` and `logic/` include no header of `ui/` and none of AmigaOS. `ui/` includes none of AmigaOS. Only `sys/` and `main.c` do. The host build compiles `base/`, `logic/`, `ui/` and `host/` with the Linux compiler, so a wrong include fails `make test`.
+- The UI observes the logic; the logic never calls the UI. Scaled down to C: an object that changes keeps a short list of `Listener { void (*call)(void *observer, int what, uint32_t index); void *observer; }`. `Library` tells "view replaced" and "entry changed" (favourite), `PictureCache` "slot loaded", `Launcher` its phase. Listeners are called after the change is complete, never from inside another call to a listener.
+- Wording is the UI's job, except the sentences the catalog brings (reasons, credits, names).
+
+`code-style.md` in C:
+
+| Rule | In C |
+|---|---|
+| Types express concepts; behaviour lives in the type | One struct per concept, one file per struct; its functions carry its name and take it first: `catalog_title(const Catalog *, GameIndex)` |
+| No free functions for domain logic | Functions without a struct only in `base/` |
+| No global mutable state | Everything hangs off `App`. Exception: the library bases that AmigaOS's call stubs need (`SysBase`, `DOSBase`, `GfxBase`, `IntuitionBase` and the optional ones), set once in `main.c` and `sys/` |
+| More specific kinds by trait and factory | A struct of function pointers and a function that picks: `Display` backends, `Screen`s, `LaunchMethod`s, `File`, `Runner` |
+| Specific errors | One enum per module, returned by the function (`CatalogError`: missing, other version, damaged, no memory); no error stored for later, no error codes passed through layers as numbers |
+| Sanitize input from files | `Catalog` and `State` check everything once when they open (5.6); after that their functions cannot return a bad index or pointer |
+| Usable return values | A missing string is the empty string, a missing picture is a plate; callers have no null checks |
+| No small functions with one caller | `static` helpers only when used twice or long |
+
+C99, `-Wall -Wextra -Werror`, no `sprintf`, no allocation outside `base/mem.c`.
+
+### 5.3 Main loop
+
+One task, no threads. It sleeps until there is something to do and never polls in a loop: `input_wait` is exec's `Wait` on the signals of the window, of a `timer.device` request and of Ctrl-C (`sys/input_amiga.c`; the host version is scripted).
+
+```c
+for (;;) {
+    input_wait(input, app_busy(app) ? 20 : 500);  /* ms until the next tick; busy: a pad is connected, a slide runs, tiles are wanted */
+    while (input_next(input, &event))             /* messages of the window; on a tick: pad, repeats, holds */
+        screen_input(app_top(app), &event);       /* changes logic; listeners mark rectangles as changed */
+    screen_tick(app_top(app), clock_ms());        /* a running slide, pointer hiding, session save after 5 s */
+    cache_step(cache, 3);                         /* reads at most 3 wanted tiles */
+    canvas_redraw(canvas, app_top(app));          /* draws the changed rectangles into the back buffer */
+    display_flush(display, canvas_changed(canvas)); /* copies them to the screen */
+}
+```
+
+- With nothing to do the loop wakes twice a second (to notice a pad, to save the session); it draws and reads nothing.
+- Loading never blocks input: at most 3 tiles per pass, visible rows first, then the row in the direction of the last move, then two rows either way. A tile not yet read is a plate in `surface-hi` (`ux.md` 7).
+- The slide is computed from the clock, not from frame counts.
+
+### 5.4 Screen and drawing
+
+- Screen: `BestModeID` for 1280×720 and depth 16, `OpenScreenTags` (own screen, no title bar), one borderless window over it for input (B §3). Depth, in this order: 16; 15, 24 or 32 with a row converter; 8.
+- Backend, picked by what opens: `Picasso96API.library` → `p96` (lock the bitmap and copy rows, or its pixel-array call, whichever `arl bench` finds faster); `cybergraphics.library` → `cgx` (the same through its lock); else `chunky8` (rows through a 65,536-entry table into a line buffer, then `WriteChunkyPixels`). The host has `memory`, which can save the back buffer as a picture file.
+- The back buffer (1280×720, 16 bit, in RAM) is the only thing widgets draw into. A changed rectangle is filled with `bg`, then every widget of the top screen that touches it draws its part; a page under a panel is drawn first and darkened.
+- Nothing is kept on the graphics board but the screen itself: no second buffer, no off-screen bitmaps (4 MB, B §3).
+- Rounded shapes are straight fills plus the quarter circles of `shapes.fnt`; ring and glow are its masks in white and in the ambient colour. Text is glyph coverage blended into the buffer. No geometry is computed.
+- Pixels in memory are 16-bit values in the processor's byte order; the picture reader swaps on a little-endian host.
+- If copying RAM to the screen proves too slow for the slide (`arl bench`), the slide moves the rows on the screen with one `BltBitMap` and copies only the new strip. Built only on that evidence.
+
+### 5.5 Pictures and memory
+
+- `PictureCache` holds tiles only; Details has one buffer for its cover. Budget: 1.5.
+- When the budget is full, the tile farthest from the focused row (in rows) goes.
+- Before a game: everything of 3.3 step 5 is freed, in one function of `App`; after it, made again in one function. Start-up uses the same function.
+
+### 5.6 Errors
+
+- **Damaged catalog.** `catalog_open` reads the header, checks magic, major version, record sizes (at least those of 2.0) and every file's size against the header. Then one pass over all records: each string offset, index, range and slot is compared with its limit. A bad reference becomes "none" (empty string, no category, no picture, empty list) and is counted in the log; a bad header, a short file or a list that points outside `catgames.dat` as a whole is `damaged`. After `catalog_open` succeeded no function of `Catalog` can read outside its buffers.
+- **State file**: never an error for the user. Unsound → the other copy → empty (`stick-catalog.md` 8).
+- **Stick.** The process switches off AmigaOS's "insert volume" requesters; a read that fails after start leads to the message of 3.6. [Try again] opens the catalog anew.
+- **Memory.** One place allocates; a failed allocation of a tile shrinks the cache, any other leads to the "Not enough memory" message, which needs no allocation.
+- **Leaving.** Every way out (Quit, Ctrl-C, no screen) goes through one function that closes what was opened, in reverse order. Return code 0 after Quit, 10 when no screen could be opened, 20 otherwise.
+
+### 5.7 Build
+
+| Item | Decision |
+|---|---|
+| Compiler | AmigaPorts `m68k-amigaos-gcc`, the prebuilt Linux tarball of its newest release (v16.2-rc28 on 2026-12-11, B §5.1; B01 looks up the newest), checked by its checksum, under `/workspace/arl-cache/m68k-amigaos-gcc/` |
+| Flags | `-noixemul -m68020 -O2 -std=c99 -Wall -Wextra -Werror`, libnix. No tuning for 68040 or 68060 (compiler errors in rc28, B §5.1) |
+| Headers | NDK, P96 and CyberGraphX headers come with the toolchain; none goes into the repository |
+| Folder | `amiga/`: `Makefile`, `src/` (5.1), `scripts/` (`start`, `install`, `uninstall`, `README`), `slave/` (the generic slave, B12), `tests/unit/`, `tests/fixtures/`, `tests/e2e/` |
+| `make arl` | `amiga/build/arl`, the AmigaOS program |
+| `make test` | Host build with `-fsanitize=address,undefined`, runs the unit tests |
+| `make shots` | Host build draws each screen from the fixture catalog into `amiga/build/shots/*.ppm`, to look at without an emulator |
+| `make dist` | `amiga/dist/ARL/`: `arl`, the scripts, `README` |
+| `make e2e` | The run in Amiberry (5.8); says what is missing and stops when the Workbench image or the ROM is not there |
+| `make slave` | The generic slave, once B12 has made it |
+| Rust side | `tools/check.sh` runs `make -C amiga test`. Packaging copies `amiga/dist/ARL/` into the package as `amiga/thea1200/ARL/` (R10); ARL on the PC copies it to the stick. A build of ARL without it prepares sticks without the front end and says so |
+
+No built program is committed.
+
+### 5.8 Tests
+
+| Level | What | How |
+|---|---|---|
+| Unit, Linux | `Catalog`: the sample of `stick-catalog.md` 9 gives the expected values; each kind of damage gives its error; 1,000 seeded random corruptions of the sample never crash under the sanitizers; a 2.1 sample with longer records reads | `make test`, seconds |
+| | `State`: round trip; a torn `state.dat` falls back to `state.new`; a bad checksum gives an empty state | |
+| | `Library`: order of a node (All, categories, games); "Recently played" and Favourites from catalog and state; index letters; the path | |
+| | `Launcher`: the command line; order of records; each check with a scripted file system; what follows each return code | With `run_fake` |
+| | `Font`: wrap and "…" at given widths. Grid: focus moves, the window of rows, edges. `Input`: repeat and hold with a scripted clock | `display_memory`; no tests of pixel positions or wording |
+| Both sides | The sample catalog and font are written by Rust tests and read by the C tests (`stick-catalog.md` 9) | |
+| By eye | `make shots` after each UI task; the pictures go to `/workspace/arl-cache/screens/` | |
+| End to end, local | Amiberry 8.5.0 with a temporary copy of the user's Workbench 3.1.1 image (`/workspace/arl-workbench/`, never committed, never copied into the repository), Picasso96 switched on, a folder as `DH2:` (B §5.2). The hook starts `arl`; keys through Amiberry's socket; screenshots. Checks: the grid appears; moves and Details work; Play starts a freely distributable WHDLoad game kept under `/workspace/arl-cache/fixtures/`; the quit key leads back to Details; `state.dat` has the start; Quit loads the Workbench | `make e2e`, only when a task asks (shared machine) |
+| Smoke test, optional | AROS m68k (ships with Amiberry) with `cybergraphics.library`: the program starts and draws through the `cgx` backend. Says little about Workbench 3.1 (B §5.3), but needs no private files | B13 |
+| Device | The checklist of B11, run by the user; `log.txt` comes back | |
+
+## 6. Work for ARL on the PC
+
+Each row is a task of section 7.
+
+| # | Change | Notes |
+|---|---|---|
+| R01 | Catalog 2.0: writer, reference reader, the sample for the C tests | `stick-catalog.md` 2–6, 9. Category order and ranges, launch records, texts, picture packs with slots kept between preparations |
+| R02 | Stick pictures: tile and cover as RGB565 with dither and corners on `bg`; category and "All" tiles with mosaic, name and count; ambient colour | `stick-catalog.md` 7; `arl-media` already makes thumbnails and generated covers |
+| R03 | UI data: the five fonts, the two icon files and the shapes as `ARLF`; the new icon `play-off` | From `assets/fonts/` and the icon set; sample font for the C tests |
+| R04 | WHDLoad for the stick: WHDLoad itself from ARL's fetched copy; quit key, Kickstart name and size from the slave's header (`arl-formats` reads slaves already); Kickstart files under WHDLoad's names with their `.RTB` (and `rom.key` for Amiga Forever's ROMs) from the user's ROM folder | Never bundled with ARL (`decisions.md`); copied only to the user's stick. To verify locally: WHDLoad accepts these files through `DEVS:` (B §2 tried only a dummy) |
+| R05 | Preparation for ARL on the THEA1200: a choice of target in `StickPrep` (ARL, or the THEA1200's own menu as now); WHDLoad archives unpacked into drawers; names FAT and exFAT can hold, else the game cannot start with that reason; trees and tabs from the list of the Rust UI; launch records and reasons; descriptions and credits; favourites and recent ranks; `ARL/` with program, scripts, UI data, WHDLoad, Kickstarts. The ILBM encoder and its use in `arl-app` go | Existing drawers and their save games stay. Options written per record: `Preload NoWriteInfo SplashDelay=0` plus the game's own from the WHDLoad database |
+| R06 | "Prepare stick for THEA1200" in the UI: target, summary with "Can't start on THEA1200 (n)" and the reasons, result page with the one-time steps of section 4 | `ux.md` 2.8 |
+| R07 | State import: `state.dat` into the database at preparation (favourites; starts as plays; failed starts), then removed | Idempotent because the file goes; a failed launch record is not written again |
+| R08 | Way 1 from disk images: find WHDLoad installs without data in the user's folders, match them to games, fill them from the user's disk images when the install copies files from AmigaDOS disks or takes plain disk images (51 % and 18 % of installs, B §1.3) | Installs that need RawDIC: later (needs 68k code, run in Amiberry on the PC) |
+| R09 | Way 2: drawers with the generic slave and `Disk.1`…; Kickstart 1.3 or 3.1 by the game's model; disk key | After B12 |
+| R10 | Packaging: the front end is built and put into ARL's packages; licence notes | After B10 |
+
+The scripts `start`, `install` and `uninstall` (the hook and the `DEVS:` assigns for the Kickstarts, section 4) are files of `amiga/scripts/`, written and tried in B02; R05 copies them to the stick unchanged.
+
+## 7. Work breakdown
+
+Rules as in `architecture.md` 9: a task owns its files and changes no others; tests are part of it; it starts when its "Needs" are on `main`. B tasks are the Amiga side (C, in `amiga/`), R tasks the Rust side. Coding agents read `agents.md`, `code-style.md`, this document's sections named in their row, and `stick-catalog.md`.
+
+**Version 1** = B01–B11, R01–R07 and R10: WHDLoad games the user has as installs. Floppy games come with R08 (installs filled from disks) and with B12 + R09 (generic slave); until then they are listed as "Can't start on THEA1200".
+
+| # | Goal | Owns | Needs | Done when |
+|---|---|---|---|---|
+| B01 | Toolchain under `/workspace/arl-cache/`; `amiga/Makefile` with all targets; `base/`, `host/file_posix.c`, `sys/file_amiga.c`; `main.c` with arguments and `arl version`; test runner; the line in `tools/check.sh` | `amiga/Makefile`, `src/base/`, `src/main.c`, the two `file_*.c`, `tests/unit/base*` | – | `make arl` gives an AmigaOS program; `make test` passes with sanitizers; file swap-in is tested |
+| B02 | Local run in Amiberry: temporary copy of the Workbench image with Picasso96 on, a stick folder, the scripts `start`, `install`, `uninstall`, keys and screenshots through the socket | `amiga/scripts/`, `amiga/tests/e2e/` | B01 | The hook starts `arl version` and its output is in the stick folder; a screenshot shows a 1280×720 Workbench in 16 bit; `uninstall` restores `S:User-Startup`; nothing private is in the repository |
+| B03 | `Catalog` and `arl list` (5.1, 5.6) | `src/logic/catalog.c`, its tests | B01, R01 | Tests of 5.8 for `Catalog`; `arl list` prints the sample |
+| B04 | `Display` with its four backends, `Canvas`, `Font`, `arl bench` (5.4) | `src/ui/display.c`, `canvas.c`, `font.c`, `src/sys/display_*.c`, `host/display_memory.c` | B01, R03; B02 for the run | Host: text and pictures drawn into the buffer, saved as a picture. In Amiberry: a test page in 16 bit and in 8 bit; `arl bench` logs copy and read times |
+| B05 | `State` and `Library` (5.1, 3.7) | `src/logic/state.c`, `library.c`, tests | B03 | Tests of 5.8 for both |
+| B06 | `Launcher`, `LaunchMethod`, `Runner` (3.3, 3.4) | `src/logic/launcher.c`, `src/sys/run_amiga.c`, `host/run_fake.c`, tests | B05 | Tests of 5.8 for `Launcher` |
+| B07 | `Input`, `App` and the main loop, the stack of screens, widgets Panel, Dialog, Buttons, HintBar, the Message screen (2, 5.3) | `src/ui/input.c`, `app.c`, `src/sys/input_amiga.c`, `widget/{panel,dialog,buttons,hints}.c`, `screen/message.c` | B04 | Host: repeat and hold tests; `make shots` shows each message of 3.6. In Amiberry: a message page reacts to keys and mouse; idle, the task sleeps |
+| B08 | `PictureCache`; Grid, Tabs, LocationLine with the Back button, Marquee; Library screen; View panel (1.1–1.3, 5.5) | `src/ui/cache.c`, `widget/{grid,tabs,location,marquee}.c`, `screen/{library,view}.c` | B05, B07, R02 | Host: grid tests; shots of top level, category, "All", a game that cannot start. Session is restored |
+| B09 | TextBlock; Details, Reader, Menu panel, About, quit dialog (1.1, 1.2) | `widget/text.c`, `screen/{details,reader,menu,about}.c` | B05, B07 | Shots of Details for a game that starts, one that cannot, one whose last start failed; favourite changes state and star |
+| B10 | Launch screen; giving back and taking back; results and failures in Details; state writes; the end-to-end test (3.3, 3.4, 5.8) | `screen/launch.c`, the launch parts of `app.c`, `tests/e2e/` cases | B02, B06, B08, B09 | `make e2e` passes all checks of 5.8; Play → WHDLoad and quit key → Details are within the budgets locally, numbers in the report |
+| B11 | First run on the device: the user prepares the stick with a packaged ARL; the steps for the user, and a checklist for every "not verified" of sections 2 and 8 | `docs/research/thea1200-device-test.md` (the checklist and, later, the result) | B10, R06, R10 | The user has the steps; after the run, `log.txt` and the answers are in the document and section 8 is updated |
+| B12 | The generic slave (3.2, way 2) | `amiga/slave/` | Research result (open points 5–7); B02 | A freely distributable disk image boots under it in Amiberry and the quit key returns |
+| B13 | Optional: AROS smoke test | `amiga/tests/aros/` | B10 | The grid is drawn under AROS through `cgx` |
+
+| # | Goal | Owns | Needs | Done when |
+|---|---|---|---|---|
+| R01 | Row R01 of section 6 | `arl-store/src/catalog.rs`, `amiga/tests/fixtures/catalog/` | – | Tests of `stick-catalog.md` 9 |
+| R02 | Row R02 | `arl-media/src/rgb565.rs`, `category_tile.rs` | – | Tests: sizes, byte order, corners are `bg`, a category tile has four covers |
+| R03 | Row R03 | `arl-media/src/arlf.rs`, `docs/design/icons/ui/play-off.svg`, `amiga/tests/fixtures/ui/` | – | Tests: a written font is read back; advances equal the rasteriser's; every icon number is filled |
+| R04 | Row R04 | `arl-core/src/whdload_kit.rs`, additions to `arl-formats/src/slave.rs` | – | Tests with built slaves: quit key and Kickstart read; file names as WHDLoad expects. By hand in Amiberry: a Kickstart-emulation slave starts with the files as placed |
+| R05 | Row R05 | `arl-core/src/stick_prep.rs` and a new `stick_prep/arl_target.rs`; the encoder line in `arl-app/src/main.rs`; removes `arl-media/src/ilbm.rs` | R01–R04 | Tests: the plan lists games that cannot start with reasons; a prepared folder reads back; a second preparation rewrites no unchanged picture; drawers with saves stay |
+| R06 | Row R06 | Prepare-stick files of `arl-ui` | R05 | Headless tests: summary rows; result page shows the steps |
+| R07 | Row R07 | `arl-store/src/stick_state.rs`, the import in `stick_prep` | R01 | Tests: favourites and starts arrive; a torn file is read as `stick-catalog.md` 8 says |
+| R08 | Row R08 | `arl-core/src/whd_install.rs` | R04, R05 | Tests with built installs and disk images of both kinds; an install that needs RawDIC is passed over |
+| R09 | Row R09 | Additions to `arl_target.rs` | B12, R05 | Tests: drawer content; by hand: starts on the local setup |
+| R10 | Row R10 | `tools/package.py`, `packaging/` | B10 | A package holds `amiga/thea1200/ARL/arl`; a stick prepared from the package starts locally |
+
+Order and what runs side by side:
+
+```
+Start      B01   R01  R02  R03  R04          (5 in parallel)
+then       B02  B03  B04   R07               B03 needs R01, B04 needs R03
+then       B05  B07        R05               B05 after B03, B07 after B04, R05 after R01–R04
+then       B06  B08  B09   R06  R08          B08 and B09 need B05 and B07; B08 also R02
+then       B10                               needs B02, B06, B08, B09
+then       R10                               the package with the front end
+then       B11                               also needs R06
+when the research on floppy games through WHDLoad is in:   B12 → R09
+any time after B10:                                        B13
+```
+
+The longest chain is B01 → B04 → B07 → B08 → B10 → R10 → B11. A first test on the device without graphics is possible after B03 (`arl list` on a stick with a catalog).
+
+## 8. Open points
+
+Probe 2 (B §7) asked whether a floppy change with a restart works on the device. That way is closed (3.1), so nothing waits for it; its `info.txt` (memory, libraries, monitor files) still answers points 1 to 3.
+
+| # | Point | Settled by | Until then |
+|---|---|---|---|
+| 1 | Does the device's Workbench have `Picasso96API.library` or `cybergraphics.library`, and how fast are copies to its screen? (B §3: RGL's own driver, API not verified) | `log.txt` of the first run; probe 2's `info.txt` if the user has run it | All three backends are built; the slide adapts |
+| 2 | Free memory when the hook runs, and the split of the preset's 10 MB | The same | The tile cache sizes itself; message under 4 MB |
+| 3 | THEGAMEPAD in Workbench mode: CD32 pad through `lowlevel.library`? Which buttons? Is the library there? | B11 | Keyboard and mouse are complete; the pad table is one array |
+| 4 | Does WHDLoad 20.1 start and return under RGL's RTG driver, and is closing ARL's screen before it enough? (B §2: not verified with RGL's driver) | B11 | Verified locally with Picasso96 only |
+| 5 | The generic slave: which assembler builds it (the toolchain's vasm is for non-commercial use only), which Kickstarts it supports, how disks are changed, whether it can add a quit on the pad | Research on floppy games through WHDLoad, running now | Floppy games without install cannot start; the catalog already has the fields (made from 2, disk key) |
+| 6 | How many of the user's floppy games each way covers | The same research | The numbers of 3.2 are from B §1.3 and §1.4 |
+| 7 | Games with their own disk loader under the generic slave: do they end cleanly with the quit key, or hang before WHDLoad can catch it? | B12 | – |
+| 8 | Automatic fetching of install archives needs Bert Jahn's permission; else the user downloads them in the browser | User | ARL uses installs in the user's folders (R08) |
+| 9 | Leaving a game without the keyboard: WHDLoad has no quit on the pad. Candidates: a chord in ARL's generic slave; RGL's button mapping, if it applies in Workbench mode (B §2) | Research; B11 | The quit key on the THEA1200's keyboard |
+| 10 | One quit key for all games through WHDLoad's `QuitKey` option (not checked in this design) instead of each slave's own (F10 for 283 of 416 in B §2's census) | R05, from WHDLoad's documentation | Details and the launch screen name the slave's key |
+| 11 | WHDLoad's requesters on the Workbench screen with a pad only | B11 | Checks before the start keep them rare |
+| 12 | Does `DH2:` come back when the stick is pulled and put in again? | B11 | The message offers Try again and names switching off and on |
+| 13 | File names of WHDLoad installs through the device's folder mount: characters FAT refuses, upper and lower case | R05 by rule; B11 on the device | Such an install cannot start, with that reason |
+| 14 | Does the Boot mode setting last, and how long does the device take from power-on to the hook? | B11 | Not ARL's time; 1.5 counts from the start of `arl` |
+| 15 | RGL's WHDLoad package: its WHDLoad version, and whether its copy runs outside RGL's booter (A §8.7, B §10.7) | Not needed: ARL brings WHDLoad and Kickstarts | RGL's package is used for Kickstarts when it is on the stick |
+| 16 | Tabs: `ux.md` 2.2 names All games · Recent · Genres · Folders · Favourites · More; another order or other words there change only what R05 writes | `ux.md` | The front end shows what the catalog lists |

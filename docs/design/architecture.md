@@ -744,7 +744,7 @@ Not verified for the device: userland (armhf or aarch64), kernel, glibc, SDL ver
 | Storage | Portable mode: all files in `ARL/` on the stick; nothing is written to the device. If the device offers no writable place, the database is on the stick (4.9) |
 | Device class | Small (6.6) |
 
-Route B (a small Amiga program as front end) needs only the stick catalog (4.9) and "Prepare stick for THEA1200"; both are additive. `device.json` is read by `arl-app` into the `Environment`; a probe result changes that file, not the code.
+Route A is closed: the device refuses host execution (`thea1200-route.md` §9). Route B is decided (`decisions.md`): a small Amiga program as front end, designed in [`thea1200-frontend.md`](thea1200-frontend.md). On the Rust side it needs only the stick catalog (4.9) and "Prepare stick for THEA1200"; both are additive. `device.json` is read by `arl-app` into the `Environment`; a probe result changes that file, not the code.
 
 ## 8. Testing
 
