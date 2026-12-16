@@ -11,6 +11,8 @@ pub mod filtered;
 pub mod grouped;
 pub mod mapped;
 pub mod sorted;
+#[cfg(test)]
+mod tests;
 
 pub use concat::Concat;
 pub use filtered::Filtered;

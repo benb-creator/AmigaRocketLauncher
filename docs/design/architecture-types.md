@@ -1083,3 +1083,17 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | Thumbnail file | 8-byte header and a JPEG | `Thumb::to_file() -> Vec<u8>`, `Thumb::from_file(bytes)`; header `ARLT`, version 1, ambient as RGB; JPEG quality 88; another version is `Unsupported`. Paths, keys, writing and the size limit stay with T18 | `arl-media` is pixels only |
 | Values | – | Whole-cover fill: the 4:5 middle of the fitted cover at 60×75, blur 4, enlarged, 35 % darker (the mockup's black at 35 %). Backdrop: the 16:9 middle at 480×270, blur 18, 65 % darker, rows 0–64 mixed with `bg` from 75 % to 0 (`lg4` of `library.svg`). Ambient: 3 bits per channel, dominant = at least 5 % of the opaque pixels, saturation as chroma (max − min), below 24 the most frequent colour | `ux.md` names no numbers for these |
 | JPEG decoding | "decode at display size" | Full decode, then one scaling pass; on a desktop a 2000×2600 JPEG cover takes 35 ms, of which the decoding is most | `image` does not expose the DCT scaling of `zune-jpeg` (1/2, 1/4, 1/8); a direct `zune-jpeg` dependency would cut this to about a quarter (not in section 1, so not added) |
+
+### K.10 T10: views
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| All views | – | Each keeps its own items and answers `len`, `get`, `snapshot` from them; it reads its source only at the start and on the source's `Reset` | A source can be ahead of the events the view has heard (2.5, rule 4) |
+| `set_keep`, `set_order` | emit `Reset` | Also subscribe to the source anew | Events still queued for the old subscription are already in what the view reads; when a listener changes the parameter during a delivery they would be applied twice |
+| `Filtered` | – | A source `Moved` that keeps the item's place among the kept items emits nothing | – |
+| `Sorted` | stable | Equal items keep the source's order. A changed item that moves gives `Moved`, then `Changed` at its new place (left out when a listener of the `Moved` changed the order) | A filter after the sort has to test the item again |
+| `Sorted` | – | If it finds neighbours out of order, it sorts itself again and emits `Reset` | Binary search needs the other items in order; it is not when several items changed their order before their events arrived (changes made by listeners) |
+| `Mapped` | `U` created once and kept | Kept over moves and changes; a `Reset` of the source maps all items again | Matching old and new items would need `Hash` or a quadratic search |
+| `Concat` | – | A `Reset` of one list resets the whole view | – |
+| `Grouped` | – | A group exists while it has items: it is added to the map with its first item and removed after its last. Groups are in the order they were made; items keep the source's order; a key given twice counts once; a `Changed` of an item that stays in a group is passed on to that group. A `Reset` of the source resets the lists of the keys that remain (same `Rc`), empties the others, then resets the map | Observers of one group keep working over a reset |
+| Cost | linear search | One change is O(n) (finding the item, shifting places, `Vec` insert); keep, keys and map run once per inserted or changed item, the order O(log n) times. Measured (release, 10,000 items, filtered → sorted → grouped and mapped): 17 µs per change, 2 ms per `set_keep` or `set_order` | – |
