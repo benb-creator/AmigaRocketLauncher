@@ -36,8 +36,10 @@ impl HostConfig {
         self.home.join("controllers")
     }
 
-    /// `XDG_CONFIG_HOME` of every run. Amiberry keeps `amiberry.ini`, with its list of the ROMs it
-    /// found, in `<it>/amiberry`; without our own, a start would replace the list of the user's Amiberry.
+    /// `XDG_CONFIG_HOME` and `XDG_DATA_HOME` of every run. Amiberry keeps `amiberry.ini`, with its
+    /// list of the ROMs it found, in `<it>/amiberry` and makes its folders for rips, input
+    /// recordings and videos there; without our own, a start would replace the list of the user's
+    /// Amiberry and make folders in the user's `~/.local/share/amiberry`.
     fn settings(&self) -> PathBuf {
         self.home.join("settings")
     }
@@ -77,8 +79,8 @@ impl HostConfig {
     }
 
     /// The environment of every run. `AMIBERRY_DATA_DIR` stays unset: it is Amiberry's own bundled
-    /// data (floppy sounds), and a folder of ours would hide it. `XDG_CONFIG_HOME` is Amiberry's
-    /// settings folder only on Linux; on Windows and macOS `amiberry.ini` stays the user's.
+    /// data (floppy sounds), and a folder of ours would hide it. Amiberry reads the XDG folders only
+    /// on Linux; on Windows and macOS its folders are below `AMIBERRY_HOME_DIR`.
     pub fn environment(&self, plan: Option<&LaunchPlan>) -> Vec<(String, OsString)> {
         let mut environment = vec![
             (
@@ -91,10 +93,9 @@ impl HostConfig {
             ),
         ];
         if cfg!(not(any(windows, target_os = "macos"))) {
-            environment.push((
-                "XDG_CONFIG_HOME".to_string(),
-                self.settings().into_os_string(),
-            ));
+            for name in ["XDG_CONFIG_HOME", "XDG_DATA_HOME"] {
+                environment.push((name.to_string(), self.settings().into_os_string()));
+            }
         }
         if let Some(plan) = plan {
             environment.push((
@@ -204,11 +205,11 @@ mod tests {
             "WHDBOOT_SAVE_DATA".to_string(),
             "/stick/.arl/saves/whdload".into()
         )));
+        // Amiberry's own folders stay in ARL's.
         #[cfg(target_os = "linux")]
-        assert!(environment.contains(&(
-            "XDG_CONFIG_HOME".to_string(),
-            "/data/amiberry/settings".into()
-        )));
+        for name in ["XDG_CONFIG_HOME", "XDG_DATA_HOME"] {
+            assert!(environment.contains(&(name.to_string(), "/data/amiberry/settings".into())));
+        }
     }
 
     #[test]
