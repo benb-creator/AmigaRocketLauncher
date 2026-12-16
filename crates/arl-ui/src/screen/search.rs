@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arl_media::text::Fit;
-use arl_model::{Browser, Category, Details, Entry, Game, Search, TreeId};
+use arl_model::{Browser, Category, Entry, Game, Search, TreeId};
 use arl_observable::{List, Mapped, Subscriptions};
 
 use super::details::{DetailsScreen, canvas_area};
@@ -521,8 +521,8 @@ impl SearchScreen {
                     _ => &self.local,
                 };
                 if let Some(Entry::Game(game)) = group.grid.focused() {
-                    // As in the library: `Metadata::details` (T43) will load the full form.
-                    let details = DetailsScreen::new(game.clone(), Details::new(*game.id()));
+                    let details =
+                        DetailsScreen::new(game.clone(), ui.app().metadata().details(&game));
                     let details = match group.grid.focused_tile() {
                         Some(tile) => details.from_tile(canvas_area(ui.scene(), tile.root())),
                         None => details,

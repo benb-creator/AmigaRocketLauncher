@@ -604,6 +604,98 @@ words! {
     DeleteDownloadedFiles => "Delete downloaded files",
     CancelDownload => "Cancel download",
     RemoveFailedDownload => "Remove failed download",
+    // The details page in full (`ux.md` 2.5).
+    PreviousNextGame => "Previous / next game",
+    /// The rating and one vote.
+    OneRating => "{} · 1 rating",
+    /// The rating and the votes.
+    Ratings => "{} · {} ratings",
+    Manual => "Manual",
+    NotSure => "Not sure which game this is",
+    ScreenshotsAndImages => "Screenshots and images",
+    Videos => "Videos",
+    DisksAndSettings => "Disks and settings",
+    RatingsAndReviews => "Ratings and reviews",
+    ManualAndInstructions => "Manual and instructions",
+    /// A rating of one source and its votes.
+    Votes => "{} · {} votes",
+    ManualKind => "Manual",
+    InstructionsKind => "Instructions",
+    ReadmeKind => "Readme",
+    OnePage => "1 page",
+    PageCount => "{} pages",
+    OnThisDrive => "Text on the drive",
+    OnTheWeb => "On the web",
+    /// The number of a disk and its file.
+    DiskLine => "Disk {} · {}",
+    DiskSwap => "The other disks wait in the disk swapper",
+    AboutDeveloper => "Developer: {}",
+    AboutPublisher => "Publisher: {}",
+    AboutYear => "Year: {}",
+    AboutGenres => "Genres: {}",
+    AboutPlayers => "Players: {}",
+    AboutLanguages => "Languages: {}",
+    AboutLicence => "Licence: {}",
+    /// The sources of the game's info.
+    InfoFrom => "Info from {}",
+    RefetchShort => "Refetch info",
+    PdfManual => "This manual is a PDF file, which can't be shown here. It is on the drive:",
+    // Emulator settings of a game (`ux.md` 2.5).
+    Chipset => "Chipset",
+    KickstartSetting => "Kickstart",
+    Processor => "Processor",
+    ProcessorSpeed => "Processor speed",
+    Jit => "JIT",
+    ChipMemory => "Chip memory",
+    SlowMemory => "Slow memory",
+    FastMemory => "Fast memory",
+    Memory => "Memory",
+    Display => "Display",
+    FastFloppy => "Fast disk loading",
+    RunsFromHardDrive => "Runs from hard drive",
+    Port1 => "Port 1",
+    Port2 => "Port 2",
+    RealSpeed => "Real speed",
+    Fastest => "As fast as possible",
+    Yes => "Yes",
+    No => "No",
+    NoDevice => "Nothing",
+    Installable => "Installable",
+    /// Memory of a kind, as part of a line.
+    ChipPart => "{} chip",
+    SlowPart => "{} slow",
+    FastPart => "{} fast",
+    OriginUser => "your setting",
+    OriginDatabase => "game database",
+    OriginGuessed => "guessed",
+    OriginDefault => "default",
+    ResetToAutomatic => "Reset to automatic",
+    // Versions, the game chooser, link cards, viewer, reader, controls (`ux.md` 2.5).
+    Versions => "Versions",
+    WhichGame => "Which game is this?",
+    /// The title the game has now.
+    ShownAs => "Shown as {}",
+    LookingForGames => "Looking for games …",
+    NoSimilarGames => "No similar games found",
+    NoneOfThese => "None of these",
+    ScanToOpen => "Scan the code with a phone to open the page.",
+    OpenInBrowser => "Open in browser",
+    PixelExact => "Pixel exact",
+    /// The page shown and the pages.
+    PageOf => "Page {} of {}",
+    ControlsDefault => "Joystick in port 2: the D-pad moves, A fires",
+    NoControlsKnown => "No controls known for this game",
+    // Refetching info from the Menu (`ux.md` 2.8).
+    /// The games of the view.
+    ThisView => "This view ({})",
+    /// The games.
+    RefetchTitle => "Refetch info for {}?",
+    /// The time it takes.
+    RefetchText => "This takes about {}; the sources are asked slowly on purpose.",
+    OneMinute => "1 minute",
+    Minutes => "{} minutes",
+    Seconds => "{} seconds",
+    Refetch => "Refetch",
 }
 
 /// The text table of the chosen language.

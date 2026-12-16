@@ -10,9 +10,9 @@ use std::time::Duration;
 use arl_core::{App, Startup};
 use arl_media::text::{Align, Fit};
 use arl_model::{
-    AmigaModel, Browser, Category, CategoryName, ControlDevice, Details, Entry, EntryId,
-    GameChange, GenreId, Kind, Language, LibraryView, Players, Source, SourceId, SourceKind,
-    SourceState, TitleKey, TreeId,
+    AmigaModel, Browser, Category, CategoryName, ControlDevice, Entry, EntryId, GameChange,
+    GenreId, Kind, Language, LibraryView, Players, Source, SourceId, SourceKind, SourceState,
+    TitleKey, TreeId,
 };
 use arl_observable::{List, Observable, ObservableVec, Subscriptions};
 
@@ -463,9 +463,8 @@ impl LibraryScreen {
                     Some(Entry::Category(category)) => self.browser.enter(&category),
                     Some(Entry::All(category)) => self.browser.enter_all(&category),
                     Some(Entry::Game(game) | Entry::Copy(game, _)) => {
-                        // `Metadata::details` (T43) will load the full form; until then the page
-                        // shows what the game holds.
-                        let details = DetailsScreen::new(game.clone(), Details::new(*game.id()));
+                        let details =
+                            DetailsScreen::new(game.clone(), ui.app().metadata().details(&game));
                         let details = match self.grid.focused_tile() {
                             Some(tile) => details.from_tile(canvas_area(ui.scene(), tile.root())),
                             None => details,

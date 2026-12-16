@@ -1,13 +1,15 @@
-//! Panels over the Library (`ux.md` 2.2, 2.3, 2.8, 2.12): Browse by, View, Menu and Activity.
+//! Panels over the Library (`ux.md` 2.2, 2.3, 2.8, 2.12): Browse by, View, Menu and Activity. The
+//! lists of the details page (versions, the game chooser, emulator settings) are sheets too.
 //!
 //! Each panel describes what its current list shows as a list of `Item`s, made again from the model
 //! whenever something it watches changed; a `Sheet` compares that with what the `Panel` shows and
 //! changes only what differs, so focus and scrolling stay where they are.
 
 use crate::screen::Hint;
+use crate::text::Stage;
 use crate::texts::{Texts, Word};
 use crate::widget::panel::{Panel, PanelEvent, Side};
-use crate::{Action, NodeId, Ui};
+use crate::{Action, NodeId};
 
 pub mod activity;
 pub mod browse;
@@ -142,7 +144,7 @@ pub(crate) struct Sheet<L, K> {
 impl<L, K: Clone + PartialEq> Sheet<L, K> {
     /// A closed panel at the `side` edge of the scene's root with an empty list for `level`.
     pub(crate) fn new(
-        ui: &mut Ui,
+        ui: &mut impl Stage,
         side: Side,
         width: f32,
         title: &str,
@@ -177,7 +179,7 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
 
     /// Shows `items` in the current list: changes rows in place where the items fit, else fills
     /// the list again with the focus on the same row, or near its place. True if it filled it again.
-    pub(crate) fn show(&mut self, ui: &mut Ui, items: Vec<Item<K>>) -> bool {
+    pub(crate) fn show(&mut self, ui: &mut impl Stage, items: Vec<Item<K>>) -> bool {
         let shown = &self.top().1;
         if shown.len() == items.len() && shown.iter().zip(&items).all(|(a, b)| a.fits(b)) {
             let changed: Vec<(usize, Item<K>)> = shown
@@ -215,27 +217,27 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
     }
 
     /// Opens a sub-list for `level` with `items`.
-    pub(crate) fn push(&mut self, ui: &mut Ui, level: L, title: &str, items: Vec<Item<K>>) {
+    pub(crate) fn push(&mut self, ui: &mut impl Stage, level: L, title: &str, items: Vec<Item<K>>) {
         self.panel.push_list(ui, title);
         self.levels.push((level, Vec::new()));
         self.show(ui, items);
     }
 
     /// Goes back one level; false at the top level.
-    pub(crate) fn pop(&mut self, ui: &mut Ui) -> bool {
+    pub(crate) fn pop(&mut self, ui: &mut impl Stage) -> bool {
         let popped = self.panel.pop_list(ui);
         self.levels.truncate(self.panel.depth());
         popped
     }
 
     /// Focuses the row of `key` in the current list.
-    pub(crate) fn set_focus(&mut self, ui: &mut Ui, key: &K) {
+    pub(crate) fn set_focus(&mut self, ui: &mut impl Stage, key: &K) {
         if let Some(at) = self.items().iter().position(|item| item.key() == Some(key)) {
             self.panel.set_focus(ui, at);
         }
     }
 
-    pub(crate) fn act(&mut self, action: &Action, ui: &mut Ui) -> Event<K> {
+    pub(crate) fn act(&mut self, action: &Action, ui: &mut impl Stage) -> Event<K> {
         match self.panel.act(action, ui) {
             PanelEvent::Used => {
                 self.levels.truncate(self.panel.depth());
@@ -250,7 +252,7 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
     }
 
     /// Shows texts whose textures became ready.
-    pub(crate) fn update(&mut self, ui: &mut Ui) {
+    pub(crate) fn update(&mut self, ui: &mut impl Stage) {
         self.panel.update(ui);
     }
 
@@ -282,7 +284,7 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
         self.levels.last().expect("a sheet has a level")
     }
 
-    fn add(&mut self, ui: &mut Ui, item: &Item<K>) {
+    fn add(&mut self, ui: &mut impl Stage, item: &Item<K>) {
         match item {
             Item::Heading(text, aside) => {
                 self.panel.add_heading(ui, text, aside);
@@ -319,7 +321,7 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
     }
 
     /// Changes the item at `at` to `item`, which fits it.
-    fn change(&mut self, ui: &mut Ui, at: usize, item: Item<K>) {
+    fn change(&mut self, ui: &mut impl Stage, at: usize, item: Item<K>) {
         let old = &self.levels.last().expect("a sheet has a level").1[at];
         match (old, &item) {
             (Item::Row(old), Item::Row(new)) => {
@@ -360,7 +362,7 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
     }
 
     /// Focuses the row with this text.
-    pub(crate) fn focus_text(&mut self, ui: &mut Ui, text: &str) {
+    pub(crate) fn focus_text(&mut self, ui: &mut impl Stage, text: &str) {
         let shown = |item: &Item<K>| match item {
             Item::Row(line) => line.text.trim_start_matches('\u{2007}') == text,
             _ => false,
