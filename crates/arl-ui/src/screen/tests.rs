@@ -1,0 +1,722 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use arl_model::Language;
+
+use super::*;
+use crate::anim::Animator;
+use crate::texture::TextureCache;
+use crate::texture::tests::Kit;
+use crate::widget::dialog::Dialog;
+use crate::widget::panel::{Panel, PanelEvent, Side};
+use crate::widget::row::Row;
+use crate::widget::topbar::{TopBar, TopItem};
+use crate::widget::{Direction, FocusMove, Handled};
+
+/// A stage with texts, on a canvas 1920 units wide.
+pub(crate) struct TestHost {
+    pub(crate) kit: Kit,
+    texts: Texts,
+}
+
+impl TestHost {
+    pub(crate) fn new(name: &str) -> TestHost {
+        let mut kit = Kit::new(name, 1 << 22);
+        let root = kit.scene.root();
+        kit.scene.node(root).width = 1920.0;
+        TestHost {
+            kit,
+            texts: Texts::new(Language(*b"en")),
+        }
+    }
+
+    fn node(&self, node: NodeId) -> &crate::Node {
+        self.kit.scene.get(node).expect("the node is in the scene")
+    }
+
+    fn exists(&self, node: NodeId) -> bool {
+        self.kit.scene.get(node).is_some()
+    }
+}
+
+impl Stage for TestHost {
+    fn scene(&mut self) -> &mut Scene {
+        &mut self.kit.scene
+    }
+
+    fn animator(&mut self) -> &mut Animator {
+        &mut self.kit.animator
+    }
+
+    fn textures(&mut self) -> &mut TextureCache {
+        &mut self.kit.textures
+    }
+}
+
+impl Host for TestHost {
+    fn texts(&self) -> &Texts {
+        &self.texts
+    }
+}
+
+/// Plays the animations to their end.
+pub(crate) fn finish(kit: &mut Kit) {
+    let start = Instant::now();
+    kit.animator.advance(start, &mut kit.scene);
+    kit.animator
+        .advance(start + Duration::from_secs(2), &mut kit.scene);
+}
+
+/// What the probes did, in order.
+type Log = Rc<RefCell<Vec<String>>>;
+
+/// What a probe does with an action; `None` passes it on.
+type React = Box<dyn FnMut(&Action) -> Option<Transition<TestHost>>>;
+
+/// A screen or overlay that logs what the navigator asks of it.
+struct Probe {
+    name: &'static str,
+    log: Log,
+    root: NodeId,
+    react: React,
+}
+
+impl Probe {
+    fn new(
+        name: &'static str,
+        log: &Log,
+        react: impl FnMut(&Action) -> Option<Transition<TestHost>> + 'static,
+    ) -> Box<Probe> {
+        Box::new(Probe {
+            name,
+            log: log.clone(),
+            root: NodeId::default(),
+            react: Box::new(react),
+        })
+    }
+
+    /// A probe that uses nothing.
+    fn idle(name: &'static str, log: &Log) -> Box<Probe> {
+        Probe::new(name, log, |_| None)
+    }
+
+    fn note(&self, what: &str) {
+        self.log.borrow_mut().push(format!("{} {what}", self.name));
+    }
+
+    fn build(&mut self, ui: &mut TestHost) {
+        if !ui.exists(self.root) {
+            let scene = ui.scene();
+            let parent = scene.root();
+            self.root = add_rect(scene, parent, Colour::WHITE, [100.0, 100.0, 400.0, 300.0]);
+        }
+    }
+
+    fn react(&mut self, action: &Action) -> Transition<TestHost> {
+        self.note(&format!("{action:?}"));
+        (self.react)(action).unwrap_or(Transition::Pass)
+    }
+
+    fn hint_list(&self) -> Vec<Hint> {
+        vec![Hint {
+            action: Action::Back,
+            label: self.name,
+        }]
+    }
+}
+
+impl Screen<TestHost> for Probe {
+    fn root(&self) -> NodeId {
+        self.root
+    }
+
+    fn enter(&mut self, ui: &mut TestHost) {
+        self.build(ui);
+        self.note("enter");
+    }
+
+    fn leave(&mut self, _ui: &mut TestHost) {
+        self.note("leave");
+    }
+
+    fn update(&mut self, _ui: &mut TestHost) {}
+
+    fn act(&mut self, action: &Action, _ui: &mut TestHost) -> Transition<TestHost> {
+        self.react(action)
+    }
+
+    fn hints(&self) -> Vec<Hint> {
+        self.hint_list()
+    }
+}
+
+impl Overlay<TestHost> for Probe {
+    fn root(&self) -> NodeId {
+        self.root
+    }
+
+    fn enter(&mut self, ui: &mut TestHost) {
+        self.build(ui);
+        self.note("open");
+    }
+
+    fn leave(&mut self, _ui: &mut TestHost) {
+        self.note("close");
+    }
+
+    fn update(&mut self, _ui: &mut TestHost) {}
+
+    fn act(&mut self, action: &Action, _ui: &mut TestHost) -> Transition<TestHost> {
+        self.react(action)
+    }
+
+    fn hints(&self) -> Vec<Hint> {
+        self.hint_list()
+    }
+
+    fn scrim(&self) -> Scrim {
+        if self.name.starts_with("dialog") {
+            Scrim::Dialog
+        } else {
+            Scrim::Panel
+        }
+    }
+}
+
+/// The log since the last call.
+fn taken(log: &Log) -> Vec<String> {
+    log.borrow_mut().drain(..).collect()
+}
+
+fn navigator(ui: &mut TestHost, log: &Log, first: Box<Probe>) -> Navigator<TestHost> {
+    let global = log.clone();
+    Navigator::new(ui, first, move |action, _| {
+        global.borrow_mut().push(format!("global {action:?}"));
+        Transition::Stay
+    })
+}
+
+#[test]
+fn actions_go_from_the_top_overlay_to_the_screen_to_global() {
+    let mut ui = TestHost::new("t26-route");
+    let log = Log::default();
+    let screen = Probe::new("library", &log, |action| {
+        matches!(action, Action::Down).then_some(Transition::Stay)
+    });
+    let mut navigator = navigator(&mut ui, &log, screen);
+    assert_eq!(taken(&log), ["library enter"]);
+
+    navigator.act(&Action::Down, &mut ui);
+    assert_eq!(taken(&log), ["library Down"], "the screen used it");
+    navigator.act(&Action::Fullscreen, &mut ui);
+    assert_eq!(taken(&log), ["library Fullscreen", "global Fullscreen"]);
+
+    let panel = Probe::new("panel", &log, |action| match action {
+        Action::Up => Some(Transition::Stay),
+        Action::Back => Some(Transition::Close),
+        _ => None,
+    });
+    navigator.apply(&mut ui, Transition::Open(panel));
+    assert_eq!(taken(&log), ["panel open"]);
+    assert_eq!(navigator.overlays(), 1);
+    navigator.act(&Action::Up, &mut ui);
+    assert_eq!(taken(&log), ["panel Up"], "the overlay kept it");
+    navigator.act(&Action::Down, &mut ui);
+    assert_eq!(taken(&log), ["panel Down", "library Down"]);
+    navigator.act(&Action::Help, &mut ui);
+    assert_eq!(taken(&log), ["panel Help", "library Help", "global Help"]);
+
+    // A click beside the overlay is Back for the overlay; a click on it is a click.
+    navigator.act(&Action::Point(200.0, 200.0), &mut ui);
+    navigator.act(&Action::Click, &mut ui);
+    assert!(taken(&log).ends_with(&[
+        "panel Click".to_owned(),
+        "library Click".to_owned(),
+        "global Click".to_owned()
+    ]));
+    navigator.act(&Action::Point(1500.0, 900.0), &mut ui);
+    taken(&log);
+    navigator.act(&Action::Click, &mut ui);
+    assert_eq!(taken(&log), ["panel Back", "panel close"]);
+    assert_eq!(navigator.overlays(), 0);
+}
+
+#[test]
+fn push_pop_and_replace_enter_and_leave_screens_in_order() {
+    let mut ui = TestHost::new("t26-stack");
+    let log = Log::default();
+    let details_log = log.clone();
+    let library = Probe::new("library", &log, move |action| match action {
+        Action::Accept => Some(Transition::Push(Probe::new(
+            "details",
+            &details_log,
+            |action| matches!(action, Action::Back).then_some(Transition::Pop),
+        ))),
+        Action::Back => Some(Transition::Pop),
+        _ => None,
+    });
+    let mut navigator = navigator(&mut ui, &log, library);
+    taken(&log);
+
+    navigator.act(&Action::Accept, &mut ui);
+    assert_eq!(
+        taken(&log),
+        ["library Accept", "library leave", "details enter"]
+    );
+    assert_eq!(navigator.screens(), 2);
+    let layer = navigator.screen_layer;
+    let roots = ui.node(layer).children().to_vec();
+    assert_eq!(roots.len(), 2, "both screens are in the layer of screens");
+    let details = roots[1];
+    assert!(
+        navigator.hints().is_empty(),
+        "hints come with the next update"
+    );
+    navigator.update(&mut ui, Instant::now());
+    assert_eq!(navigator.hints()[0].label, "details");
+
+    navigator.act(&Action::Back, &mut ui);
+    assert_eq!(
+        taken(&log),
+        ["details Back", "details leave", "library enter"]
+    );
+    assert_eq!(navigator.screens(), 1);
+    assert!(ui.exists(details), "the closed screen plays its way out");
+    finish(&mut ui.kit);
+    assert!(!ui.exists(details), "then its nodes go");
+    navigator.update(&mut ui, Instant::now());
+    assert_eq!(navigator.hints()[0].label, "library");
+
+    // The first screen never closes.
+    navigator.act(&Action::Back, &mut ui);
+    assert_eq!(taken(&log), ["library Back"]);
+    assert_eq!(navigator.screens(), 1);
+
+    let old = ui.node(layer).children()[0];
+    navigator.apply(&mut ui, Transition::Replace(Probe::idle("search", &log)));
+    assert_eq!(taken(&log), ["library leave", "search enter"]);
+    assert_eq!(navigator.screens(), 1);
+    finish(&mut ui.kit);
+    assert!(!ui.exists(old));
+    assert_eq!(ui.node(layer).children().len(), 1);
+}
+
+#[test]
+fn a_screen_transition_closes_the_overlays_first() {
+    let mut ui = TestHost::new("t26-close-first");
+    let log = Log::default();
+    let mut navigator = navigator(&mut ui, &log, Probe::idle("library", &log));
+    let settings_log = log.clone();
+    let menu = Probe::new("menu", &log, move |action| {
+        matches!(action, Action::Accept)
+            .then(|| Transition::Push(Probe::idle("settings", &settings_log)))
+    });
+    navigator.apply(&mut ui, Transition::Open(menu));
+    navigator.apply(&mut ui, Transition::Open(Probe::idle("dialog", &log)));
+    taken(&log);
+    navigator.act(&Action::Accept, &mut ui);
+    assert_eq!(
+        taken(&log),
+        ["dialog Accept", "library Accept", "global Accept"],
+        "only the top overlay gets the action"
+    );
+    navigator.apply(&mut ui, Transition::Close);
+    taken(&log);
+    navigator.act(&Action::Accept, &mut ui);
+    assert_eq!(
+        taken(&log),
+        [
+            "menu Accept",
+            "menu close",
+            "library leave",
+            "settings enter"
+        ]
+    );
+    assert_eq!((navigator.screens(), navigator.overlays()), (2, 0));
+}
+
+#[test]
+fn one_scrim_lies_below_the_top_overlay_at_its_level() {
+    let mut ui = TestHost::new("t26-scrim");
+    let log = Log::default();
+    let mut navigator = navigator(&mut ui, &log, Probe::idle("library", &log));
+    let scrim = navigator.scrim;
+    let layer = navigator.overlay_layer;
+    navigator.apply(&mut ui, Transition::Open(Probe::idle("panel", &log)));
+    finish(&mut ui.kit);
+    let panel = ui.node(layer).children()[1];
+    assert_eq!(ui.node(layer).children(), [scrim, panel]);
+    assert!((ui.node(scrim).opacity - 0.6).abs() < 0.01);
+    assert_eq!(ui.node(scrim).width, 1920.0);
+
+    navigator.apply(&mut ui, Transition::Open(Probe::idle("dialog", &log)));
+    finish(&mut ui.kit);
+    let dialog = *ui.node(layer).children().last().unwrap();
+    assert_eq!(ui.node(layer).children(), [panel, scrim, dialog]);
+    assert!((ui.node(scrim).opacity - 0.7).abs() < 0.01);
+
+    navigator.apply(&mut ui, Transition::Close);
+    assert_eq!(
+        ui.node(layer).children(),
+        [scrim, panel, dialog],
+        "the closing dialog stays on top while it leaves"
+    );
+    finish(&mut ui.kit);
+    assert_eq!(ui.node(layer).children(), [scrim, panel]);
+    assert!((ui.node(scrim).opacity - 0.6).abs() < 0.01);
+    navigator.apply(&mut ui, Transition::Close);
+    finish(&mut ui.kit);
+    assert_eq!(ui.node(scrim).opacity, 0.0);
+    assert_eq!(ui.node(layer).children(), [scrim]);
+}
+
+#[test]
+fn toasts_stack_to_three_and_go_after_their_time() {
+    let mut ui = TestHost::new("t26-toasts");
+    let log = Log::default();
+    let mut navigator = navigator(&mut ui, &log, Probe::idle("library", &log));
+    let start = Instant::now();
+    assert_eq!(navigator.wait(start), None);
+    for text in [
+        "GAMES-1 connected",
+        "GAMES-2 connected",
+        "Kickstart 3.1 found",
+    ] {
+        navigator.add_toast(&mut ui, text);
+    }
+    navigator.update(&mut ui, start);
+    assert_eq!(navigator.wait(start), Some(Duration::from_secs(5)));
+    let later = start + Duration::from_secs(1);
+    navigator.add_toast(&mut ui, "GAMES-1 can be removed now");
+    assert_eq!(
+        navigator.toasts().collect::<Vec<_>>(),
+        [
+            "GAMES-2 connected",
+            "Kickstart 3.1 found",
+            "GAMES-1 can be removed now"
+        ],
+        "the oldest goes early"
+    );
+    navigator.update(&mut ui, later);
+    finish(&mut ui.kit);
+    let layer = navigator.toast_layer;
+    let tops: Vec<f32> = ui
+        .node(layer)
+        .children()
+        .iter()
+        .map(|&toast| ui.node(toast).y)
+        .collect();
+    assert_eq!(tops.len(), 3);
+    assert!(
+        tops.windows(2).all(|pair| pair[0] < pair[1]),
+        "under each other: {tops:?}"
+    );
+    assert_eq!(tops[0], 134.0);
+    let right = ui.node(ui.node(layer).children()[0]).x + crate::widget::toast::Toast::WIDTH;
+    assert_eq!(right, 1920.0 - theme::SAFE_X);
+
+    navigator.update(&mut ui, start + Duration::from_secs(5));
+    assert_eq!(
+        navigator.toasts().count(),
+        1,
+        "the two of the first update went"
+    );
+    assert_eq!(
+        navigator.wait(start + Duration::from_secs(5)),
+        Some(Duration::from_secs(1))
+    );
+    navigator.update(&mut ui, later + Duration::from_secs(5));
+    assert_eq!(navigator.toasts().count(), 0);
+    assert_eq!(navigator.wait(later), None);
+    finish(&mut ui.kit);
+    assert!(ui.node(layer).children().is_empty(), "their nodes are gone");
+}
+
+#[test]
+fn the_dialog_focuses_the_safe_button_and_back_chooses_cancel() {
+    let mut ui = TestHost::new("t26-dialog");
+    let log = Log::default();
+    let mut navigator = navigator(&mut ui, &log, Probe::idle("details", &log));
+    taken(&log);
+    let chosen = Log::default();
+    let (retry, settings, close) = (chosen.clone(), chosen.clone(), chosen.clone());
+    let dialog: Dialog<TestHost> =
+        Dialog::new("Nebula Run did not start", "The emulator ended at once.")
+            .details("amiberry: cannot open kick.rom")
+            .button("Try again", move |_| {
+                retry.borrow_mut().push("retry".into());
+                Transition::Close
+            })
+            .safe()
+            .button("Emulator settings", move |_| {
+                settings.borrow_mut().push("settings".into());
+                Transition::Stay
+            })
+            .button("Close", move |_| {
+                close.borrow_mut().push("close".into());
+                Transition::Close
+            })
+            .cancel();
+    navigator.apply(&mut ui, Transition::Open(Box::new(dialog)));
+    assert_eq!(navigator.overlays(), 1);
+    navigator.update(&mut ui, Instant::now());
+    let hints: Vec<Action> = navigator.hints().iter().map(|hint| hint.action).collect();
+    assert_eq!(hints, [Action::Accept, Action::Back]);
+    // In the middle of the canvas, with the focus on the safe button.
+    let root = *ui.node(navigator.overlay_layer).children().last().unwrap();
+    finish(&mut ui.kit);
+    let node = ui.node(root);
+    assert_eq!(node.x + node.width / 2.0, 960.0);
+    assert!((node.y + node.height / 2.0 - 540.0).abs() < 1.0);
+    assert_eq!(node.opacity, 1.0);
+
+    navigator.act(&Action::Right, &mut ui);
+    navigator.act(&Action::Accept, &mut ui);
+    assert_eq!(taken(&chosen), ["settings"]);
+    assert_eq!(navigator.overlays(), 1, "Stay keeps the dialog open");
+    // Up and Down stay with the dialog.
+    navigator.act(&Action::Down, &mut ui);
+    assert!(taken(&log).is_empty());
+    navigator.act(&Action::Back, &mut ui);
+    assert_eq!(taken(&chosen), ["close"]);
+    assert_eq!(navigator.overlays(), 0);
+}
+
+#[test]
+fn dialog_buttons_and_details() {
+    let mut ui = TestHost::new("t26-dialog-details");
+    let mut dialog: Dialog<TestHost> = Dialog::new("GAMES-1 is busy", "Downloading 1 game.")
+        .details("write in progress")
+        .button("Wait", |_| Transition::Close)
+        .button("Cancel download and eject", |_| Transition::Pop);
+    dialog.enter(&mut ui);
+    assert_eq!(dialog.focused(), 0, "without a safe button, the first");
+    assert!(
+        !dialog
+            .hints()
+            .iter()
+            .any(|hint| hint.action == Action::Back)
+    );
+    assert!(
+        matches!(dialog.act(&Action::Back, &mut ui), Transition::Stay),
+        "no cancel: Back does nothing"
+    );
+    assert!(matches!(
+        dialog.act(&Action::Fullscreen, &mut ui),
+        Transition::Pass
+    ));
+    let height = ui.node(dialog.root()).height;
+    for _ in 0..5 {
+        dialog.act(&Action::Right, &mut ui);
+    }
+    assert_eq!(dialog.focused(), 2, "the last is Details");
+    assert!(matches!(
+        dialog.act(&Action::Accept, &mut ui),
+        Transition::Stay
+    ));
+    assert!(dialog.shows_details());
+    assert!(
+        ui.node(dialog.root()).height > height,
+        "the technical text makes room"
+    );
+    dialog.act(&Action::Left, &mut ui);
+    assert!(matches!(
+        dialog.act(&Action::Accept, &mut ui),
+        Transition::Pop
+    ));
+}
+
+#[test]
+fn panel_moves_the_focus_opens_sub_lists_and_closes() {
+    let mut ui = TestHost::new("t26-panel");
+    let root = ui.scene().root();
+    let mut panel = Panel::new(
+        &mut ui,
+        root,
+        Side::Right,
+        600.0,
+        "View",
+        Some(Action::View),
+    );
+    assert_eq!(ui.node(panel.root()).x, 1920.0, "closed outside the canvas");
+    panel.open(&mut ui);
+    finish(&mut ui.kit);
+    assert_eq!(ui.node(panel.root()).x, 1320.0);
+
+    panel.add_heading(&mut ui, "Show", "");
+    let switch = panel.add_switch(&mut ui, ["Local", "Local + Online"], false);
+    assert_eq!(
+        panel.focus(),
+        Some(switch),
+        "the first item that takes the focus"
+    );
+    panel.add_heading(&mut ui, "Filter", "3 active");
+    let sources = panel.add_row(&mut ui, "Sources");
+    panel.row(sources).set_more(&mut ui, true);
+    let genre = panel.add_row(&mut ui, "Genre");
+    let off = panel.add_row(&mut ui, "Rating");
+    panel.row(off).set_enabled(&mut ui.kit.scene, false);
+    let reset = panel.add_row(&mut ui, "Reset all filters");
+
+    assert_eq!(panel.act(&Action::Down, &mut ui), PanelEvent::Used);
+    assert_eq!(panel.focus(), Some(sources), "headings are passed over");
+    assert!(panel.row(sources).is_focused());
+    panel.act(&Action::Down, &mut ui);
+    panel.act(&Action::Down, &mut ui);
+    assert_eq!(panel.focus(), Some(reset), "a disabled row is passed over");
+    panel.act(&Action::Down, &mut ui);
+    assert_eq!(panel.focus(), Some(reset), "the focus stops at the end");
+    panel.act(&Action::PreviousSection, &mut ui);
+    assert_eq!(panel.focus(), Some(switch));
+    assert_eq!(
+        panel.act(&Action::Accept, &mut ui),
+        PanelEvent::Chosen(switch)
+    );
+    panel.act(&Action::Down, &mut ui);
+    assert_eq!(
+        panel.act(&Action::Accept, &mut ui),
+        PanelEvent::Chosen(sources)
+    );
+    assert_eq!(panel.act(&Action::Search, &mut ui), PanelEvent::Used);
+    assert_eq!(panel.act(&Action::Quit, &mut ui), PanelEvent::Pass);
+
+    panel.push_list(&mut ui, "Sources");
+    assert_eq!(panel.depth(), 2);
+    let device = panel.add_row(&mut ui, "This device");
+    panel.row(device).set_tick(&mut ui, Some(true));
+    assert!(panel.row(device).is_ticked());
+    panel.add_note(
+        &mut ui,
+        "Unticked sources are hidden, except under Folders.",
+    );
+    assert_eq!(panel.focus(), Some(device));
+    // Left goes back a level in a right panel, then closes it.
+    assert_eq!(panel.act(&Action::Left, &mut ui), PanelEvent::Used);
+    assert_eq!(panel.depth(), 1);
+    assert_eq!(
+        panel.focus(),
+        Some(sources),
+        "the level above keeps its focus"
+    );
+    assert_eq!(panel.act(&Action::Left, &mut ui), PanelEvent::Close);
+    assert_eq!(
+        panel.act(&Action::View, &mut ui),
+        PanelEvent::Close,
+        "the button that opened it"
+    );
+    let _ = genre;
+    panel.close(&mut ui);
+    finish(&mut ui.kit);
+    assert_eq!(ui.node(panel.root()).x, 1920.0);
+}
+
+#[test]
+fn panel_scrolls_to_the_focus_and_follows_the_pointer() {
+    let mut ui = TestHost::new("t26-panel-scroll");
+    let root = ui.scene().root();
+    let mut panel = Panel::new(
+        &mut ui,
+        root,
+        Side::Left,
+        520.0,
+        "Browse by",
+        Some(Action::Home),
+    );
+    panel.open(&mut ui);
+    finish(&mut ui.kit);
+    let mut rows: Vec<usize> = (0..30)
+        .map(|n| panel.add_row(&mut ui, &format!("Tree {n}")))
+        .collect();
+    panel.add_divider(&mut ui);
+    rows.push(panel.add_row(&mut ui, "Apps and demos"));
+    panel.act(&Action::NextSection, &mut ui);
+    assert_eq!(panel.focus(), rows.last().copied());
+    finish(&mut ui.kit);
+    let last_row = panel.row(rows[30]).root();
+    let last = ui.node(last_row).y;
+    let content = ui.node(ui.node(last_row).parent().unwrap()).y;
+    assert!(content < 0.0, "scrolled up");
+    assert!(
+        168.0 + last + content + Row::HEIGHT <= 986.0 + 0.5,
+        "the focused row is inside"
+    );
+    // Right closes a left panel.
+    assert_eq!(panel.act(&Action::Right, &mut ui), PanelEvent::Close);
+    // The pointer focuses the row under it; a click chooses it.
+    panel.act(&Action::First, &mut ui);
+    finish(&mut ui.kit);
+    panel.act(&Action::Point(200.0, 168.0 + Row::HEIGHT * 2.5), &mut ui);
+    assert_eq!(panel.focus(), Some(rows[2]));
+    assert_eq!(
+        panel.act(&Action::Click, &mut ui),
+        PanelEvent::Chosen(rows[2])
+    );
+    panel.act(&Action::Point(700.0, 300.0), &mut ui);
+    assert_eq!(panel.act(&Action::Click, &mut ui), PanelEvent::Used);
+    // Filled again from the top.
+    panel.clear(&mut ui);
+    assert_eq!(panel.focus(), None);
+    assert_eq!(panel.add_row(&mut ui, "All games"), 0);
+    assert_eq!(panel.focus(), Some(0));
+}
+
+#[test]
+fn top_bar_moves_between_items_and_reports_the_chosen_one() {
+    let mut ui = TestHost::new("t26-topbar");
+    let root = ui.scene().root();
+    let mut bar = TopBar::new(&mut ui, root);
+    assert_eq!(bar.path(), "All games");
+    bar.set_path(&mut ui, &["Genres", "Shooter"]);
+    assert_eq!(bar.path(), "Genres › Shooter");
+    assert_eq!(bar.focused(), None);
+    bar.set_focus(&mut ui, Some(TopItem::BrowseBy));
+    assert_eq!(bar.focus(Direction::Left, &mut ui), FocusMove::Edge);
+    assert_eq!(bar.focus(Direction::Right, &mut ui), FocusMove::Moved);
+    assert_eq!(
+        bar.focused(),
+        Some(TopItem::Switch),
+        "no activity: no item for it"
+    );
+    bar.set_activity(&mut ui, "Scanning GAMES-2 · 62 %");
+    assert_eq!(bar.focus(Direction::Left, &mut ui), FocusMove::Moved);
+    assert_eq!(bar.focused(), Some(TopItem::Activity));
+    assert_eq!(bar.act(&Action::Accept, &mut ui), Handled::Yes);
+    bar.set_activity(&mut ui, "");
+    assert_eq!(
+        bar.focused(),
+        Some(TopItem::Switch),
+        "the focus leaves a hidden item"
+    );
+    for _ in 0..5 {
+        bar.act(&Action::Right, &mut ui);
+    }
+    assert_eq!(bar.focused(), Some(TopItem::Menu));
+    assert_eq!(
+        bar.act(&Action::Right, &mut ui),
+        Handled::No,
+        "the edge is the owner's"
+    );
+    assert_eq!(bar.act(&Action::Down, &mut ui), Handled::No);
+
+    // The items keep inside the safe margins, right to left without overlap.
+    bar.set_filters(&mut ui, 3);
+    let place = |item| bar.place(&ui.kit.scene, item);
+    let (menu, menu_width) = place(TopItem::Menu);
+    assert_eq!(menu + menu_width, 1920.0 - theme::SAFE_X + 16.0);
+    let (view, view_width) = place(TopItem::View);
+    let (search, _) = place(TopItem::Search);
+    assert!(view + view_width < search);
+    let (switch, switch_width) = place(TopItem::Switch);
+    assert!(switch + switch_width < view);
+    let (browse, _) = place(TopItem::BrowseBy);
+    assert_eq!(browse, theme::SAFE_X - 16.0);
+
+    bar.set_focus_near(&mut ui, view + 10.0);
+    assert_eq!(bar.focused(), Some(TopItem::View));
+    bar.act(&Action::Point(switch + 20.0, 80.0), &mut ui);
+    assert_eq!(bar.focused(), Some(TopItem::Switch));
+    assert_eq!(bar.act(&Action::Click, &mut ui), Handled::Yes);
+    bar.set_online(&mut ui, true);
+    assert!(bar.is_online());
+}

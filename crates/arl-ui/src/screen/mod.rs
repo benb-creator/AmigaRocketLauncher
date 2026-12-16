@@ -1,6 +1,18 @@
-//! Screens and overlays (State); the `Navigator` routes actions overlay → screen → global (task T26).
+//! Screens and overlays (State), and the `Navigator` that holds them, plays their transitions and routes
+//! actions: top overlay → screen → global (Chain of Responsibility).
 
-use crate::{Action, Ui};
+use std::time::{Duration, Instant};
+
+use arl_core::ConfirmButton;
+use arl_media::Colour;
+
+use crate::anim::{Animation, Target, Timeline};
+use crate::text::Stage;
+use crate::texts::Texts;
+use crate::widget::button::{add_rect, set_area};
+use crate::widget::hintbar::HintBar;
+use crate::widget::toast::Toast;
+use crate::{Action, InputDevice, NodeId, NodeKind, Scene, Ui, theme};
 
 pub mod chooser;
 pub mod controllers;
@@ -21,33 +33,96 @@ pub mod splash;
 pub mod versions;
 pub mod viewer;
 
+/// What screens, overlays and the navigator work with: the `Ui`, or a stage of the tests.
+pub trait Host: Stage {
+    fn texts(&self) -> &Texts;
+}
+
+impl Host for Ui {
+    fn texts(&self) -> &Texts {
+        Ui::texts(self)
+    }
+}
+
 /// A full screen of the UI.
-pub trait Screen {
-    fn enter(&mut self, ui: &mut Ui);
-    fn leave(&mut self, ui: &mut Ui);
-    fn update(&mut self, ui: &mut Ui);
-    fn act(&mut self, action: &Action, ui: &mut Ui) -> Transition;
+///
+/// A screen keeps its nodes in one group, `root()`; the navigator moves it into its layer of screens.
+pub trait Screen<U = Ui> {
+    /// The group with the screen's nodes; valid once the screen has entered.
+    fn root(&self) -> NodeId;
+    /// The screen shows: the first time, or again when the screen above it closed. It plays its way in.
+    fn enter(&mut self, ui: &mut U);
+    /// Another screen covers this one, or this one closes: it plays its way out within
+    /// `Navigator::LINGER`. The root of a closed screen is removed after that.
+    fn leave(&mut self, ui: &mut U);
+    /// Applies what the screen's observers recorded.
+    fn update(&mut self, ui: &mut U);
+    fn act(&mut self, action: &Action, ui: &mut U) -> Transition<U>;
     fn hints(&self) -> Vec<Hint>;
 }
 
-/// A panel, dialog or list over a screen.
-pub trait Overlay {
-    fn enter(&mut self, ui: &mut Ui);
-    fn leave(&mut self, ui: &mut Ui);
-    fn update(&mut self, ui: &mut Ui);
-    fn act(&mut self, action: &Action, ui: &mut Ui) -> Transition;
+/// A panel, dialog or list over a screen. It gets the actions first and keeps those it does not pass on.
+pub trait Overlay<U = Ui> {
+    /// The group with the overlay's nodes; valid once the overlay has entered.
+    fn root(&self) -> NodeId;
+    /// The overlay opens: it builds its nodes, if not done yet, and plays its way in.
+    fn enter(&mut self, ui: &mut U);
+    /// The overlay closes and plays its way out; its root is removed after `Navigator::LINGER`.
+    fn leave(&mut self, ui: &mut U);
+    fn update(&mut self, ui: &mut U);
+    fn act(&mut self, action: &Action, ui: &mut U) -> Transition<U>;
     fn hints(&self) -> Vec<Hint>;
+    /// How much the overlay dims what is behind it.
+    fn scrim(&self) -> Scrim {
+        Scrim::Panel
+    }
 }
 
 /// What the navigator does after an action.
-pub enum Transition {
+pub enum Transition<U = Ui> {
+    /// The action was used, or is ignored; nothing changes.
     Stay,
-    Push(Box<dyn Screen>),
+    /// The action is not for this one: the next in the chain (screen, then global) gets it.
+    Pass,
+    /// Opens a screen over the current one. Push, Pop and Replace close the overlays first.
+    Push(Box<dyn Screen<U>>),
+    /// Back to the screen below; the first screen never closes.
     Pop,
-    Replace(Box<dyn Screen>),
-    Open(Box<dyn Overlay>),
+    Replace(Box<dyn Screen<U>>),
+    Open(Box<dyn Overlay<U>>),
     /// Closes the top overlay.
     Close,
+}
+
+/// How much an overlay dims what is behind it (`ux.md` 1.1), and how fast (`ux.md` 4, rows 10 and 26).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Scrim {
+    Panel,
+    Dialog,
+}
+
+impl Scrim {
+    fn opacity(self) -> f32 {
+        let colour = match self {
+            Scrim::Panel => theme::SCRIM_PANEL,
+            Scrim::Dialog => theme::SCRIM_DIALOG,
+        };
+        f32::from(colour.a) / 255.0
+    }
+
+    fn opening(self) -> Animation {
+        match self {
+            Scrim::Panel => Animation::PanelOpen,
+            Scrim::Dialog => Animation::DialogScrim,
+        }
+    }
+
+    fn closing(self) -> Animation {
+        match self {
+            Scrim::Panel => Animation::PanelClose,
+            Scrim::Dialog => Animation::DialogClose,
+        }
+    }
 }
 
 /// One entry of the hint bar.
@@ -57,3 +132,312 @@ pub struct Hint {
     /// The words, from the text table.
     pub label: &'static str,
 }
+
+/// The width of the canvas in units (1440–2520): the width of the scene's root, which the `Ui` sets.
+pub(crate) fn canvas_width(scene: &Scene) -> f32 {
+    scene
+        .get(scene.root())
+        .map_or(0.0, |root| root.width)
+        .max(theme::MIN_WIDTH)
+}
+
+/// The last link of the chain: what no overlay or screen used (full screen, help, quit).
+type Global<U> = Box<dyn FnMut(&Action, &mut U) -> Transition<U>>;
+
+/// The screen stack, the overlay stack over it, the hint bar and the toasts (`architecture.md` 6.3).
+///
+/// Layers from the bottom: screens; the overlays with one scrim below the top one; the hint bar; toasts.
+pub struct Navigator<U: 'static = Ui> {
+    screens: Vec<Box<dyn Screen<U>>>,
+    overlays: Vec<Box<dyn Overlay<U>>>,
+    global: Global<U>,
+    screen_layer: NodeId,
+    overlay_layer: NodeId,
+    toast_layer: NodeId,
+    scrim: NodeId,
+    hint_bar: HintBar,
+    /// Oldest first.
+    toasts: Vec<Shown>,
+    /// Roots of closed screens and overlays while they play their way out.
+    leaving: Vec<NodeId>,
+    /// The last pointer position, in canvas units.
+    pointer: (f32, f32),
+}
+
+/// A toast and when it goes; the time starts at the first update after it came.
+struct Shown {
+    toast: Toast,
+    until: Option<Instant>,
+}
+
+impl<U: Host + 'static> Navigator<U> {
+    /// Closed screens and overlays keep their nodes this long for their way out; the longest of
+    /// `ux.md` 4 is the cover flying back when Details closes, 300 ms.
+    pub const LINGER: Duration = Duration::from_millis(400);
+    /// Toasts stay this long, and at most this many show.
+    const TOAST_STAYS: Duration = Duration::from_secs(5);
+    const TOASTS: usize = 3;
+    /// The top of the first toast, below the top bar; the gap between toasts.
+    const TOAST_Y: f32 = 134.0;
+    const TOAST_GAP: f32 = 16.0;
+
+    /// Shows `first`; `global` gets the actions that no overlay or screen used.
+    pub fn new(
+        ui: &mut U,
+        first: Box<dyn Screen<U>>,
+        global: impl FnMut(&Action, &mut U) -> Transition<U> + 'static,
+    ) -> Navigator<U> {
+        let scene = ui.scene();
+        let root = scene.root();
+        let screen_layer = scene.add(root, NodeKind::Group);
+        let overlay_layer = scene.add(root, NodeKind::Group);
+        let scrim = add_rect(scene, overlay_layer, Colour::BLACK, [0.0; 4]);
+        scene.node(scrim).opacity = 0.0;
+        let hint_bar = HintBar::new(scene, root);
+        let toast_layer = scene.add(root, NodeKind::Group);
+        let mut navigator = Navigator {
+            screens: Vec::new(),
+            overlays: Vec::new(),
+            global: Box::new(global),
+            screen_layer,
+            overlay_layer,
+            toast_layer,
+            scrim,
+            hint_bar,
+            toasts: Vec::new(),
+            leaving: Vec::new(),
+            pointer: (-1.0, -1.0),
+        };
+        navigator.show(ui, first);
+        navigator
+    }
+
+    /// Passes an action down the chain: top overlay, top screen, global; then applies the transition.
+    pub fn act(&mut self, action: &Action, ui: &mut U) {
+        if let Action::Point(x, y) = *action {
+            self.pointer = (x, y);
+        }
+        let mut transition = Transition::Pass;
+        if let Some(overlay) = self.overlays.last_mut() {
+            // A click on the scrim is Back: it closes a panel, or a dialog that has Close or Cancel.
+            let beside = matches!(action, Action::Click)
+                && !contains(ui.scene(), overlay.root(), self.pointer);
+            transition = overlay.act(if beside { &Action::Back } else { action }, ui);
+        }
+        if let Transition::Pass = transition {
+            transition = self.top().act(action, ui);
+        }
+        if let Transition::Pass = transition {
+            transition = (self.global)(action, ui);
+        }
+        self.apply(ui, transition);
+    }
+
+    /// Lets screens and overlays apply what they recorded, shows the hints of the top one, and lets
+    /// toasts go when their time is up.
+    pub fn update(&mut self, ui: &mut U, now: Instant) {
+        for screen in &mut self.screens {
+            screen.update(ui);
+        }
+        for overlay in &mut self.overlays {
+            overlay.update(ui);
+        }
+        let hints = match self.overlays.last() {
+            Some(overlay) => overlay.hints(),
+            None => self.top().hints(),
+        };
+        self.hint_bar.set_hints(ui, &hints);
+        self.hint_bar.update(ui);
+        for shown in &mut self.toasts {
+            shown.until.get_or_insert(now + Self::TOAST_STAYS);
+            shown.toast.update(ui);
+        }
+        let count = self.toasts.len();
+        for shown in self
+            .toasts
+            .extract_if(.., |shown| shown.until.is_some_and(|until| until <= now))
+            .collect::<Vec<_>>()
+        {
+            shown.toast.hide(ui);
+        }
+        if self.toasts.len() != count {
+            self.stack_toasts(ui);
+        }
+    }
+
+    /// How long the loop may wait for the next toast to go; none without toasts.
+    pub fn wait(&self, now: Instant) -> Option<Duration> {
+        self.toasts
+            .iter()
+            .map(|shown| {
+                shown
+                    .until
+                    .map_or(Duration::ZERO, |until| until.saturating_duration_since(now))
+            })
+            .min()
+    }
+
+    /// Shows a toast below the others; the oldest goes early when there are more than three.
+    pub fn add_toast(&mut self, ui: &mut U, text: &str) {
+        let toast = Toast::new(ui, self.toast_layer, text);
+        let x = canvas_width(ui.scene()) - theme::SAFE_X - Toast::WIDTH;
+        let y = self.toasts.iter().fold(Self::TOAST_Y, |y, shown| {
+            y + shown.toast.height() + Self::TOAST_GAP
+        });
+        toast.show(ui, x, y);
+        self.toasts.push(Shown { toast, until: None });
+        if self.toasts.len() > Self::TOASTS {
+            self.toasts.remove(0).toast.hide(ui);
+            self.stack_toasts(ui);
+        }
+    }
+
+    /// The texts of the toasts shown, oldest first.
+    pub fn toasts(&self) -> impl Iterator<Item = &str> {
+        self.toasts.iter().map(|shown| shown.toast.text())
+    }
+
+    /// Glyphs of the device used last, with the "Confirm with" setting.
+    pub fn set_device(&mut self, ui: &mut U, device: InputDevice, confirm: ConfirmButton) {
+        self.hint_bar.set_device(ui, device, confirm);
+    }
+
+    /// The setting "Button hints".
+    pub fn set_hints_shown(&self, scene: &mut Scene, shown: bool) {
+        self.hint_bar.set_shown(scene, shown);
+    }
+
+    /// The hints shown.
+    pub fn hints(&self) -> &[Hint] {
+        self.hint_bar.hints()
+    }
+
+    /// Screens on the stack, at least one.
+    pub fn screens(&self) -> usize {
+        self.screens.len()
+    }
+
+    /// Overlays open.
+    pub fn overlays(&self) -> usize {
+        self.overlays.len()
+    }
+
+    fn top(&mut self) -> &mut dyn Screen<U> {
+        self.screens
+            .last_mut()
+            .expect("the navigator has a screen")
+            .as_mut()
+    }
+
+    fn apply(&mut self, ui: &mut U, transition: Transition<U>) {
+        match transition {
+            Transition::Stay | Transition::Pass => {}
+            Transition::Push(screen) => {
+                self.close_overlays(ui);
+                self.top().leave(ui);
+                self.show(ui, screen);
+            }
+            Transition::Pop if self.screens.len() > 1 => {
+                self.close_overlays(ui);
+                self.drop_top(ui);
+                self.top().enter(ui);
+            }
+            Transition::Pop => {}
+            Transition::Replace(screen) => {
+                self.close_overlays(ui);
+                self.drop_top(ui);
+                self.show(ui, screen);
+            }
+            Transition::Open(mut overlay) => {
+                overlay.enter(ui);
+                let opening = overlay.scrim().opening();
+                self.overlays.push(overlay);
+                self.place_scrim(ui, opening);
+            }
+            Transition::Close => self.close(ui),
+        }
+    }
+
+    /// Enters a new screen and puts it on top.
+    fn show(&mut self, ui: &mut U, mut screen: Box<dyn Screen<U>>) {
+        screen.enter(ui);
+        ui.scene().set_parent(screen.root(), self.screen_layer);
+        self.screens.push(screen);
+    }
+
+    /// The top screen leaves and goes once its way out has played.
+    fn drop_top(&mut self, ui: &mut U) {
+        if let Some(mut screen) = self.screens.pop() {
+            screen.leave(ui);
+            self.linger(ui, screen.root());
+        }
+    }
+
+    fn close(&mut self, ui: &mut U) {
+        if let Some(mut overlay) = self.overlays.pop() {
+            overlay.leave(ui);
+            self.linger(ui, overlay.root());
+            self.place_scrim(ui, overlay.scrim().closing());
+        }
+    }
+
+    fn close_overlays(&mut self, ui: &mut U) {
+        while !self.overlays.is_empty() {
+            self.close(ui);
+        }
+    }
+
+    /// Removes the root of a closed screen or overlay after `LINGER`.
+    fn linger(&mut self, ui: &mut U, root: NodeId) {
+        self.leaving.push(root);
+        ui.animator().play(
+            Timeline::new()
+                .pause(Self::LINGER)
+                .on_end(move |scene| scene.remove(root)),
+        );
+    }
+
+    /// Puts the scrim right below the top overlay and fades it to that overlay's level, or out
+    /// without overlays. Closing overlays stay above it while they leave.
+    fn place_scrim(&mut self, ui: &mut U, animation: Animation) {
+        let layer = self.overlay_layer;
+        let scene = ui.scene();
+        let width = canvas_width(scene);
+        set_area(scene, self.scrim, [0.0, 0.0, width, theme::HEIGHT]);
+        let opacity = match self.overlays.last() {
+            Some(top) => {
+                scene.set_parent(self.scrim, layer);
+                scene.set_parent(top.root(), layer);
+                top.scrim().opacity()
+            }
+            None => 0.0,
+        };
+        self.leaving.retain(|&root| scene.get(root).is_some());
+        for &root in &self.leaving {
+            if scene.get(root).and_then(|node| node.parent()) == Some(layer) {
+                scene.set_parent(root, layer);
+            }
+        }
+        ui.animator()
+            .animate(self.scrim, Target::Opacity(opacity), animation);
+    }
+
+    /// Moves the toasts under each other after one went.
+    fn stack_toasts(&self, ui: &mut U) {
+        let mut y = Self::TOAST_Y;
+        for shown in &self.toasts {
+            shown.toast.move_to(ui, y);
+            y += shown.toast.height() + Self::TOAST_GAP;
+        }
+    }
+}
+
+/// Whether a point in canvas units lies on a node of a layer at the canvas origin.
+fn contains(scene: &Scene, node: NodeId, (x, y): (f32, f32)) -> bool {
+    scene.get(node).is_some_and(|node| {
+        x >= node.x && x < node.x + node.width && y >= node.y && y < node.y + node.height
+    })
+}
+
+#[cfg(test)]
+pub(crate) mod tests;

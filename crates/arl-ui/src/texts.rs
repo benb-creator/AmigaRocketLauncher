@@ -85,6 +85,9 @@ words! {
     Games => "{} games",
     Online => "Online",
     Loading => "Loading",
+    // The switch of the top bar and the View panel (`ux.md` 2.1, 2.3).
+    Local => "Local",
+    LocalAndOnline => "Local + Online",
 }
 
 /// The text table of the chosen language.
