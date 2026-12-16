@@ -9,6 +9,7 @@ use arl_model::{GameId, Library, RomSet, VariantId};
 use arl_net::{Cached, Clock, FakeClock, Http, RateLimited, ReplayHttp, SystemClock, UreqHttp};
 use arl_observable::Turn;
 use arl_platform::{AppPaths, FakePlatform, Platform, Platforms};
+use arl_store::pegasus::PegasusFiles;
 use serde::{Deserialize, Serialize};
 
 use crate::{Db, Install, Jobs, Notices, Settings};
@@ -182,6 +183,8 @@ pub struct Context {
     pub db: Db,
     pub environment: Environment,
     pub(crate) ids: Rc<Ids>,
+    /// Every write of a Pegasus file goes through it, from any lane.
+    pub(crate) pegasus: Arc<PegasusFiles>,
 }
 
 impl Context {
@@ -206,6 +209,7 @@ impl Context {
                 game: Cell::new(1),
                 variant: Cell::new(1),
             }),
+            pegasus: Arc::default(),
             jobs,
             turn,
             environment,

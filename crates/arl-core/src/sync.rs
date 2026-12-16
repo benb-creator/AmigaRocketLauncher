@@ -17,11 +17,10 @@ use arl_model::{
     VariantRow,
 };
 use arl_observable::{List, ListChange, Observable, TurnKey};
-use arl_store::StoreError;
 use arl_store::db::Fingerprints;
 use arl_store::db::metadata::FoundMedia;
 use arl_store::files::UserData;
-use arl_store::pegasus::PegasusFile;
+use arl_store::pegasus::{PegasusFile, PegasusFiles};
 
 use crate::jobs::task::Call;
 use crate::scan::Scanner;
@@ -403,9 +402,10 @@ impl LibrarySync {
                         sync.ctx.library.remove_variant(*variant);
                     }
                     if let Some(root) = root.filter(|_| !blocks.is_empty()) {
+                        let pegasus = sync.ctx.pegasus.clone();
                         sync.ctx.jobs.start(
                             JobSpec::internal(Lane::Disk(id.clone())),
-                            Call(move || Block::remove(&root, blocks)),
+                            Call(move || Block::remove(&pegasus, &root, blocks)),
                             |()| {},
                             |_| {},
                         );
@@ -769,11 +769,11 @@ impl LibrarySync {
         }
         for (source, (root, blocks)) in blocks {
             *self.writes.borrow_mut().entry(source.clone()).or_default() += 1;
-            let this = self.this.clone();
+            let (this, pegasus) = (self.this.clone(), self.ctx.pegasus.clone());
             let done = source.clone();
             self.ctx.jobs.start(
                 JobSpec::internal(Lane::Disk(source)),
-                Call(move || Block::write(&root, blocks)),
+                Call(move || Block::write(&pegasus, &root, blocks)),
                 |()| {},
                 move |_| {
                     if let Some(sync) = this.upgrade()
@@ -984,7 +984,7 @@ impl Block {
     /// Writes the blocks into the Pegasus files of their folders below `root`: the game block
     /// that lists one of the files, else a new one, gets the files and the user's data. A file is
     /// written only when it changed; failures are logged.
-    fn write(root: &Path, mut blocks: Vec<Block>) {
+    fn write(pegasus: &PegasusFiles, root: &Path, mut blocks: Vec<Block>) {
         blocks.sort_by(|a, b| a.folder.folded().cmp(b.folder.folded()));
         for folder in blocks.chunk_by(|a, b| a.folder == b.folder) {
             let place = root.join(folder[0].folder.as_str());
@@ -993,38 +993,30 @@ impl Block {
                 continue;
             }
             let path = place.join(PegasusFile::NAME);
-            let mut file = match PegasusFile::read(&path) {
-                Ok(file) => file,
-                Err(error) => {
-                    log::warn!("{} cannot be read: {error}", path.display());
-                    continue;
-                }
-            };
-            let before = file.clone();
-            for block in folder {
-                let group = match Block::find(&file, &block.files) {
-                    Some(at) => file.games_mut().nth(at).expect("the block found"),
-                    None => file.add_game(&block.title),
-                };
-                let mut files: Vec<String> =
-                    group.list("files").into_iter().map(str::to_owned).collect();
-                for name in &block.files {
-                    if !files
-                        .iter()
-                        .any(|listed| RelPath::new(listed) == RelPath::new(name))
-                    {
-                        files.push(name.clone());
+            let updated = pegasus.update(&path, |file| {
+                for block in folder {
+                    let group = match Block::find(file, &block.files) {
+                        Some(at) => file.games_mut().nth(at).expect("the block found"),
+                        None => file.add_game(&block.title),
+                    };
+                    let mut files: Vec<String> =
+                        group.list("files").into_iter().map(str::to_owned).collect();
+                    for name in &block.files {
+                        if !files
+                            .iter()
+                            .any(|listed| RelPath::new(listed) == RelPath::new(name))
+                        {
+                            files.push(name.clone());
+                        }
                     }
+                    // Pegasus' spelling for one file; an existing entry keeps its own.
+                    group.set_list(if files.len() == 1 { "file" } else { "files" }, &files);
+                    group.add_written(&block.written);
+                    group.set_user_data(&block.data);
                 }
-                // Pegasus' spelling for one file; an existing entry keeps its own.
-                group.set_list(if files.len() == 1 { "file" } else { "files" }, &files);
-                group.add_written(&block.written);
-                group.set_user_data(&block.data);
-            }
-            if file != before
-                && let Err(error) = file.write(&path)
-            {
-                log::warn!("{} cannot be written: {error}", path.display());
+            });
+            if let Err(error) = updated {
+                log::warn!("{} cannot be updated: {error}", path.display());
             }
         }
     }
@@ -1047,44 +1039,46 @@ impl Block {
     /// the Pegasus files there. A block left without files goes, and with it the files ARL wrote
     /// for its game and the folders below the game's folder that they leave empty; a Pegasus file
     /// left as ARL starts one goes too. Nothing else is deleted; failures are logged.
-    pub(crate) fn remove(root: &Path, gone: Vec<(RelPath, Vec<String>)>) {
+    pub(crate) fn remove(pegasus: &PegasusFiles, root: &Path, gone: Vec<(RelPath, Vec<String>)>) {
         for (folder, names) in gone {
             let place = root.join(folder.as_str());
             let path = place.join(PegasusFile::NAME);
             if !path.is_file() {
                 continue;
             }
-            let mut file = match PegasusFile::read(&path) {
-                Ok(file) => file,
+            let gone: Vec<RelPath> = names.iter().map(|name| RelPath::new(name)).collect();
+            let updated = pegasus.update(&path, |file| {
+                // The files each block that lists a gone one keeps.
+                let kept: Vec<(usize, Vec<String>)> = (file.games().enumerate())
+                    .filter_map(|(at, group)| {
+                        let listed = group.list("files");
+                        let files: Vec<String> = (listed.iter())
+                            .filter(|name| !gone.contains(&RelPath::new(name)))
+                            .map(|name| name.to_string())
+                            .collect();
+                        (files.len() < listed.len()).then_some((at, files))
+                    })
+                    .collect();
+                let mut written = Vec::new();
+                // The last first: the places of the others stay.
+                for (at, files) in kept.into_iter().rev() {
+                    if files.is_empty() {
+                        let group = file.remove_game(at).expect("the block found");
+                        written.extend(group.written().into_iter().map(str::to_owned));
+                    } else {
+                        let group = file.games_mut().nth(at).expect("the block found");
+                        group.set_list("files", &files);
+                    }
+                }
+                written
+            });
+            let written = match updated {
+                Ok(written) => written,
                 Err(error) => {
-                    log::warn!("{} cannot be read: {error}", path.display());
+                    log::warn!("{} cannot be updated: {error}", path.display());
                     continue;
                 }
             };
-            let gone: Vec<RelPath> = names.iter().map(|name| RelPath::new(name)).collect();
-            // The files each block that lists a gone one keeps.
-            let kept: Vec<(usize, Vec<String>)> = (file.games().enumerate())
-                .filter_map(|(at, group)| {
-                    let listed = group.list("files");
-                    let files: Vec<String> = (listed.iter())
-                        .filter(|name| !gone.contains(&RelPath::new(name)))
-                        .map(|name| name.to_string())
-                        .collect();
-                    (files.len() < listed.len()).then_some((at, files))
-                })
-                .collect();
-            let changed = !kept.is_empty();
-            let mut written = Vec::new();
-            // The last first: the places of the others stay.
-            for (at, files) in kept.into_iter().rev() {
-                if files.is_empty() {
-                    let group = file.remove_game(at).expect("the block found");
-                    written.extend(group.written().into_iter().map(str::to_owned));
-                } else {
-                    let group = file.games_mut().nth(at).expect("the block found");
-                    group.set_list("files", &files);
-                }
-            }
             // Only plain paths below the game's folder: the file may have been edited by hand.
             let Ok(inside) = place.canonicalize() else {
                 continue;
@@ -1102,14 +1096,6 @@ impl Block {
                 if plain && below && target.is_file() {
                     Block::delete(&target, &place);
                 }
-            }
-            let done = match changed {
-                false => Ok(()),
-                true if file.is_bare() => fs::remove_file(&path).map_err(StoreError::from),
-                true => file.write(&path),
-            };
-            if let Err(error) = done {
-                log::warn!("{} cannot be written: {error}", path.display());
             }
         }
     }
@@ -1209,6 +1195,7 @@ mod tests {
         .unwrap();
 
         Block::write(
+            &PegasusFiles::default(),
             home.path(),
             vec![
                 block(1, "Games", &["Delta-1.adf", "Delta-2.adf"], true),
@@ -1230,6 +1217,7 @@ mod tests {
         let written = fs::metadata(&path).unwrap().modified().unwrap();
         let text = fs::read_to_string(&path).unwrap();
         Block::write(
+            &PegasusFiles::default(),
             home.path(),
             vec![block(2, "Games", &["Epsilon.adf"], false)],
         );
@@ -1240,7 +1228,11 @@ mod tests {
     #[test]
     fn no_folder_is_made_for_a_block() {
         let home = TestHome::new("sync-gone");
-        Block::write(home.path(), vec![block(1, "Games", &["Delta-1.adf"], true)]);
+        Block::write(
+            &PegasusFiles::default(),
+            home.path(),
+            vec![block(1, "Games", &["Delta-1.adf"], true)],
+        );
         assert!(!home.path().join("Games").exists());
     }
 
@@ -1249,6 +1241,7 @@ mod tests {
         let home = TestHome::new("sync-restore");
         fs::create_dir_all(home.path().join("Games")).unwrap();
         Block::write(
+            &PegasusFiles::default(),
             home.path(),
             vec![Block {
                 data: UserData {
@@ -1365,13 +1358,13 @@ mod tests {
         let gone = |name: &str| vec![(RelPath::new("Games"), vec![name.to_string()])];
 
         // One disk of two: the block stays, and with it the pictures.
-        Block::remove(home.path(), gone("delta-1.adf"));
+        Block::remove(&PegasusFiles::default(), home.path(), gone("delta-1.adf"));
         let file = PegasusFile::read(&path).unwrap();
         assert_eq!(file.games().next().unwrap().list("files"), ["Delta-2.adf"]);
         assert!(games.join("media/Delta-1/boxFront.png").is_file());
 
         // The last: ARL's files go, the user's stay, and so do files outside the folder.
-        Block::remove(home.path(), gone("Delta-2.adf"));
+        Block::remove(&PegasusFiles::default(), home.path(), gone("Delta-2.adf"));
         let file = PegasusFile::read(&path).unwrap();
         assert_eq!(file.games().map(Group::name).collect::<Vec<_>>(), ["Sigma"]);
         assert!(!games.join("media/Delta-1/boxFront.png").exists());
@@ -1381,12 +1374,12 @@ mod tests {
         assert!(home.path().join("outside.txt").is_file());
 
         // A file as ARL starts one goes with its last game; one of the user's stays.
-        Block::remove(home.path(), gone("Sigma.adf"));
+        Block::remove(&PegasusFiles::default(), home.path(), gone("Sigma.adf"));
         assert!(!path.exists());
         assert!(games.is_dir(), "the user's folder stays");
         let own = "collection: Mine\n\ngame: Sigma\nfile: Sigma.adf\n";
         fs::write(&path, own).unwrap();
-        Block::remove(home.path(), gone("Sigma.adf"));
+        Block::remove(&PegasusFiles::default(), home.path(), gone("Sigma.adf"));
         assert_eq!(fs::read_to_string(&path).unwrap(), "collection: Mine\n\n");
     }
 
@@ -1404,6 +1397,7 @@ mod tests {
         }
         file.write(&games.join(PegasusFile::NAME)).unwrap();
         Block::remove(
+            &PegasusFiles::default(),
             home.path(),
             vec![(RelPath::new("Games"), vec!["Delta.lha".to_string()])],
         );

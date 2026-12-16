@@ -3,9 +3,11 @@
 //! the Pegasus file (`x-arl-sha1`), so a disk a game saves to keeps the hash it had before.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use arl_formats::{Checksums, Limits};
 use arl_model::{FileRef, Hashes, Media, RelPath, VariantId, WhdloadPacking};
+use arl_store::pegasus::PegasusFiles;
 
 use super::pegasus::{CopyBlock, Entries};
 use crate::{Task, TaskContext};
@@ -32,22 +34,23 @@ pub(crate) struct HashedCopy {
     pub files: Vec<(RelPath, Hashes)>,
 }
 
-/// Hashes the copies one after the other.
-pub(crate) struct HashTask(pub Vec<HashOrder>);
+/// Hashes the copies one after the other; the new hashes go into their Pegasus files.
+pub(crate) struct HashTask(pub Vec<HashOrder>, pub Arc<PegasusFiles>);
 
 impl Task for HashTask {
     type Update = Hashed;
     type Done = ();
 
     fn run(self: Box<Self>, ctx: &TaskContext<Hashed>) {
-        let total = self.0.len() as u64;
-        for (done, order) in self.0.into_iter().enumerate() {
+        let HashTask(orders, pegasus) = *self;
+        let total = orders.len() as u64;
+        for (done, order) in orders.into_iter().enumerate() {
             if ctx.checkpoint().is_err() {
                 return;
             }
             ctx.progress(done as u64, Some(total));
             let variant = order.variant;
-            match order.hash(ctx) {
+            match order.hash(ctx, &pegasus) {
                 Some(hashed) => ctx.send(Ok(hashed)),
                 // Cancelled: the copy is hashed next time.
                 None if ctx.checkpoint().is_err() => return,
@@ -58,7 +61,7 @@ impl Task for HashTask {
 }
 
 impl HashOrder {
-    fn hash(self, ctx: &TaskContext<Hashed>) -> Option<HashedCopy> {
+    fn hash(self, ctx: &TaskContext<Hashed>, pegasus: &PegasusFiles) -> Option<HashedCopy> {
         let HashOrder {
             variant,
             root,
@@ -127,7 +130,7 @@ impl HashOrder {
             }
         }
         if let Some(block) = block.filter(|_| !lines.is_empty()) {
-            block.update(|group| Entries::add_hashes(group, &lines));
+            block.update(pegasus, |group| Entries::add_hashes(group, &lines));
         }
         Some(HashedCopy {
             variant,

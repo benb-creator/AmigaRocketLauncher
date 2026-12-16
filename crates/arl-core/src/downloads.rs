@@ -232,7 +232,7 @@ impl Downloads {
             let paths: Vec<RelPath> = media.map(|file| file.path.clone()).collect();
             let mut names = Block::names(&place, variant.media());
             names.dedup();
-            let this = self.this.clone();
+            let (this, pegasus) = (self.this.clone(), self.ctx.pegasus.clone());
             self.ctx.jobs.start(
                 JobSpec::internal(Lane::Disk(source.clone())),
                 Call(move || {
@@ -252,7 +252,7 @@ impl Downloads {
                         }
                     }
                     let gone = names.iter().all(|name| !copy.join(name).exists());
-                    Block::remove(&root, vec![(place, names)]);
+                    Block::remove(&pegasus, &root, vec![(place, names)]);
                     let mut parent = Some(copy.as_path());
                     while let Some(empty) = parent.filter(|empty| empty.starts_with(&folder)) {
                         if fs::remove_dir(empty).is_err() {
@@ -558,7 +558,7 @@ impl Downloads {
                 }
                 let variant = download.variant();
                 let now = Timestamp(downloads.ctx.environment.clock.now());
-                let pegasus = landed.pegasus(&download.game().title(), &copies, now);
+                let blocks = landed.pegasus(&download.game().title(), &copies, now);
                 let rows: Vec<VariantRow> = copies
                     .into_iter()
                     .map(|copy| VariantRow {
@@ -577,7 +577,8 @@ impl Downloads {
                     .collect();
                 // The download ends once its Pegasus file is written, so no eject comes between.
                 // The copies join the game after it: the blocks the library writes for them then
-                // go into the file as it is.
+                // go into the file as it is. The write runs beside the drive's lane, so it takes
+                // its turn with the other writers of the file.
                 let spec = JobSpec {
                     kind: JobKind::Download,
                     subject: JobSubject::Source(download.target().id().clone()),
@@ -588,11 +589,12 @@ impl Downloads {
                     can_cancel: false,
                 };
                 let (this, weak) = (downloads.this.clone(), Rc::downgrade(&download));
+                let pegasus = downloads.ctx.pegasus.clone();
                 let write = Call(move || {
-                    let places: Vec<PathBuf> = (pegasus.iter())
+                    let places: Vec<PathBuf> = (blocks.iter())
                         .filter_map(|(path, _)| Some(path.parent()?.to_path_buf()))
                         .collect();
-                    for (path, mut file) in pegasus {
+                    for (path, file) in blocks {
                         // All else the download put in the game's folder is ARL's, to go with the
                         // game: its cover, the other files of its archive, what the scan copied.
                         let place = path.parent().unwrap_or(Path::new(""));
@@ -609,17 +611,27 @@ impl Downloads {
                                 }
                             }
                         }
-                        if let Some(group) = file.games_mut().next() {
-                            let files = group.list("files");
-                            written.retain(|name| {
-                                !files
-                                    .iter()
-                                    .any(|file| RelPath::new(file) == RelPath::new(name))
-                            });
-                            written.sort();
+                        let Some(block) = file.games().next() else {
+                            continue;
+                        };
+                        let names: Vec<String> =
+                            block.list("files").into_iter().map(str::to_owned).collect();
+                        written.retain(|name| {
+                            !names
+                                .iter()
+                                .any(|file| RelPath::new(file) == RelPath::new(name))
+                        });
+                        written.sort();
+                        // A block a scan of the drive wrote for the copies meanwhile keeps its data.
+                        let updated = pegasus.update(&path, |file| {
+                            let group = match Block::find(file, &names) {
+                                Some(at) => file.games_mut().nth(at).expect("the block found"),
+                                None => file.add_game(block.name()),
+                            };
+                            group.merge(block);
                             group.add_written(&written);
-                        }
-                        if let Err(error) = file.write(&path) {
+                        });
+                        if let Err(error) = updated {
                             log::warn!("{}: {error}", path.display());
                         }
                     }

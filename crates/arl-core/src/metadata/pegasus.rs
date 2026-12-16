@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use arl_metadata::PegasusBlock;
 use arl_model::{KnownId, MatchMethod, MatchState, Media, RelPath, Timestamp};
 use arl_store::db::metadata::MatchChoice;
-use arl_store::pegasus::{Group, PegasusFile};
+use arl_store::pegasus::{Group, PegasusFile, PegasusFiles};
 
 use crate::sync::Block;
 
@@ -47,21 +47,15 @@ impl CopyBlock {
 
     /// Changes the block and writes the file when it changed; a folder without the block is left
     /// alone (the sync writes blocks of new copies). Failures are logged.
-    pub(crate) fn update(&self, change: impl FnOnce(&mut Group)) {
+    pub(crate) fn update(&self, pegasus: &PegasusFiles, change: impl FnOnce(&mut Group)) {
         let path = self.folder.join(PegasusFile::NAME);
-        let mut file = match PegasusFile::read(&path) {
-            Ok(file) => file,
-            Err(error) => return log::warn!("{} cannot be read: {error}", path.display()),
-        };
-        let before = file.clone();
-        let Some(at) = Block::find(&file, &self.names) else {
-            return;
-        };
-        change(file.games_mut().nth(at).expect("the block found"));
-        if file != before
-            && let Err(error) = file.write(&path)
-        {
-            log::warn!("{} cannot be written: {error}", path.display());
+        let updated = pegasus.update(&path, |file| {
+            if let Some(at) = Block::find(file, &self.names) {
+                change(file.games_mut().nth(at).expect("the block found"));
+            }
+        });
+        if let Err(error) = updated {
+            log::warn!("{} cannot be updated: {error}", path.display());
         }
     }
 }
@@ -164,7 +158,47 @@ impl Entries {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
+    use crate::context::TestHome;
+
+    #[test]
+    fn writers_on_other_threads_lose_no_change() {
+        let home = TestHome::new("pegasus-turns");
+        let names: Vec<String> = (0..6).map(|game| format!("Game{game}.adf")).collect();
+        let mut text = String::from("collection: Amiga\n");
+        for name in &names {
+            text += &format!("\ngame: {name}\nfile: {name}\n");
+        }
+        fs::write(home.path().join(PegasusFile::NAME), text).unwrap();
+        let pegasus = PegasusFiles::default();
+        std::thread::scope(|scope| {
+            for name in &names {
+                let (pegasus, block) = (
+                    &pegasus,
+                    CopyBlock {
+                        folder: home.path().to_path_buf(),
+                        names: vec![name.clone()],
+                    },
+                );
+                let hashed = block.clone();
+                // The metadata service writes a developer while the hash job notes a hash.
+                scope.spawn(move || {
+                    block.update(pegasus, |group| group.set_text("developer", name))
+                });
+                scope.spawn(move || {
+                    let hash = [(name.clone(), [7; 20])];
+                    hashed.update(pegasus, |group| Entries::add_hashes(group, &hash));
+                });
+            }
+        });
+        let file = PegasusFile::read(&home.path().join(PegasusFile::NAME)).unwrap();
+        for (group, name) in file.games().zip(&names) {
+            assert_eq!(group.text("developer").as_deref(), Some(name.as_str()));
+            assert_eq!(group.hashes().len(), 1, "{name}");
+        }
+    }
 
     #[test]
     fn match_lines_round_trip_the_users_choice() {

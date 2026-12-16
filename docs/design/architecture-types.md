@@ -1980,7 +1980,7 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 |---|---|---|---|
 | `LaunchCheck` (T24) | F | New `FileMissing(PathBuf)`: a file of the chosen copy is not where the library has it, with its path; `FilesUnreachable` stays for a copy that is online or on a drive that is not connected | The launch dialog names the missing file instead of asking to connect a stick that is there |
 
-### K.72 fix-leftovers: a body that breaks off is asked for again; a failed list offers to try again
+### K.72 fix-leftovers: cut answers, failed lists, Pegasus writes, toasts
 
 | Where | Appendix | Compiled | Reason |
 |---|---|---|---|
@@ -1988,3 +1988,5 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `HttpError` (T04) | K.5 | New `Incomplete` (ureq's "Peer disconnected" was `Io`); not `SourceError::is_unreachable`, so the source stays online | A cut list must not empty the library nor mark the source offline |
 | `NoticeKind`, `NoticeAction` (`arl-core`) | – | `ListFailed { name }` with `UpdateList(Rc<Source>)`: a list job that failed while the source answered; the toast "Aminet list could not be loaded" offers "Try again" (`Online::update`) | Before, only the sources panel said "error" |
 | `NoticeView::new` (`arl-ui`) | – | Takes `Option<Rc<App>>` instead of `Option<Rc<Sources>>` | The offer needs `Online` |
+| `PegasusFiles` (`arl-store`, `pegasus.rs`) | – | `update(path, change) -> Result<T, StoreError>`: reads the file (missing: `new()`), lets `change` change it, replaces it atomically when it changed, deletes it when the change left it bare; writers of one path take turns. `Context::pegasus` holds the one instance; `CopyBlock::update`, `Block::write`, `Block::remove`, `HashTask` and the download's write take it | The download's write moved to the CPU lane and could meet a writer on the drive's lane: one change was lost, and both wrote the same `.arl-tmp` |
+| `Group::merge` (`arl-store`) | – | Takes the entries of another group but its title, in that group's layout; entries only this group has stay | A download's block goes into the file as it is, keeping a block's user data |

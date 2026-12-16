@@ -1047,12 +1047,12 @@ impl Metadata {
         }
         let entries = Arc::new(entries);
         for (source, blocks) in blocks {
-            let entries = entries.clone();
+            let (entries, pegasus) = (entries.clone(), self.ctx.pegasus.clone());
             self.ctx.jobs.start(
                 JobSpec::internal(Lane::Disk(source)),
                 Call(move || {
                     for (block, beside) in blocks {
-                        block.update(|group| entries.apply(group, beside));
+                        block.update(&pegasus, |group| entries.apply(group, beside));
                     }
                 }),
                 |()| {},
@@ -1201,7 +1201,7 @@ impl Metadata {
         let (this, ended) = (self.this.clone(), self.this.clone());
         self.ctx.jobs.start(
             spec,
-            HashTask(orders),
+            HashTask(orders, self.ctx.pegasus.clone()),
             move |hashed: Hashed| {
                 if let Some(metadata) = this.upgrade() {
                     metadata.hashed(&source, hashed);

@@ -2,8 +2,10 @@
 //! `key: value` entries, standard keys and ARL's `x-arl-` keys. Unknown keys, comments and their
 //! order are kept; an entry that ARL does not change is written back as it was read.
 
-use std::fmt;
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::{fmt, fs, io};
 
 use arl_model::{KnownId, Timestamp};
 
@@ -199,6 +201,68 @@ impl Default for PegasusFile {
     }
 }
 
+/// The Pegasus files being changed: the writers of one file take turns, each reading the file as
+/// the last one left it, so that no change is lost.
+#[derive(Default)]
+pub struct PegasusFiles {
+    /// The files a writer has taken.
+    taken: Mutex<HashSet<PathBuf>>,
+    /// Signalled when a file is given back.
+    free: Condvar,
+}
+
+impl PegasusFiles {
+    /// Reads the file at `path` (a missing one as `PegasusFile::new()`), lets `change` change it and
+    /// replaces it when it changed, while other writers of the file wait; a file the change leaves
+    /// bare is deleted. Gives what `change` returns.
+    pub fn update<T>(
+        &self,
+        path: &Path,
+        change: impl FnOnce(&mut PegasusFile) -> T,
+    ) -> Result<T, StoreError> {
+        let mut taken = self.taken();
+        while taken.contains(path) {
+            taken = self
+                .free
+                .wait(taken)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        taken.insert(path.to_owned());
+        drop(taken);
+        let _turn = Turn { files: self, path };
+        let mut file = PegasusFile::read(path)?;
+        let before = file.clone();
+        let result = change(&mut file);
+        if file != before {
+            match file.is_bare() {
+                true => fs::remove_file(path).or_else(|error| match error.kind() {
+                    io::ErrorKind::NotFound => Ok(()),
+                    _ => Err(error),
+                })?,
+                false => file.write(path)?,
+            }
+        }
+        Ok(result)
+    }
+
+    fn taken(&self) -> MutexGuard<'_, HashSet<PathBuf>> {
+        self.taken.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A file taken by one writer; given back when dropped, also on a panic.
+struct Turn<'a> {
+    files: &'a PegasusFiles,
+    path: &'a Path,
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        self.files.taken().remove(self.path);
+        self.files.free.notify_all();
+    }
+}
+
 impl fmt::Display for PegasusFile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let end = if self.crlf { "\r\n" } else { "\n" };
@@ -351,6 +415,16 @@ impl Group {
 
     pub fn remove(&mut self, key: &str) {
         self.set_values(key, Vec::new(), false);
+    }
+
+    /// Takes the entries of `other` but its title, as `other` lays them out; entries only this
+    /// group has stay.
+    pub fn merge(&mut self, other: &Group) {
+        for item in other.items.iter().skip(1) {
+            if let Item::Entry(entry) = item {
+                self.set_values(&entry.key, entry.values.clone(), entry.inline);
+            }
+        }
     }
 
     /// Replaces the first entry with this key, removes the others; appends one after the last
@@ -965,6 +1039,76 @@ x-arl-favourite: yes\r
             file.to_string()
         );
         assert_eq!(folder.names(), [PegasusFile::NAME]);
+    }
+
+    #[test]
+    fn writers_of_one_file_take_turns_and_lose_no_change() {
+        let folder = TempFolder::new();
+        let path = folder.path().join(PegasusFile::NAME);
+        let files = PegasusFiles::default();
+        std::thread::scope(|scope| {
+            for writer in 0..4 {
+                let (files, path) = (&files, &path);
+                scope.spawn(move || {
+                    for round in 0..5 {
+                        let title = format!("Game {writer}-{round}");
+                        files
+                            .update(path, |file| {
+                                file.add_game(&title).set_user_data(&UserData {
+                                    favourite: true,
+                                    ..UserData::default()
+                                })
+                            })
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        let file = PegasusFile::read(&path).unwrap();
+        let mut titles: Vec<&str> = file.games().map(Group::name).collect();
+        titles.sort();
+        assert_eq!(titles.len(), 20, "{titles:?}");
+        assert!(titles.windows(2).all(|pair| pair[0] != pair[1]));
+        assert!(file.games().all(|game| game.user_data().favourite));
+        assert_eq!(folder.names(), [PegasusFile::NAME]);
+    }
+
+    #[test]
+    fn an_update_writes_only_a_change_and_deletes_a_bare_file() {
+        let folder = TempFolder::new();
+        let path = folder.path().join(PegasusFile::NAME);
+        let files = PegasusFiles::default();
+        files.update(&path, |_| ()).unwrap();
+        assert!(
+            folder.names().is_empty(),
+            "nothing changed, nothing written"
+        );
+        files
+            .update(&path, |file| {
+                file.add_game("Agony").set_list("file", &["Agony.adf"])
+            })
+            .unwrap();
+        let count = files.update(&path, |file| file.games().count()).unwrap();
+        assert_eq!(count, 1);
+        files.update(&path, |file| file.remove_game(0)).unwrap();
+        assert!(folder.names().is_empty());
+    }
+
+    #[test]
+    fn a_merged_group_keeps_its_own_entries() {
+        let mut file = PegasusFile::parse(
+            "game: Agony\nfile: Agony.adf\nx-arl-favourite: yes\ndeveloper: Art & Magic\n",
+        );
+        let mut other = PegasusFile::new();
+        let block = other.add_game("Agony (1992)");
+        block.set_list("files", &["Agony.adf", "Agony-2.adf"]);
+        block.set_text("developer", "Art and Magic");
+        file.games_mut().next().unwrap().merge(block);
+        let merged = file.games().next().unwrap();
+        assert_eq!(merged.name(), "Agony");
+        assert_eq!(merged.list("files"), ["Agony.adf", "Agony-2.adf"]);
+        assert_eq!(merged.text("developer").as_deref(), Some("Art and Magic"));
+        assert!(merged.user_data().favourite);
     }
 
     #[test]
