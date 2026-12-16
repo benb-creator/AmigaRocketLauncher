@@ -1,0 +1,1 @@
+//! `ImageViewer` (task T52).

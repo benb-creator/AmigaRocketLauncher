@@ -1,0 +1,28 @@
+[package]
+name = "arl-core"
+description = "The logic behind the App facade: jobs, sources and scanning, ROMs, launching, metadata, online, downloads"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+arl-observable.workspace = true
+arl-model.workspace = true
+arl-formats.workspace = true
+arl-net.workspace = true
+arl-online.workspace = true
+arl-metadata.workspace = true
+arl-store.workspace = true
+arl-emulator.workspace = true
+arl-platform.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+arl-testkit.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,1 @@
+//! `Dialog` (task T26).

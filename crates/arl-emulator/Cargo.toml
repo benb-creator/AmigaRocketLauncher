@@ -1,0 +1,15 @@
+[package]
+name = "arl-emulator"
+description = "The Emulator trait and Amiberry: command lines, host configuration, controller files, process supervision"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+arl-model.workspace = true
+thiserror.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true

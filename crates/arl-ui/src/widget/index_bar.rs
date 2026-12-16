@@ -1,0 +1,1 @@
+//! `IndexBar` (task T50).

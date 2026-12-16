@@ -1,0 +1,16 @@
+[package]
+name = "arl-net"
+description = "HTTP: the Http trait, ureq client, rate limiting, disk cache, recorded answers, downloads"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+ureq.workspace = true
+rustls.workspace = true
+thiserror.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true

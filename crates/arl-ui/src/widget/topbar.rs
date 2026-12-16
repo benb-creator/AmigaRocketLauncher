@@ -1,0 +1,1 @@
+//! `TopBar` (task T26).

@@ -1,0 +1,1 @@
+//! `Marquee` (task T25).

@@ -1,0 +1,1 @@
+//! `Splash` (task T30).

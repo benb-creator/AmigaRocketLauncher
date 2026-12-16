@@ -1,0 +1,12 @@
+[package]
+name = "arl-observable"
+description = "Observable values, objects and collections for the model and the UI"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

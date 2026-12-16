@@ -1,0 +1,1 @@
+//! `ProgressRing` (task T53).

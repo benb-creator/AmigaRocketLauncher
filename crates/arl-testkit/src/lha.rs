@@ -1,0 +1,1 @@
+//! `LhaBuilder`: stored method.

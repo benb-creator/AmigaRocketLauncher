@@ -1,0 +1,87 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Everything but the SDL backend and the binary, so `cargo check` and `cargo test` at the root never build SDL.
+default-members = [
+    "crates/arl-observable",
+    "crates/arl-model",
+    "crates/arl-formats",
+    "crates/arl-net",
+    "crates/arl-online",
+    "crates/arl-metadata",
+    "crates/arl-store",
+    "crates/arl-emulator",
+    "crates/arl-platform",
+    "crates/arl-core",
+    "crates/arl-media",
+    "crates/arl-ui",
+    "crates/arl-testkit",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "EUPL-1.2"
+
+[workspace.dependencies]
+arl-observable = { path = "crates/arl-observable" }
+arl-model = { path = "crates/arl-model" }
+arl-formats = { path = "crates/arl-formats" }
+arl-net = { path = "crates/arl-net" }
+arl-online = { path = "crates/arl-online" }
+arl-metadata = { path = "crates/arl-metadata" }
+arl-store = { path = "crates/arl-store" }
+arl-emulator = { path = "crates/arl-emulator" }
+arl-platform = { path = "crates/arl-platform" }
+arl-core = { path = "crates/arl-core" }
+arl-media = { path = "crates/arl-media" }
+arl-ui = { path = "crates/arl-ui" }
+arl-display-sdl3 = { path = "crates/arl-display-sdl3" }
+arl-testkit = { path = "crates/arl-testkit" }
+
+serde = { version = "1.0.230", features = ["derive", "rc"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+log = "0.4.35"
+
+# Deflate through flate2 with its default backend (miniz_oxide); no zopfli, no zlib-rs.
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+sevenz-rust2 = { version = "0.28.0", default-features = false, features = ["bzip2", "ppmd", "util"] }
+delharc = "0.8.0"
+hadris-iso = "2.5.0"
+flate2 = "1.1.11"
+sha1 = "0.11.0"
+md-5 = "0.11.0"
+crc32fast = "1.5.6"
+
+# rustls with the ring provider (cross-compiles with zig cc; aws-lc-rs needs CMake per target) and bundled roots.
+# UreqHttp passes `rustls::crypto::ring::default_provider()` to ureq's TLS configuration.
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+quick-xml = "0.42.0"
+
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+getrandom = "0.4.4"
+
+libc = "0.2.191"
+windows-sys = "0.61.2"
+
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+fast_image_resize = "6.2.0"
+fontdue = "0.9.5"
+qrcodegen = "1.8.0"
+
+slotmap = "1.1.1"
+
+# The stubs of T00 do not use their dependencies yet; set both back to "warn" when all crates are implemented.
+[workspace.lints.cargo]
+unused_dependencies = "allow"
+unused_workspace_dependencies = "allow"
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Image decoding and SQLite stay usable in debug runs.
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,0 +1,1 @@
+//! `HintBar` (task T26).

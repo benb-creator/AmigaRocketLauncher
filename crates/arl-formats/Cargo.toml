@@ -1,0 +1,26 @@
+[package]
+name = "arl-formats"
+description = "File types, inspectors, containers, disk grouping and recognisers"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+arl-model.workspace = true
+thiserror.workspace = true
+log.workspace = true
+zip.workspace = true
+sevenz-rust2.workspace = true
+delharc.workspace = true
+hadris-iso.workspace = true
+flate2.workspace = true
+sha1.workspace = true
+md-5.workspace = true
+crc32fast.workspace = true
+
+[dev-dependencies]
+arl-testkit.workspace = true
+
+[lints]
+workspace = true
