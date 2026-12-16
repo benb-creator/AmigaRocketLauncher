@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 
 use arl_emulator::FakeEmulator;
 use arl_model::{
-    AmigaModel, CdImage, Cover, Disk, DiskImage, FileRef, FloppySet, GameId, GameKey, GameRow,
-    HardFile, Hashes, KickstartVersion, Kind, MatchState, MetadataState, ParsedName, RelPath,
-    RomIdentity, RomRole, Source, SourceKind, StickId, TitleKey, VariantId, VariantRow,
-    WhdloadPackage, WhdloadPacking,
+    AmigaModel, CdImage, ControlDevice, ControlLine, Cover, DetailsState, Disk, DiskImage, FileRef,
+    FloppySet, GameId, GameKey, GameRow, HardFile, Hashes, KickstartVersion, Kind, MatchState,
+    MetadataState, ParsedName, RelPath, RomIdentity, RomRole, Source, SourceKind, StickId,
+    TitleKey, VariantId, VariantRow, WhdloadPackage, WhdloadPacking,
 };
 use arl_platform::FakePlatform;
 use arl_testkit::{AdfBuilder, IsoBuilder, LhaBuilder, SevenZipBuilder, StickTree, ZipBuilder};
@@ -207,7 +207,7 @@ impl Fixture {
                 LaunchPhase::ReadyForDisplay | LaunchPhase::Ended(_)
             )
         });
-        launch.display_released();
+        launch.display_released(Vec::new());
         self.pump_until(|| launch.ended());
         match launch.phase().get() {
             LaunchPhase::Ended(outcome) => outcome,
@@ -329,7 +329,7 @@ fn phases_come_in_order_and_the_emulator_waits_for_the_display() {
     assert_eq!(launch.phase().get(), LaunchPhase::ReadyForDisplay);
     assert!(fixture.emulator.runs().is_empty());
 
-    launch.display_released();
+    launch.display_released(Vec::new());
     assert_eq!(launch.phase().get(), LaunchPhase::Running);
     fixture.pump_until(|| launch.ended());
     assert_eq!(
@@ -351,9 +351,37 @@ fn phases_come_in_order_and_the_emulator_waits_for_the_display() {
         Some(Timestamp(fixture.ctx.environment.clock.now()))
     );
     // Released again after the end: nothing more starts.
-    launch.display_released();
+    launch.display_released(Vec::new());
     fixture.pump_for(Duration::from_millis(50));
     assert_eq!(fixture.emulator.runs().len(), 1);
+}
+
+#[test]
+fn the_start_brings_the_pads_the_controls_and_the_mappings() {
+    let fixture = Fixture::new("pads");
+    let game = fixture.game(whdload(fixture.put("Games/Turrican.lha", b"lha")));
+    let details = fixture.launcher.metadata.details(&game);
+    fixture.pump_until(|| details.state() == DetailsState::Ready);
+    let fire = ControlLine {
+        device: ControlDevice::Joystick,
+        input: "a".to_string(),
+        action: "Joy2 Fire/Mouse2 Left Button".to_string(),
+    };
+    // As stored; the details page holds the object while the game starts.
+    details.controls().replace_all(vec![fire.clone()]);
+    let launch = fixture.launcher.play(&game);
+    fixture.pump_until(|| launch.phase().get() == LaunchPhase::ReadyForDisplay);
+    launch.display_released(vec!["THEGamepad".to_string()]);
+    fixture.pump_until(|| launch.ended());
+    let plan = fixture.emulator.plans().pop().unwrap();
+    assert_eq!(plan.pads, ["THEGamepad"]);
+    assert_eq!(plan.controls, [fire]);
+    assert_eq!(launch.hints().quit_chord, ControllerFiles::QUIT_CHORD);
+    // SDL's database with Amiberry's pads, and the user's file, which is empty without one.
+    let controllers = fixture.data().join("amiberry/controllers");
+    let database = fs::read_to_string(controllers.join("gamecontrollerdb.txt")).unwrap();
+    assert!(database.contains(",8BitDo 64,") && database.contains(",Competition Pro,"));
+    assert!(controllers.join("gamecontrollerdb_user.txt").is_file());
 }
 
 #[test]
@@ -517,7 +545,7 @@ fn cancel_while_starting_and_not_while_running() {
     fixture.emulator.set_hold(true);
     let launch = fixture.launcher.play(&game);
     fixture.pump_until(|| launch.phase().get() == LaunchPhase::ReadyForDisplay);
-    launch.display_released();
+    launch.display_released(Vec::new());
     fixture.pump_until(|| !fixture.emulator.runs().is_empty());
     launch.cancel();
     assert_eq!(launch.phase().get(), LaunchPhase::Running);

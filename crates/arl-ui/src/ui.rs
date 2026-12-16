@@ -10,6 +10,7 @@ use arl_observable::Subscriptions;
 use crate::anim::Animator;
 use crate::bind::{Frames, Watch};
 use crate::input::InputMapper;
+use crate::screen::controllers::MappingFiles;
 use crate::screen::first_start::FirstStart;
 use crate::screen::help::HelpScreen;
 use crate::screen::library::LibraryScreen;
@@ -58,6 +59,8 @@ pub struct Ui {
     sounds: Sounds,
     /// The last lines of the log, for Settings › Show log.
     log: Box<dyn Fn() -> Vec<String>>,
+    /// The gamepad mappings that the display reads, for Remap.
+    mappings: MappingFiles,
     /// The launch whose screen has gone dark: the loop gives it the display.
     handing_over: Option<Rc<Launch>>,
     /// Asked for by a screen; the loop returns it after the pass.
@@ -120,6 +123,10 @@ impl Ui {
             fullscreen,
             launched,
             log: Box::new(Vec::new),
+            mappings: MappingFiles {
+                bundled: environment.install.gamepad_mappings(),
+                user: environment.user_mappings(),
+            },
             handing_over: None,
             ending: None,
             _subscriptions: subscriptions,
@@ -252,10 +259,11 @@ impl Ui {
         const RETRY: Duration = Duration::from_millis(200);
         const PATIENCE: Duration = Duration::from_secs(10);
         let display = self.display.take().expect("shown outside hand_over");
+        let pads = display.gamepads().into_iter().map(|pad| pad.name).collect();
         let mut seed = display.release();
         self.textures.forget_textures();
         self.tile_look = None;
-        launch.display_released();
+        launch.display_released(pads);
         loop {
             self.app.pump(Self::PUMP_BUDGET);
             if matches!(launch.phase().get(), LaunchPhase::Ended(_)) {
@@ -372,6 +380,11 @@ impl Ui {
     /// The last lines of the log, oldest first; none without a logger.
     pub fn log_lines(&self) -> Vec<String> {
         (self.log)()
+    }
+
+    /// The gamepad mapping files of the install and the user.
+    pub fn mapping_files(&self) -> &MappingFiles {
+        &self.mappings
     }
 
     /// The pads connected now; none while a game has the display.

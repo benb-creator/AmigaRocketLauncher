@@ -89,6 +89,12 @@ impl Environment {
         }
     }
 
+    /// The user's gamepad mappings, read after the install's (`Install::gamepad_mappings`) so that its lines win;
+    /// Remap writes them.
+    pub fn user_mappings(&self) -> PathBuf {
+        self.paths.config.join("gamecontrollerdb.txt")
+    }
+
     /// From the device profile, else by memory: small below 1.5 GB. Large depends on the screen; the UI decides it.
     pub fn device_class(&self) -> DeviceClass {
         const SMALL_BELOW_MB: u32 = 1536;

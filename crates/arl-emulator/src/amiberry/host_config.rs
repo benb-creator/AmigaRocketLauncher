@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-use crate::{CommandLine, LaunchPlan};
+use crate::{CommandLine, ControllerFiles, LaunchPlan};
 
 /// ARL's Amiberry home (`<data>/amiberry`) with the host configuration and environment of each run, so
 /// that the user's own Amiberry setup stays untouched.
@@ -106,8 +106,9 @@ impl HostConfig {
     }
 
     /// `program -o amiberry_config=<ours> --log <arguments>` with the environment, and the folders and
-    /// the configuration file to create before the start. A game start and a run without a game use
-    /// different files, so a WHDLoad fetch that ends during a game start cannot replace the game's.
+    /// the files to create before the start: the configuration, and for a game the controller files of the
+    /// plan's pads. A game start and a run without a game use different configuration files, so a WHDLoad
+    /// fetch that ends during a game start cannot replace the game's.
     ///
     /// A game start adds `--rescan-roms`: Amiberry scans `rom_path` only when its ROM list is missing,
     /// and the ROM folder changes with each start. WHDBooter takes the machine's Kickstart and the
@@ -138,6 +139,7 @@ impl HostConfig {
             ]);
         }
         let rescan = plan.map(|_| OsString::from("--rescan-roms"));
+        let controllers = plan.map(|plan| ControllerFiles::new(self.controllers()).files(plan));
         CommandLine {
             program: program.to_path_buf(),
             arguments: [OsString::from("-o"), config, OsString::from("--log")]
@@ -147,7 +149,10 @@ impl HostConfig {
                 .collect(),
             environment: self.environment(plan),
             folders,
-            files: vec![(file, self.text(plan))],
+            files: [(file, self.text(plan))]
+                .into_iter()
+                .chain(controllers.into_iter().flatten())
+                .collect(),
         }
     }
 }
@@ -243,12 +248,17 @@ mod tests {
             .to_vec()
         );
         assert_eq!(
-            game.files,
-            vec![(
+            game.files[0],
+            (
                 PathBuf::from("/data/amiberry/amiberry.conf"),
                 host.text(Some(&plan))
-            )]
+            )
         );
+        assert_eq!(
+            game.files[1..],
+            ControllerFiles::new(host.controllers()).files(&plan)
+        );
+        assert_eq!(game.files.len(), 2);
         assert!(
             game.folders
                 .contains(&PathBuf::from("/stick/.arl/saves/whdload/Savegames"))
@@ -274,5 +284,6 @@ mod tests {
             fetch.folders,
             ["/data/amiberry/whdboot", "/data/amiberry/settings"].map(PathBuf::from)
         );
+        assert_eq!(fetch.files.len(), 1);
     }
 }

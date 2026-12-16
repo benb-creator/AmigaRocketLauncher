@@ -4,7 +4,7 @@ use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use arl_model::{AmigaModel, GameId, Machine, VariantId};
+use arl_model::{AmigaModel, ControlLine, GameId, Machine, VariantId};
 
 /// Everything needed to start one game; built by the launcher on the main thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,6 +22,10 @@ pub struct LaunchPlan {
     pub needs_whdload: bool,
     /// The Workbench drawer with "Back to launcher", mounted as `ARL:` outside WHDLoad starts.
     pub amiga_drawer: Option<PathBuf>,
+    /// The names SDL gives the connected pads, which get controller files.
+    pub pads: Vec<String>,
+    /// The game's controls from its metadata; its pad mapping is among them.
+    pub controls: Vec<ControlLine>,
 }
 
 /// The real paths of the media after extraction.

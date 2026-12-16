@@ -25,5 +25,7 @@ pub fn plan(machine: Machine, media: LaunchMedia) -> LaunchPlan {
         },
         needs_whdload: false,
         amiga_drawer: None,
+        pads: vec!["THEGamepad".to_string()],
+        controls: Vec::new(),
     }
 }

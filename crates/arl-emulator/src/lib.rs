@@ -7,7 +7,7 @@ pub mod plan;
 #[cfg(test)]
 mod sample;
 
-pub use amiberry::{Amiberry, AmiberryCommand, HostConfig};
+pub use amiberry::{Amiberry, AmiberryCommand, ControllerFiles, HostConfig};
 pub use emulator::{
     Emulator, EmulatorError, EmulatorInfo, RunOutcome, StartFailure, WhdloadFailure, WhdloadState,
 };

@@ -68,9 +68,14 @@ impl Install {
         self.data.join("fonts")
     }
 
-    /// SDL's community controller database.
-    pub fn gamepad_mappings(&self) -> PathBuf {
-        self.data.join("ui").join("gamecontrollerdb.txt")
+    /// The bundled gamepad mappings in the order SDL reads them, later lines winning: SDL's community database,
+    /// then the pads that Amiberry adds (a file of their own, as they are Amiberry's, under the GPL).
+    pub fn gamepad_mappings(&self) -> Vec<PathBuf> {
+        let folder = self.data.join("ui");
+        vec![
+            folder.join("gamecontrollerdb.txt"),
+            folder.join("gamecontrollerdb-amiberry.txt"),
+        ]
     }
 
     /// The bundled Amiberry: `emulator/amiberry` (Amiberry's package, Windows' portable zip), the app on macOS,
@@ -120,7 +125,12 @@ mod tests {
         let install = Install::of_program(&root.join("arl"));
         assert_eq!(install, Install::at(root.clone()));
         assert_eq!(install.fonts(), root.join("data/fonts"));
-        assert!(install.gamepad_mappings().starts_with(root.join("data/ui")));
+        assert!(
+            install
+                .gamepad_mappings()
+                .iter()
+                .all(|file| file.starts_with(root.join("data/ui")))
+        );
     }
 
     #[test]
@@ -153,7 +163,7 @@ mod tests {
         let home = TestHome::new("install-build");
         let install = Install::of_program(&home.path().join("target/debug/arl"));
         assert!(install.fonts().join("Inter-Regular.ttf").is_file());
-        assert!(install.gamepad_mappings().is_file());
+        assert!(install.gamepad_mappings().iter().all(|file| file.is_file()));
     }
 
     #[test]

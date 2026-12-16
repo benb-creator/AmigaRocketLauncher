@@ -258,7 +258,7 @@ fn a_game_starts_in_amiberry_runs_and_quits_through_ipc() {
     pump_until(&app, Duration::from_secs(30), || {
         launch.phase().get() == LaunchPhase::ReadyForDisplay
     });
-    launch.display_released();
+    launch.display_released(Vec::new());
     assert_eq!(launch.phase().get(), LaunchPhase::Running);
     // Amiberry runs: its job does not end by itself.
     let quit = Instant::now() + RUN;
@@ -323,7 +323,7 @@ impl WhdloadStart {
         pump_until(&app, Duration::from_secs(120), || {
             launch.phase().get() == LaunchPhase::ReadyForDisplay
         });
-        launch.display_released();
+        launch.display_released(Vec::new());
         WhdloadStart {
             app,
             emulator,
@@ -550,6 +550,8 @@ fn amiberry_reads_a_linked_kickstart_with_a_linked_key() {
         },
         needs_whdload: false,
         amiga_drawer: None,
+        pads: Vec::new(),
+        controls: Vec::new(),
     };
     let emulator = Arc::new(Amiberry::new(
         home.headless(&amiberry),

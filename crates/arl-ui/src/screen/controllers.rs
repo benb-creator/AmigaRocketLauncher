@@ -8,6 +8,7 @@
 
 use std::fs;
 use std::io;
+use std::iter;
 use std::path::PathBuf;
 
 use arl_core::ConfirmButton;
@@ -413,19 +414,21 @@ impl Screen for ControllersScreen {
     }
 }
 
-/// ARL's gamepad mapping files: SDL's database, and the user's file, whose lines win and which Remap writes.
+/// ARL's gamepad mapping files: the bundled ones (SDL's database and the like, later lines winning), and the
+/// user's file, whose lines win and which Remap writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MappingFiles {
-    pub database: PathBuf,
+    pub bundled: Vec<PathBuf>,
     pub user: PathBuf,
 }
 
 impl MappingFiles {
-    /// The pad's mappings for this platform: those of the user's file if it has any, else the database's.
+    /// The pad's mappings for this platform: those of the user's file if it has any, else those of the last
+    /// bundled file that has any.
     fn find(&self, pad: &GamepadInfo) -> Vec<PadMapping> {
         let platform = sdl_platform();
-        [&self.user, &self.database]
-            .into_iter()
+        iter::once(&self.user)
+            .chain(self.bundled.iter().rev())
             .map(|file| {
                 let text = fs::read(file).unwrap_or_default();
                 String::from_utf8_lossy(&text)
@@ -918,7 +921,8 @@ mod tests {
         );
         fs::write(&database, text).unwrap();
         let user = folder.0.join("config/gamecontrollerdb.txt");
-        (folder, MappingFiles { database, user })
+        let bundled = vec![database, folder.0.join("missing.txt")];
+        (folder, MappingFiles { bundled, user })
     }
 
     #[test]

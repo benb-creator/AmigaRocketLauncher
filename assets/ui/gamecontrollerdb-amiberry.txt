@@ -1,0 +1,9 @@
+# Gamepad mappings that Amiberry 8.5.0 bundles (controllers/gamecontrollerdb_user.txt), for pads that SDL's
+# database lacks, so that they work the same in ARL and in a game.
+# Part of Amiberry, https://github.com/BlitterStudio/amiberry, under the GNU General Public License version 3
+# (GPL-3.0.txt). The mapping lines are unchanged.
+
+# Linux
+03000000921200004547000010010000,INNEX GENESIS Controller USB,a:b0,b:b1,dpup:-a1,dpdown:+a1,dpleft:-a0,dpright:+a0,platform:Linux,
+03000000790000001c18000011010000,Competition Pro,a:b3,b:b0,back:b4,start:b1,dpup:-a1,dpdown:+a1,dpleft:-a0,dpright:+a0,platform:Linux,
+03004d2a1f08000001e4000010010000,A600GS USB Gamepad,platform:Linux,a:b2,b:b1,x:b3,y:b0,back:b8,start:b9,leftshoulder:b4,rightshoulder:b5,leftx:a0,lefty:a1,platform:Linux

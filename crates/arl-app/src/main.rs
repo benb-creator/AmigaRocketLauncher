@@ -140,11 +140,12 @@ impl Program {
                 let options = Sdl3Options {
                     title: "Amiga Rocket Launcher".into(),
                     fullscreen: device.kiosk || self.app.settings().screen.fullscreen.value().get(),
-                    // SDL's database, then the user's file, whose entries win.
-                    mappings: vec![
+                    // The bundled files, then the user's file, whose entries win.
+                    mappings: [
                         self.environment.install.gamepad_mappings(),
-                        self.environment.paths.config.join("gamecontrollerdb.txt"),
-                    ],
+                        vec![self.environment.user_mappings()],
+                    ]
+                    .concat(),
                     window: script.as_ref().and_then(Script::window),
                 };
                 Box::new(Sdl3Display::open(options)?)

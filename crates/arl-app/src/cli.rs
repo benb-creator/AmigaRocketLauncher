@@ -134,12 +134,13 @@ impl Cli {
             return ExitCode::FAILURE;
         }
         let launch = launcher.play(game);
-        // There is no display to give up: the emulator may take the screen as soon as it is ready.
+        // There is no display to give up: the emulator may take the screen as soon as it is ready. Without SDL
+        // here the pads are unknown and keep Amiberry's own controls.
         let _released = launch.phase().observe({
             let launch = Rc::downgrade(&launch);
             move |phase| {
                 if let (LaunchPhase::ReadyForDisplay, Some(launch)) = (phase, launch.upgrade()) {
-                    launch.display_released();
+                    launch.display_released(Vec::new());
                 }
             }
         });

@@ -25,7 +25,7 @@ program's own path (on Linux through the link `/usr/bin/arl`).
   arl[.exe]        the program; SDL3 compiled in (static, with the video and sound back ends of the build host)
   data/            assets/ of the repository:
     fonts/         Inter, Barlow Condensed, with their OFL files
-    ui/            gamecontrollerdb.txt (with its Zlib file), sounds/
+    ui/            gamecontrollerdb.txt (with its Zlib file), gamecontrollerdb-amiberry.txt (Amiberry's pads), sounds/
     db/            genres.json, amigavision-titles.csv, wikidata-amiga.json (snapshots, with their licence notes)
     amiga/         Workbench drawer "Back to launcher" with C/host-quit, mounted as ARL: in games
   emulator/        Amiberry, unchanged (per system below)
@@ -174,6 +174,7 @@ The data snapshots live in the repository (`assets/db/`). Before a release,
 |---|---|---|
 | ARL | EUPL 1.2 | `LICENSE.txt` |
 | Amiberry 8.5.0 | GPL-3.0 | A separate program, unchanged (on Windows without its marker file, in the tar package unpacked from its AppImage). `GPL-3.0.txt`; `SOURCE.txt` names the release, tag, commit, source archive and the archive of the sources of the libraries its release includes; the release job attaches both archives to every ARL release |
+| Amiberry's gamepad mappings (3 lines) | GPL-3.0 | Unchanged in `data/ui/gamecontrollerdb-amiberry.txt`, whose header names Amiberry and `GPL-3.0.txt`; Amiberry's source as above |
 | host-quit (Host-Tools 2.10) | GPL-3.0-or-later | Unchanged in `data/amiga/C/`; its source archive in `licences/`, named in `SOURCE.txt` |
 | SDL 3.4 (compiled in), SDL_GameControllerDB | Zlib | `Zlib-SDL.txt`, `Zlib-gamecontrollerdb.txt` |
 | Inter, Barlow Condensed | OFL-1.1 | `OFL-1.1-*.txt` (also beside the fonts) |

@@ -20,6 +20,7 @@ pub mod controller;
 pub mod host_config;
 
 pub use command::AmiberryCommand;
+pub use controller::ControllerFiles;
 pub use host_config::HostConfig;
 
 /// Amiberry, started as a child process with a host configuration ARL owns.

@@ -17,12 +17,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arl_emulator::{
-    Emulator, HostConfig, LaunchMedia, LaunchPlan, RunOutcome, SaveFolders, StartFailure,
-    WhdloadFailure, WhdloadState,
+    ControllerFiles, Emulator, HostConfig, LaunchMedia, LaunchPlan, RunOutcome, SaveFolders,
+    StartFailure, WhdloadFailure, WhdloadState,
 };
 use arl_model::{
-    Availability, CdFormat, Format, Game, Kickstart, KickstartRom, KickstartVersion, Media,
-    PadButton, SettingKey, SettingOrigin, SourceId, SourceState, Timestamp, WhdloadPacking,
+    Availability, CdFormat, Details, Format, Game, Kickstart, KickstartRom, KickstartVersion,
+    Media, PadButton, SettingKey, SettingOrigin, SourceId, SourceState, Timestamp, WhdloadPacking,
 };
 use arl_observable::{List, ListChange, Subscription, Value};
 
@@ -359,9 +359,10 @@ impl Launcher {
         } else {
             chosen
         };
+        let amiberry = ctx.environment.paths.data.join("amiberry");
         let rom_folder = RomFolder {
             // Amiberry's own name: at its start it renames a folder `roms` in its home to `ROMs`.
-            folder: ctx.environment.paths.data.join("amiberry").join("ROMs"),
+            folder: amiberry.join("ROMs"),
             roms: linked.iter().map(|rom| rom.path.to_path_buf()).collect(),
             keys: linked
                 .iter()
@@ -412,7 +413,11 @@ impl Launcher {
                 },
                 needs_whdload: whdload,
                 amiga_drawer: self.drawer.clone().filter(|_| !whdload),
+                pads: Vec::new(),
+                controls: Vec::new(),
             }),
+            controllers: ControllerFiles::new(HostConfig::new(amiberry).controllers()),
+            details: self.metadata.details(game),
             pieces,
             key,
             lane: Lane::Disk(variant.source().clone()),
@@ -431,6 +436,10 @@ struct Draft {
     /// The disk lane of the game's source, which unpacking reads.
     lane: Lane,
     rom_folder: RomFolder,
+    /// Amiberry's controller folder, which gets ARL's gamepad mappings before the start.
+    controllers: ControllerFiles,
+    /// The game's controls go into the plan at the start; filled by then.
+    details: Rc<Details>,
 }
 
 /// One start of a game.
@@ -464,13 +473,12 @@ impl Launch {
         Rc::new_cyclic(|this| Launch {
             game: game.clone(),
             phase: Value::new(phase),
-            // HOME is Start and MENU is Back in SDL's layout (`ux.md` 5); the keys are those of the
-            // host configuration.
+            // The chords of the controller files and the keys of the host configuration.
             hints: Hints {
-                quit_chord: (PadButton::Start, PadButton::Back),
+                quit_chord: ControllerFiles::QUIT_CHORD,
                 quit_key: HostConfig::QUIT_KEY,
                 menu_key: HostConfig::MENU_KEY,
-                disk_swap: disk_swap.then_some((PadButton::Start, PadButton::RightShoulder)),
+                disk_swap: disk_swap.then_some(ControllerFiles::DISK_CHORD),
             },
             draft,
             launcher,
@@ -506,8 +514,9 @@ impl Launch {
         self.end(LaunchOutcome::Cancelled);
     }
 
-    /// The UI has given up the display; the emulator may start.
-    pub fn display_released(&self) {
+    /// The UI has given up the display; the emulator may start. `pads` are the names of the connected pads,
+    /// which get the emulator's controller files.
+    pub fn display_released(&self, pads: Vec<String>) {
         let (Some(draft), Some(launcher)) = (&self.draft, self.launcher.upgrade()) else {
             return;
         };
@@ -515,7 +524,11 @@ impl Launch {
             return;
         }
         self.phase.set(LaunchPhase::Running);
-        let plan = draft.plan.borrow().clone();
+        let plan = LaunchPlan {
+            pads,
+            controls: draft.details.controls().snapshot(),
+            ..draft.plan.borrow().clone()
+        };
         let emulator = launcher.ctx.environment.emulator.clone();
         let this = self.this.clone();
         let job = launcher.ctx.jobs.start(
@@ -640,17 +653,30 @@ impl Launch {
         self.waiting.replace(Some(waiting));
     }
 
-    /// Step `Starting`: links the ROMs into Amiberry's ROM folder; then the display can go.
+    /// Step `Starting`: links the ROMs into Amiberry's ROM folder and gives it the gamepad mappings, which
+    /// Remap may have changed; then the display can go.
     fn start(&self) {
         let (Some(draft), Some(launcher)) = (&self.draft, self.launcher.upgrade()) else {
             return;
         };
         self.phase.set(LaunchPhase::Preparing(Step::Starting, None));
         let rom_folder = draft.rom_folder.clone();
+        let controllers = draft.controllers.clone();
+        let environment = &launcher.ctx.environment;
+        let (bundled, user) = (
+            environment.install.gamepad_mappings(),
+            environment.user_mappings(),
+        );
         let this = self.this.clone();
         let job = launcher.ctx.jobs.start(
             self.spec(Lane::Disk(SourceId::Device)),
-            Call(move || rom_folder.fill()),
+            Call(move || {
+                // Without them a pad may have another name in the game and miss its controller file.
+                if let Err(error) = controllers.set_mappings(&bundled, &user) {
+                    log::warn!("the gamepad mappings cannot be given to Amiberry: {error}");
+                }
+                rom_folder.fill()
+            }),
             |_| {},
             move |end| match this.upgrade() {
                 Some(launch) if !launch.ended() => match end {

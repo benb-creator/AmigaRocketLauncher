@@ -1846,7 +1846,7 @@ pub(crate) mod tests {
             let display = mem::replace(&mut kit.display, Box::new(HeadlessDisplay::new(1, 1)));
             let seed = display.release();
             kit.textures.forget_textures();
-            launch.display_released();
+            launch.display_released(Vec::new());
             let shown = kit.probe.shown();
             let deadline = Instant::now() + Duration::from_secs(10);
             while !matches!(launch.phase().get(), LaunchPhase::Ended(_)) {

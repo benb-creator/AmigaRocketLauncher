@@ -8,7 +8,7 @@ use arl_media::text::Fit;
 use arl_model::{Language, MachineProfile, ProviderId, Source, SourceId, SourceKind};
 use arl_observable::{List, Subscriptions};
 
-use super::controllers::ControllersScreen;
+use super::controllers::{ControllersScreen, RemapScreen};
 use super::details::Named;
 use super::library::Captions;
 use super::{Hint, Screen, Transition};
@@ -19,7 +19,7 @@ use crate::texts::{Texts, Word};
 use crate::widget::button::{add_rect, set_position};
 use crate::widget::panel::{Panel, PanelEvent, Side as Edge};
 use crate::widget::rom_dialog::RomDialog;
-use crate::{Action, NodeId, NodeKind, Ui, theme};
+use crate::{Action, GamepadInfo, NodeId, NodeKind, Ui, theme};
 
 /// The settings, one section at a time.
 pub struct SettingsScreen {
@@ -112,6 +112,8 @@ enum Act {
     CheckAgain,
     GetRoms,
     TestControllers,
+    /// Remap buttons of this pad.
+    Remap(GamepadInfo),
     ShowLog,
 }
 
@@ -388,19 +390,31 @@ impl SettingsScreen {
                 setting(Word::Video, |settings| &settings.emulation.video),
             ],
             Section::Controllers => {
-                let pads: Vec<String> = ui.gamepads().into_iter().map(|pad| pad.name).collect();
-                let pads = match pads.is_empty() {
+                let pads = ui.gamepads();
+                let names: Vec<&str> = pads.iter().map(|pad| pad.name.as_str()).collect();
+                let connected = match names.is_empty() {
                     true => texts.get(Word::NoController).to_string(),
-                    false => pads.join("\n"),
+                    false => names.join("\n"),
                 };
-                vec![
+                let mut lines = vec![
                     heading(Word::ConnectedControllers),
-                    Line::note(pads),
+                    Line::note(connected),
                     command(Word::TestControllers, Act::TestControllers),
-                    setting(Word::ConfirmWith, |settings| {
-                        &settings.controllers.confirm_with
-                    }),
-                ]
+                ];
+                // Pads of one name share their mapping: one row for them.
+                for (at, pad) in pads.iter().enumerate() {
+                    if !names[..at].contains(&names[at]) {
+                        lines.push(Line::row(
+                            texts.get(Word::RemapButtons),
+                            pad.name.clone(),
+                            Act::Remap(pad.clone()),
+                        ));
+                    }
+                }
+                lines.push(setting(Word::ConfirmWith, |settings| {
+                    &settings.controllers.confirm_with
+                }));
+                lines
             }
             Section::Screen => {
                 let mut lines = Vec::new();
@@ -636,6 +650,10 @@ impl SettingsScreen {
             }
             Act::TestControllers => {
                 return Transition::Push(Box::new(ControllersScreen::new(ui)));
+            }
+            Act::Remap(pad) => {
+                let files = ui.mapping_files().clone();
+                return Transition::Push(Box::new(RemapScreen::new(ui, &pad, files)));
             }
             Act::ShowLog => return Transition::Push(Box::new(LogScreen::new(ui))),
         }
@@ -943,7 +961,7 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::texture::tests::Folder;
-    use crate::{HeadlessDisplay, HeadlessProbe, InputEvent, Key};
+    use crate::{Display, HeadlessDisplay, HeadlessProbe, InputEvent, Key, PadId};
 
     /// A `Ui` on a headless display once the database is open.
     pub(crate) struct Bench {
@@ -954,13 +972,20 @@ pub(crate) mod tests {
 
     impl Bench {
         pub(crate) fn new(name: &str) -> Bench {
+            Bench::with_pads(name, &[])
+        }
+
+        /// With these pads connected.
+        pub(crate) fn with_pads(name: &str, pads: &[GamepadInfo]) -> Bench {
             let folder = Folder::new(name);
             let environment = Environment::for_tests(&folder.0);
             let app = App::new(environment.clone());
             // The tests add the online sources they need.
             app.online().set_clients(Vec::new());
-            let display = HeadlessDisplay::new(1920, 1080);
+            let mut display = HeadlessDisplay::new(1920, 1080);
             let probe = display.probe();
+            probe.add_input(pads.iter().cloned().map(InputEvent::PadAdded));
+            display.poll(Some(Duration::ZERO), &mut Vec::new());
             let ui = Ui::new(app.clone(), Box::new(display), &environment).unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             while app.startup().get() != Startup::Ready {
@@ -1042,6 +1067,7 @@ pub(crate) mod tests {
                         | Act::UpdateLists
                         | Act::CheckAgain
                         | Act::TestControllers
+                        | Act::Remap(_)
                         | Act::ShowLog
                 ) {
                     continue;
@@ -1163,23 +1189,40 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn controllers_have_a_test() {
-        let mut bench = Bench::new("settings-controllers");
+    fn controllers_have_a_test_and_a_remap_per_kind_of_pad() {
+        let pad = |id, name: &str| GamepadInfo {
+            id: PadId(id),
+            name: name.to_string(),
+            vendor: 0x1c59,
+            product: 0x0026,
+        };
+        let pads = [
+            pad(1, "THEGamepad"),
+            pad(2, "THEGamepad"),
+            pad(3, "Other pad"),
+        ];
+        let mut bench = Bench::with_pads("settings-controllers", &pads);
         let mut screen = SettingsScreen::new(&mut bench.ui);
         for _ in 0..3 {
             screen.act(&Action::NextSection, &mut bench.ui);
         }
         assert_eq!(screen.section(), Section::Controllers);
-        let test = items(&screen)
+        let remapped: Vec<&str> = screen
+            .lines
             .iter()
-            .position(|item| item == "Test controllers")
-            .unwrap();
+            .filter(|line| matches!(line.kind, Kind::Row(Act::Remap(_))))
+            .map(|line| line.value.as_str())
+            .collect();
+        assert_eq!(remapped, ["THEGamepad", "Other pad"]);
         screen.act(&Action::Right, &mut bench.ui);
-        screen.options.set_focus(&mut bench.ui, test);
-        assert!(matches!(
-            screen.act(&Action::Accept, &mut bench.ui),
-            Transition::Push(_)
-        ));
+        for item in ["Test controllers", "Remap buttons"] {
+            let at = items(&screen).iter().position(|text| text == item).unwrap();
+            screen.options.set_focus(&mut bench.ui, at);
+            assert!(matches!(
+                screen.act(&Action::Accept, &mut bench.ui),
+                Transition::Push(_)
+            ));
+        }
     }
 
     #[test]

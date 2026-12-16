@@ -6,7 +6,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use arl_model::{ControlDevice, ControlLine, PadButton, PortDevice};
+use arl_model::{ControlDevice, PadButton, PortDevice};
 
 use crate::{LaunchMedia, LaunchPlan};
 
@@ -32,15 +32,10 @@ impl ControllerFiles {
         ControllerFiles { folder }
     }
 
-    /// The controller file of each pad for this start, to write before it (`CommandLine::files`). `pads` are the
-    /// names SDL gives the connected pads; `controls` the game's controls from its metadata, of which pad
-    /// buttons with an event of Amiberry are its pad mapping (WHDLoad's database writes them so).
-    pub fn files(
-        &self,
-        pads: &[String],
-        plan: &LaunchPlan,
-        controls: &[ControlLine],
-    ) -> Vec<(PathBuf, String)> {
+    /// The controller file of each of the plan's pads, to write before the start (`CommandLine::files`). Of the
+    /// game's controls, pad buttons with an event of Amiberry are its pad mapping (WHDLoad's database writes
+    /// them so).
+    pub fn files(&self, plan: &LaunchPlan) -> Vec<(PathBuf, String)> {
         // 0 is the event Amiberry gives a button by default.
         let named = |name| event(name).unwrap_or_default();
         let (home, menu) = Self::QUIT_CHORD;
@@ -57,7 +52,8 @@ impl ControllerFiles {
         // game, so what the game gives it goes to MENU, unless the game maps MENU too. A game's mapping is one
         // per port in the database; the first one of a button counts.
         let mut moved = 0;
-        for line in controls
+        for line in plan
+            .controls
             .iter()
             .filter(|line| line.device == ControlDevice::Joystick)
         {
@@ -109,24 +105,30 @@ impl ControllerFiles {
             numbers(&axes),
             numbers(&[0; AXES.len()]),
         );
-        pads.iter()
+        plan.pads
+            .iter()
             // Amiberry looks for `<controllers>/<name>.controller`; a name with a separator is no file name there.
             .filter(|pad| !pad.is_empty() && !pad.contains(['/', '\\', '\0']))
             .map(|pad| (self.folder.join(format!("{pad}.controller")), text.clone()))
             .collect()
     }
 
-    /// Gives Amiberry ARL's gamepad mappings, `database` (SDL's) and `user` (the user's, which wins), so that a
-    /// pad has the same name in a game as in ARL, which finds its controller file, and the same buttons. Amiberry
-    /// reads its `gamecontrollerdb.txt` and then `gamecontrollerdb_user.txt` from this folder; without a user file
-    /// ARL leaves an empty one, so Amiberry maps exactly the pads ARL maps.
-    pub fn set_mappings(&self, database: &Path, user: &Path) -> io::Result<()> {
+    /// Gives Amiberry ARL's gamepad mappings, `bundled` (SDL's database and the like, in order) and `user` (the
+    /// user's, which wins), so that a pad has the same name in a game as in ARL, which finds its controller file,
+    /// and the same buttons. Amiberry reads its `gamecontrollerdb.txt` and then `gamecontrollerdb_user.txt` from
+    /// this folder; without a user file ARL leaves an empty one, so Amiberry maps exactly the pads ARL maps.
+    pub fn set_mappings(&self, bundled: &[PathBuf], user: &Path) -> io::Result<()> {
         let with_path = |path: &Path, error: io::Error| {
             io::Error::new(error.kind(), format!("{}: {error}", path.display()))
         };
         fs::create_dir_all(&self.folder).map_err(|error| with_path(&self.folder, error))?;
-        fs::copy(database, self.folder.join("gamecontrollerdb.txt"))
-            .map_err(|error| with_path(database, error))?;
+        let mut database = Vec::new();
+        for file in bundled {
+            database.extend(fs::read(file).map_err(|error| with_path(file, error))?);
+            database.push(b'\n');
+        }
+        let target = self.folder.join("gamecontrollerdb.txt");
+        fs::write(&target, database).map_err(|error| with_path(&target, error))?;
         let text = match fs::read(user) {
             Ok(text) => text,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
@@ -438,7 +440,7 @@ const EVENTS: &str = "\
 mod tests {
     use std::collections::HashMap;
 
-    use arl_model::MachineProfile;
+    use arl_model::{ControlLine, MachineProfile};
 
     use super::*;
 
@@ -462,13 +464,13 @@ mod tests {
         }
     }
 
-    /// The file of one pad as Amiberry reads it: key, then the numbers.
+    /// The file of the plan's pad as Amiberry reads it: key, then the numbers.
     fn read(plan: &LaunchPlan, controls: &[ControlLine]) -> HashMap<String, Vec<i32>> {
-        let files = ControllerFiles::new(PathBuf::from("/data/amiberry/controllers")).files(
-            &["THEGamepad".to_string()],
-            plan,
-            controls,
-        );
+        let plan = LaunchPlan {
+            controls: controls.to_vec(),
+            ..plan.clone()
+        };
+        let files = ControllerFiles::new(PathBuf::from("/data/amiberry/controllers")).files(&plan);
         assert_eq!(files.len(), 1);
         files[0]
             .1
@@ -483,11 +485,8 @@ mod tests {
 
     #[test]
     fn sample_pad_quits_with_home_and_menu_and_swaps_disks_with_home_and_r() {
-        let files = ControllerFiles::new(PathBuf::from("/data/amiberry/controllers")).files(
-            &["THEGamepad".to_string()],
-            &plan(floppies(3, 1)),
-            &[],
-        );
+        let files = ControllerFiles::new(PathBuf::from("/data/amiberry/controllers"))
+            .files(&plan(floppies(3, 1)));
         assert_eq!(
             files[0].0,
             PathBuf::from("/data/amiberry/controllers/THEGamepad.controller")
@@ -569,9 +568,13 @@ mod tests {
 
     #[test]
     fn names_that_are_no_file_names_get_no_file() {
-        let pads = ["", "Pad/2", "Xbox Series X Controller"].map(String::from);
-        let files =
-            ControllerFiles::new(PathBuf::from("/c")).files(&pads, &plan(floppies(1, 1)), &[]);
+        let plan = LaunchPlan {
+            pads: ["", "Pad/2", "Xbox Series X Controller"]
+                .map(String::from)
+                .to_vec(),
+            ..plan(floppies(1, 1))
+        };
+        let files = ControllerFiles::new(PathBuf::from("/c")).files(&plan);
         let paths: Vec<_> = files.into_iter().map(|(path, _)| path).collect();
         assert_eq!(
             paths,
@@ -612,19 +615,31 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("arl-controllers-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
-        let database = folder.join("gamecontrollerdb.txt");
+        let bundled = [folder.join("gamecontrollerdb.txt"), folder.join("more.txt")];
         let user = folder.join("user.txt");
-        fs::write(&database, "0300,Pad,a:b0,platform:Linux,\n").unwrap();
+        fs::write(&bundled[0], "0300,Pad,a:b0,platform:Linux,").unwrap();
+        fs::write(&bundled[1], "0301,Stick,a:b0,platform:Linux,\n").unwrap();
         let files = ControllerFiles::new(folder.join("controllers"));
-        files.set_mappings(&database, &user).unwrap();
+        files.set_mappings(&bundled, &user).unwrap();
         let read = |name: &str| fs::read_to_string(folder.join("controllers").join(name)).unwrap();
-        assert!(read("gamecontrollerdb.txt").contains(",Pad,"));
+        let database = read("gamecontrollerdb.txt");
+        assert_eq!(
+            database
+                .lines()
+                .filter(|line| line.contains(",platform:"))
+                .count(),
+            2
+        );
         assert_eq!(read("gamecontrollerdb_user.txt"), "");
 
         fs::write(&user, "0300,My pad,a:b1,platform:Linux,\n").unwrap();
-        files.set_mappings(&database, &user).unwrap();
+        files.set_mappings(&bundled, &user).unwrap();
         assert!(read("gamecontrollerdb_user.txt").contains("My pad"));
-        assert!(files.set_mappings(&folder.join("missing"), &user).is_err());
+        assert!(
+            files
+                .set_mappings(&[folder.join("missing")], &user)
+                .is_err()
+        );
         fs::remove_dir_all(&folder).unwrap();
     }
 
