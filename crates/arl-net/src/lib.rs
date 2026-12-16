@@ -10,7 +10,7 @@ pub mod work;
 
 pub use cache::Cached;
 pub use clock::{Clock, FakeClock, SystemClock};
-pub use http::{Http, HttpError, Proceed, Request, Response};
+pub use http::{Http, HttpError, Proceed, Request, Response, RetryAfter};
 pub use rate::RateLimited;
 pub use replay::ReplayHttp;
 pub use ureq_http::UreqHttp;
