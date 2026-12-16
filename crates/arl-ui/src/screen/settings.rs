@@ -8,6 +8,7 @@ use arl_media::text::Fit;
 use arl_model::{Language, MachineProfile, ProviderId, Source, SourceId, SourceKind};
 use arl_observable::{List, Subscriptions};
 
+use super::controllers::ControllersScreen;
 use super::details::Named;
 use super::library::Captions;
 use super::{Hint, Screen, Transition};
@@ -110,6 +111,7 @@ enum Act {
     UpdateLists,
     CheckAgain,
     GetRoms,
+    TestControllers,
     ShowLog,
 }
 
@@ -394,6 +396,7 @@ impl SettingsScreen {
                 vec![
                     heading(Word::ConnectedControllers),
                     Line::note(pads),
+                    command(Word::TestControllers, Act::TestControllers),
                     setting(Word::ConfirmWith, |settings| {
                         &settings.controllers.confirm_with
                     }),
@@ -630,6 +633,9 @@ impl SettingsScreen {
                 let (needed, found) = self.app.roms().set().needed_and_found(&machine);
                 let dialog = RomDialog::new(&self.texts, machine.model, &needed, &found);
                 return Transition::Open(Box::new(dialog.dialog(&self.texts, &self.app)));
+            }
+            Act::TestControllers => {
+                return Transition::Push(Box::new(ControllersScreen::new(ui)));
             }
             Act::ShowLog => return Transition::Push(Box::new(LogScreen::new(ui))),
         }
@@ -1032,7 +1038,11 @@ pub(crate) mod tests {
                 };
                 if matches!(
                     act,
-                    Act::Rescan | Act::UpdateLists | Act::CheckAgain | Act::ShowLog
+                    Act::Rescan
+                        | Act::UpdateLists
+                        | Act::CheckAgain
+                        | Act::TestControllers
+                        | Act::ShowLog
                 ) {
                     continue;
                 }
@@ -1150,6 +1160,26 @@ pub(crate) mod tests {
         );
         screen.act(&Action::NextSection, &mut bench.ui);
         assert_eq!(screen.section(), Section::System, "stays at the last");
+    }
+
+    #[test]
+    fn controllers_have_a_test() {
+        let mut bench = Bench::new("settings-controllers");
+        let mut screen = SettingsScreen::new(&mut bench.ui);
+        for _ in 0..3 {
+            screen.act(&Action::NextSection, &mut bench.ui);
+        }
+        assert_eq!(screen.section(), Section::Controllers);
+        let test = items(&screen)
+            .iter()
+            .position(|item| item == "Test controllers")
+            .unwrap();
+        screen.act(&Action::Right, &mut bench.ui);
+        screen.options.set_focus(&mut bench.ui, test);
+        assert!(matches!(
+            screen.act(&Action::Accept, &mut bench.ui),
+            Transition::Push(_)
+        ));
     }
 
     #[test]

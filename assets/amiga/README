@@ -1,0 +1,22 @@
+ARL: - Amiga Rocket Launcher's drawer
+
+The launcher mounts this drawer, read-only, as ARL: in every game that is
+not started through WHDLoad.
+
+  Back to launcher   Ends the emulator and returns to the launcher. Needs
+                     C:IconX of the Workbench. In a Shell: ARL:C/host-quit
+
+On a game controller: hold HOME and press MENU to return to the launcher,
+hold HOME and press R for the next disk. Keyboard: F11, or F12 and Quit.
+
+C/host-quit comes unchanged from Host-Tools 2.10 by Dimitris Panokostas,
+a package of tools for the Amiberry emulator.
+
+  Licence:  GNU General Public License version 3 or later (see COPYING)
+  Source:   https://github.com/BlitterStudio/host-tools
+            tag v2.10, commit db52172b370bd6972b3b4f54c2e629ee1329a0e9
+  Release:  https://github.com/BlitterStudio/host-tools/releases/tag/v2.10
+            Host-Tools-2.10.lha, SHA-256
+            42ab3b145e8ac0d2c8c4cf694709cf9c1ddb614c7d8c01fb354435cc8f54e9ea
+
+The icons and this text belong to Amiga Rocket Launcher.

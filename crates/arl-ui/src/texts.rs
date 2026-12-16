@@ -468,6 +468,26 @@ words! {
     ConnectedControllers => "Connected controllers",
     NoController => "No controller connected",
     ConfirmWith => "Confirm with",
+    // Controller test and remapping (`ux.md` 2.9).
+    TestControllers => "Test controllers",
+    PressEachButton => "Press each button to see what it does",
+    InAGame => "In a game",
+    /// The button to press again.
+    PressAgainToClose => "press {} again to close",
+    TwiceToClose => "Twice to close",
+    RemapButtons => "Remap buttons",
+    /// The pad's name.
+    RemapPad => "Remap {}",
+    /// A button of THEGAMEPAD.
+    PressButtonFor => "Press the button for {}",
+    /// The button pressed and the one it was chosen for.
+    AlreadyUsedFor => "{} is already used for {}",
+    SaveLayout => "Save this layout? The arrows choose, any button confirms.",
+    Save => "Save",
+    StartAgain => "Start again",
+    LayoutSaved => "Saved. Games use it from the next one on, the launcher from its next start.",
+    LayoutNotSaved => "The layout could not be saved; the log has the reason.",
+    NotRemappable => "This controller is not in the controller database, so its buttons cannot be changed here.",
     BottomButton => "Bottom button",
     RightButton => "Right button",
     FullScreen => "Full screen",
