@@ -8,6 +8,7 @@ pub mod container;
 pub mod cue;
 pub mod dms;
 pub mod group;
+pub mod hash;
 pub mod local_media;
 pub mod m3u;
 pub mod name;
@@ -24,6 +25,7 @@ pub use container::{
 };
 pub use cue::{CueFile, CueSheet, CueTrack, TrackMode};
 pub use group::{DiskGrouper, DiskSet, SetDisk};
+pub use hash::Checksums;
 pub use local_media::LocalMedia;
 pub use m3u::Playlist;
 pub use name::{DiskMarker, FileName, MarkerKind};

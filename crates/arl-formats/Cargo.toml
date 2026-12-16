@@ -16,6 +16,7 @@ delharc.workspace = true
 hadris-iso.workspace = true
 flate2.workspace = true
 sha1.workspace = true
+md-5.workspace = true
 crc32fast.workspace = true
 
 [dev-dependencies]

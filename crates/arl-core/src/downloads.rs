@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-use arl_formats::{ContainerError, Containers, FileName, FileSource, FileType, Limits};
+use arl_formats::{Checksums, ContainerError, Containers, FileName, FileSource, FileType, Limits};
 use arl_model::{
     Availability, CatalogEntry, DownloadFailure, DownloadPhase, FileRef, Fingerprint, Format, Game,
     HardFile, Media, RelPath, RemoteFile, ScanUpdate, ScannedGame, Source, SourceFailure, SourceId,
@@ -917,7 +917,6 @@ impl Fetch {
     ) -> Result<(), Stop> {
         let hex =
             |sum: &[u8; 16]| -> String { sum.iter().map(|byte| format!("{byte:02x}")).collect() };
-        let mut buffer = vec![0; 1 << 16];
         for ((path, size), file) in downloaded.iter().zip(files) {
             if let Some(expected) = file.size.filter(|expected| expected != size) {
                 let technical = format!("{}: {size} bytes, the source names {expected}", file.name);
@@ -926,19 +925,14 @@ impl Fetch {
             let Some(expected) = file.md5 else {
                 continue;
             };
-            let mut md5 = Md5::new();
             let mut reader = File::open(path).map_err(|error| self.writing(error, 0))?;
-            loop {
-                ctx.checkpoint()?;
-                let count = reader
-                    .read(&mut buffer)
-                    .map_err(|error| self.writing(error, 0))?;
-                if count == 0 {
-                    break;
+            let sum = match Checksums::read(&mut reader, &|| ctx.checkpoint().is_ok()) {
+                Ok(hashes) => hashes.md5.unwrap_or_default(),
+                Err(error) => {
+                    ctx.checkpoint()?;
+                    return Err(self.writing(error, 0));
                 }
-                md5.update(&buffer[..count]);
-            }
-            let sum = md5.finish();
+            };
             if sum != expected {
                 let (sum, expected) = (hex(&sum), hex(&expected));
                 let technical = format!("{}: MD5 {sum} instead of {expected}", file.name);
@@ -1197,153 +1191,6 @@ fn safe_name(text: &str, fallback: &str) -> String {
     }
 }
 
-/// MD5 (RFC 1321), for the checksums sources give with their files.
-struct Md5 {
-    state: [u32; 4],
-    /// The bytes of an unfinished block.
-    pending: Vec<u8>,
-    length: u64,
-}
-
-impl Md5 {
-    fn new() -> Md5 {
-        Md5 {
-            state: [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476],
-            pending: Vec::with_capacity(64),
-            length: 0,
-        }
-    }
-
-    fn update(&mut self, mut data: &[u8]) {
-        self.length += data.len() as u64;
-        if !self.pending.is_empty() {
-            let take = (64 - self.pending.len()).min(data.len());
-            self.pending.extend_from_slice(&data[..take]);
-            data = &data[take..];
-            if self.pending.len() < 64 {
-                return;
-            }
-            let block = std::mem::take(&mut self.pending);
-            self.compress(&block);
-        }
-        let (blocks, rest) = data.as_chunks::<64>();
-        for block in blocks {
-            self.compress(block);
-        }
-        self.pending.extend_from_slice(rest);
-    }
-
-    fn finish(mut self) -> [u8; 16] {
-        let bits = self.length.wrapping_mul(8);
-        let mut tail = vec![0x80];
-        while (self.pending.len() + tail.len()) % 64 != 56 {
-            tail.push(0);
-        }
-        tail.extend_from_slice(&bits.to_le_bytes());
-        self.update(&tail);
-        let mut sum = [0; 16];
-        for (bytes, word) in sum.as_chunks_mut::<4>().0.iter_mut().zip(self.state) {
-            *bytes = word.to_le_bytes();
-        }
-        sum
-    }
-
-    fn compress(&mut self, block: &[u8]) {
-        const SHIFTS: [[u32; 4]; 4] = [
-            [7, 12, 17, 22],
-            [5, 9, 14, 20],
-            [4, 11, 16, 23],
-            [6, 10, 15, 21],
-        ];
-        // The integer part of 2^32 × |sin(i + 1)|.
-        const SINES: [u32; 64] = [
-            0xd76a_a478,
-            0xe8c7_b756,
-            0x2420_70db,
-            0xc1bd_ceee,
-            0xf57c_0faf,
-            0x4787_c62a,
-            0xa830_4613,
-            0xfd46_9501,
-            0x6980_98d8,
-            0x8b44_f7af,
-            0xffff_5bb1,
-            0x895c_d7be,
-            0x6b90_1122,
-            0xfd98_7193,
-            0xa679_438e,
-            0x49b4_0821,
-            0xf61e_2562,
-            0xc040_b340,
-            0x265e_5a51,
-            0xe9b6_c7aa,
-            0xd62f_105d,
-            0x0244_1453,
-            0xd8a1_e681,
-            0xe7d3_fbc8,
-            0x21e1_cde6,
-            0xc337_07d6,
-            0xf4d5_0d87,
-            0x455a_14ed,
-            0xa9e3_e905,
-            0xfcef_a3f8,
-            0x676f_02d9,
-            0x8d2a_4c8a,
-            0xfffa_3942,
-            0x8771_f681,
-            0x6d9d_6122,
-            0xfde5_380c,
-            0xa4be_ea44,
-            0x4bde_cfa9,
-            0xf6bb_4b60,
-            0xbebf_bc70,
-            0x289b_7ec6,
-            0xeaa1_27fa,
-            0xd4ef_3085,
-            0x0488_1d05,
-            0xd9d4_d039,
-            0xe6db_99e5,
-            0x1fa2_7cf8,
-            0xc4ac_5665,
-            0xf429_2244,
-            0x432a_ff97,
-            0xab94_23a7,
-            0xfc93_a039,
-            0x655b_59c3,
-            0x8f0c_cc92,
-            0xffef_f47d,
-            0x8584_5dd1,
-            0x6fa8_7e4f,
-            0xfe2c_e6e0,
-            0xa301_4314,
-            0x4e08_11a1,
-            0xf753_7e82,
-            0xbd3a_f235,
-            0x2ad7_d2bb,
-            0xeb86_d391,
-        ];
-        let (words, _) = block.as_chunks::<4>();
-        let [mut a, mut b, mut c, mut d] = self.state;
-        for step in 0..64 {
-            let (mixed, word) = match step / 16 {
-                0 => ((b & c) | (!b & d), step),
-                1 => ((d & b) | (!d & c), (5 * step + 1) % 16),
-                2 => (b ^ c ^ d, (3 * step + 5) % 16),
-                _ => (c ^ (b | !d), (7 * step) % 16),
-            };
-            let sum = a
-                .wrapping_add(mixed)
-                .wrapping_add(SINES[step])
-                .wrapping_add(u32::from_le_bytes(words[word]));
-            (a, d, c) = (d, c, b);
-            b = b.wrapping_add(sum.rotate_left(SHIFTS[step / 16][step % 4]));
-        }
-        for (state, value) in self.state.iter_mut().zip([a, b, c, d]) {
-            *state = state.wrapping_add(value);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::slice;
@@ -1370,13 +1217,13 @@ mod tests {
 
     /// A file of the site with the size of `body` and, if asked, its MD5.
     fn remote(name: &str, body: &[u8], md5: bool) -> RemoteFile {
-        let mut sum = Md5::new();
+        let mut sum = Checksums::new();
         sum.update(body);
         RemoteFile {
             address: address(name),
             name: name.into(),
             size: Some(body.len() as u64),
-            md5: md5.then(|| sum.finish()),
+            md5: sum.finish().md5.filter(|_| md5),
             format: Some(Format::Floppy),
         }
     }
@@ -2044,31 +1891,6 @@ mod tests {
         world.wait_for(&download);
         assert!(folder.join("NebulaRun.adf").is_file());
         assert_eq!(game.availability(), Availability::Local);
-    }
-
-    #[test]
-    fn md5_of_the_rfc_examples() {
-        let hex = |text: &str, pieces: usize| {
-            let mut md5 = Md5::new();
-            for piece in text.as_bytes().chunks(pieces.max(1)) {
-                md5.update(piece);
-            }
-            let sum = md5.finish();
-            sum.iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
-        };
-        let digits = "1234567890".repeat(8);
-        for (text, sum) in [
-            ("", "d41d8cd98f00b204e9800998ecf8427e"),
-            ("abc", "900150983cd24fb0d6963f7d28e17f72"),
-            ("message digest", "f96b697d7cb7938d525a2f31aaf161d0"),
-            (digits.as_str(), "57edf4a22be3c955ac49da2e2107b67a"),
-        ] {
-            for pieces in [1, 7, 64, 1000] {
-                assert_eq!(hex(text, pieces), sum, "{text:?} in pieces of {pieces}");
-            }
-        }
     }
 
     #[test]
