@@ -34,6 +34,6 @@ pub use recognise::{
     Recognisers, SystemDiskRecogniser, WhdloadRecogniser,
 };
 pub use rom::{RomError, RomImage, RomTable};
-pub use slave::Slave;
+pub use slave::{KickstartImage, Slave};
 pub use sniff::FileType;
 pub use text::Encoding;

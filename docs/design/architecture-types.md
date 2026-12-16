@@ -1964,3 +1964,12 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `FontSet` (T07) | K.6 | `font`, `glyph` are `pub(crate)`; `baseline(face, size, line)` is the layout's rule, now shared with `ARLF` | The ascent of a font file matches the Rust UI's text |
 | `Bitmap::cropped(left, top, width, height)` | – | A part of a bitmap | Atlas cells and quarter circles |
 | `play-off` | README 2 | `docs/design/icons/ui/play-off.svg` (triangle outlined and struck through); the atlases have 99 icons; `Icon::PlayOff` in `arl-ui` | The front end's badge for games that can't start |
+
+### K.70 R04: WHDLoad and the user's Kickstarts for the stick, slave headers
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `Slave` (T12) | K.21 | Adds `base_memory` (`ws_BaseMemSize`), `expansion_memory: i32` (`ws_ExpMem`, negative = optional), `quit_key: Option<u8>` (`ws_keyexit`), `memory()` (base and required expansion), `quit_key_name()` ("F10", "Del", "Num *", else "$4B"). `kickstart: Option<(String, u32)>` is replaced by `kickstarts: Vec<KickstartImage>` (`KickstartImage { name, size, crc16 }`, `revision()`), which also reads the table of `ws_kickcrc` = `$FFFF` | Launch records need the quit key, the Kickstart and the memory |
+| `SlaveBuilder` (testkit) | – | `quit_key(code)`, `memory(base, expansion)`, `kickstarts(size, &[(name, crc)])` (a table) | Tests with built slaves |
+| `RomImage` (T05) | K.60 | Adds `crc16`: WHDLoad's CRC16 of the decoded image, CRC-16/ARC (checked against the user's 1.3 and 3.1 ROMs: $F9E3, $9FF5, the values slaves name) | How WHDLoad and the kit tell Kickstart images |
+| `WhdloadKit` (`arl-core`) | – | `new(whdboot, roms: &[PathBuf], stick)` (`whdboot` = `<data>/amiberry/whdboot`, Amiberry's fetch: `WHDLoad`, `save-data/Kickstarts/*.RTB`); `version() -> Option<(u16, u16)>` (`$VER`); `kickstart(&Slave) -> Result<Option<KickstartFile>, KickstartMissing>` (`NotFound`, `Shadowed`, `NoRelocation`); `write(&[KickstartFile]) -> Result<(), KitError>` (`WhdloadMissing`, `Store`): `ARL/WHDLoad` and `ARL/devs/Kickstarts/` (ROM, `.RTB`, `rom.key`), unchanged files not written again, others removed, `ARL/devs` gone when empty. `KickstartFile { name, size }` gives the launch record's Kickstart and size. Encoded ROMs whose `rom.key` differs from the first one, or from one in `THEA1200/Kickstarts/`, are left out | `thea1200-frontend.md` 3.3, 4; never bundled |

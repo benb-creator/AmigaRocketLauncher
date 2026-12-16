@@ -11,6 +11,8 @@ pub struct RomImage {
     pub size: usize,
     pub crc32: u32,
     pub sha1: [u8; 20],
+    /// WHDLoad's CRC16, by which a slave asks for a Kickstart image (CRC-16/ARC).
+    pub crc16: u16,
     /// The file has the `AMIROMTYPE1` header and needs `rom.key`.
     pub encoded: bool,
     /// Exec version and revision from the header of a Kickstart ROM; none for other ROMs:
@@ -53,8 +55,29 @@ impl RomImage {
 
     /// The ROM in a file's content; an `AMIROMTYPE1` file is decoded with `key`, the content of
     /// `rom.key` (the ROM bytes XOR the key, repeated). The checksums are those of the decoded
-    /// ROM, as ROM tables list them.
+    /// ROM, as ROM tables and WHDLoad take them.
     pub fn new(file: &[u8], key: Option<&[u8]>) -> Result<RomImage, RomError> {
+        // CRC-16/ARC ("ANSI" in WHDLoad's autodoc, resload_CRC16): polynomial $8005 reflected,
+        // start 0. Checked against slaves' ws_kickcrc for Kickstart 1.3 and 3.1.
+        const CRC16: [u16; 256] = {
+            let mut table = [0; 256];
+            let mut i = 0;
+            while i < 256 {
+                let mut crc = i as u16;
+                let mut bit = 0;
+                while bit < 8 {
+                    crc = if crc & 1 != 0 {
+                        crc >> 1 ^ 0xA001
+                    } else {
+                        crc >> 1
+                    };
+                    bit += 1;
+                }
+                table[i] = crc;
+                i += 1;
+            }
+            table
+        };
         let (rom, encoded) = match file.strip_prefix(RomImage::ENCODED) {
             Some(encoded) => {
                 let key = key
@@ -73,6 +96,9 @@ impl RomImage {
             size: rom.len(),
             crc32: crc32fast::hash(&rom),
             sha1: Sha1::digest(&rom).into(),
+            crc16: (rom.iter()).fold(0, |crc, &byte| {
+                crc >> 8 ^ CRC16[usize::from(crc as u8 ^ byte)]
+            }),
             encoded,
             kickstart: RomImage::header(&rom),
         })
@@ -225,6 +251,19 @@ mod tests {
     use arl_testkit::{RomBuilder, RomKey};
 
     use super::*;
+
+    #[test]
+    fn crc16_is_whdloads() {
+        // CRC-16/ARC's check value.
+        let rom = RomImage::new(b"123456789", None).unwrap();
+        assert_eq!(rom.crc16, 0xBB3D);
+        let encoded = RomKey::generated(3);
+        let file = encoded.encode(b"123456789");
+        assert_eq!(
+            RomImage::new(&file, Some(encoded.bytes())).unwrap().crc16,
+            0xBB3D
+        );
+    }
 
     #[test]
     fn encoded_rom_is_decoded_with_a_generated_key() {

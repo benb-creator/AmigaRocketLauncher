@@ -264,7 +264,7 @@ ARL/install           adds the hook to S:User-Startup
 ARL/uninstall         takes it out again
 ARL/README            what this folder is; licences of the fonts and of the texts
 ARL/WHDLoad           WHDLoad, as ARL on the PC fetched it from whdload.de
-ARL/devs/Kickstarts/  Kickstart files for WHDLoad, only when the stick has no THEA1200/Kickstarts/
+ARL/devs/Kickstarts/  Kickstart files for WHDLoad that THEA1200/Kickstarts/ does not have
 ARL/ui/               fonts, icons, shapes
 ARL/catalog/          the catalog
 ARL/state/            state.dat, log.txt; written on the THEA1200
@@ -550,3 +550,6 @@ What the tasks of section 7 did differently from this design, or added to it.
 | B03 | Sanitized: bytes of `strings.dat` and of descriptions outside the printable ISO-8859-1 codes (and line feed, in descriptions) become `?`; a `section` outside `A`–`Z` becomes `#`; an unknown "returns" is "not tested" | The Amiga console reads 0x9B as a control sequence |
 | B03 | Accepted: picture packs and `texts.dat` longer than the header says; files the header gives size 0 may be missing; the header file longer than 64 bytes | `stick-catalog.md` 3 allows growth by minor versions |
 | B03 | `arl list [folder]` prints header, games with their launch records (including "returns"), trees with their categories as text; default folder `PROGDIR:catalog`. The output is the same on Linux and on the emulated 68020 (checked once by hand); `make e2e` runs it on the sample | Done-when of B03 |
+| R01 | `trees.dat` has a kind 4 for the Browse by tab, so its word and place are catalog data too; launch records say whether the game returns to ARL (`decisions.md`) and how much memory the slave asks for; an empty range is first 0, count 0 (`stick-catalog.md` 3, 5, 6) | User: the tabs' order and words are catalog data; games that do not return stay startable |
+| R02 | Pixels where only `bg` shows are `bg` undithered, 0x1083 | Corners match the screen's `bg` |
+| R04 | Kickstarts are matched to slaves by size and WHDLoad's CRC16 (CRC-16/ARC of the decoded image), not by names. A file of `THEA1200/Kickstarts/` is used when it is the image; another image of that name there makes the record fail ("hidden"), as WHDLoad finds it first. ARL's files go to `ARL/devs/Kickstarts/` as the user has them (Amiga Forever's encoded with their `rom.key`), with the `.RTB` of ARL's fetch | Verified locally (Amiberry 8.5.0, the user's Workbench 3.1.1, WHDLoad 20.1): with `Assign DEVS: DH2:ARL/devs ADD`, a slave asking for Kickstart 1.3 (CRC16 $F9E3) got the encoded `kick34005.A500` with `rom.key` and `.RTB`, and WHDLoad returned 0; without the files it did not return (requester) |

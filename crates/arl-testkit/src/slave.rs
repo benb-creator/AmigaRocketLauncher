@@ -15,7 +15,12 @@ pub struct SlaveBuilder {
     copy: String,
     info: String,
     current_dir: String,
-    kickstart: Option<(String, u32, u16)>,
+    base_memory: u32,
+    expansion_memory: i32,
+    quit_key: u8,
+    /// The size and the names with their CRC16; a table when `table`.
+    kickstart: Option<(u32, Vec<(String, u16)>)>,
+    table: bool,
 }
 
 impl SlaveBuilder {
@@ -33,7 +38,11 @@ impl SlaveBuilder {
             copy: "1990 Testkit".to_string(),
             info: "generated for tests".to_string(),
             current_dir: String::new(),
+            base_memory: 0x8_0000,
+            expansion_memory: 0,
+            quit_key: 0x59,
             kickstart: None,
+            table: false,
         }
     }
 
@@ -84,7 +93,32 @@ impl SlaveBuilder {
     /// `ws_kickname`, `ws_kicksize`, `ws_kickcrc`, e.g. "34005.A500", 262144, 0xF6A3 (WHDLoad loads
     /// `Devs:Kickstarts/kick` + the name).
     pub fn kickstart(mut self, name: &str, size: u32, crc: u16) -> SlaveBuilder {
-        self.kickstart = Some((name.to_string(), size, crc));
+        self.kickstart = Some((size, vec![(name.to_string(), crc)]));
+        self.table = false;
+        self
+    }
+
+    /// Several Kickstarts of one size, any of which WHDLoad loads: `ws_kickcrc` is `$FFFF` and
+    /// `ws_kickname` points to a table of CRC16 and name pointers, ended by a CRC16 of 0.
+    pub fn kickstarts(mut self, size: u32, kickstarts: &[(&str, u16)]) -> SlaveBuilder {
+        let names = (kickstarts.iter())
+            .map(|(name, crc)| (name.to_string(), *crc))
+            .collect();
+        self.kickstart = Some((size, names));
+        self.table = true;
+        self
+    }
+
+    /// `ws_keyexit`, a raw key code; F10 (`$59`) by default.
+    pub fn quit_key(mut self, code: u8) -> SlaveBuilder {
+        self.quit_key = code;
+        self
+    }
+
+    /// `ws_BaseMemSize` and `ws_ExpMem` (negative: optional); 512 KiB and none by default.
+    pub fn memory(mut self, base: u32, expansion: i32) -> SlaveBuilder {
+        self.base_memory = base;
+        self.expansion_memory = expansion;
         self
     }
 
@@ -103,12 +137,15 @@ impl SlaveBuilder {
         code[..12].copy_from_slice(b"\x70\xFF\x4E\x75WHDLOADS"); // moveq #-1,d0 / rts / id
         set_u16(&mut code, 12, version);
         set_u16(&mut code, 14, self.flags);
-        set_u32(&mut code, 16, 0x80000); // ws_BaseMemSize
+        set_u32(&mut code, 16, self.base_memory);
         // ws_GameLoader: an rts right after the structure.
         set_u16(&mut code, 24, header as u16);
         code.extend_from_slice(&[0x4E, 0x75]);
         if version >= 4 {
-            code[31] = 0x59; // ws_keyexit: F10
+            code[31] = self.quit_key;
+        }
+        if version >= 8 {
+            set_u32(&mut code, 32, self.expansion_memory as u32);
         }
 
         // Relative pointers (offsets from the structure's start) to 0-terminated strings.
@@ -120,16 +157,37 @@ impl SlaveBuilder {
                 (40, self.info.as_str()),
             ]);
         }
-        if let Some((name, size, crc)) = self.kickstart.as_ref().filter(|_| version >= 16) {
-            strings.push((42, name.as_str()));
+        let kickstart = self.kickstart.as_ref().filter(|_| version >= 16);
+        if let Some((size, names)) = kickstart {
             set_u32(&mut code, 44, *size);
-            set_u16(&mut code, 48, *crc);
+            if !self.table {
+                strings.push((42, names[0].0.as_str()));
+                set_u16(&mut code, 48, names[0].1);
+            }
         }
         for (field, text) in strings.into_iter().filter(|(_, text)| !text.is_empty()) {
             let at = code.len() as u16;
             set_u16(&mut code, field, at);
             code.extend_from_slice(&latin1(text));
             code.push(0);
+        }
+        if let Some((_, names)) = kickstart.filter(|_| self.table) {
+            let mut entries = Vec::new();
+            for (name, crc) in names {
+                entries.push((*crc, code.len() as u16));
+                code.extend_from_slice(&latin1(name));
+                code.push(0);
+            }
+            // Words are read at even addresses.
+            code.resize(code.len().next_multiple_of(2), 0);
+            let table = code.len() as u16;
+            set_u16(&mut code, 42, table);
+            set_u16(&mut code, 48, 0xFFFF);
+            for (crc, name) in entries {
+                code.extend_from_slice(&crc.to_be_bytes());
+                code.extend_from_slice(&name.to_be_bytes());
+            }
+            code.extend_from_slice(&[0, 0]);
         }
         code.resize(code.len().next_multiple_of(4), 0);
 
