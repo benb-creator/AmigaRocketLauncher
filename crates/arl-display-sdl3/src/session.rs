@@ -8,9 +8,11 @@ use arl_ui::{
 use sdl3::audio::{AudioDevice, AudioSpec, AudioStreamOwner};
 use sdl3::event::{Event, WindowEvent};
 use sdl3::gamepad::{Axis, Button, Gamepad};
+use sdl3::iostream::IOStream;
 use sdl3::keyboard::Keycode;
 use sdl3::mouse::MouseWheelDirection;
 use sdl3::render::{BlendMode, Canvas, Texture, TextureCreator};
+use sdl3::surface::Surface;
 use sdl3::video::{Window, WindowContext};
 use sdl3::{AudioSubsystem, EventPump, GamepadSubsystem, Sdl, mouse};
 
@@ -83,6 +85,14 @@ impl DisplaySession {
                 .map_err(|e| DisplayError::Unavailable(e.to_string()))?;
             if let Err(error) = window.set_minimum_size(SMALLEST.0, SMALLEST.1) {
                 log::debug!("minimum window size: {error}");
+            }
+            // The app icon in the title bar, task bar and dock (made by tools/app_icon.py).
+            const ICON: &[u8] = include_bytes!("../../../packaging/icons/app-icon-64.png");
+            match IOStream::from_bytes(ICON).and_then(|mut file| Surface::load_png_io(&mut file)) {
+                Ok(icon) if window.set_icon(&icon) => {}
+                // Drivers without window icons say so.
+                Ok(_) => log::debug!("window icon: {}", sdl3::get_error()),
+                Err(error) => log::warn!("window icon: {error}"),
             }
             window
         } else {

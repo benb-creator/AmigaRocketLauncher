@@ -49,6 +49,7 @@ snapshot and its own refreshed copy in the cache.
 | `/opt/amiga-rocket-launcher/emulator/amiberry` | start script: `exec <folder>/usr/bin/amiberry "$@"` (`Install::emulator` looks for `emulator/amiberry`) |
 | `/usr/bin/arl` | link to `/opt/amiga-rocket-launcher/arl` |
 | `/usr/share/applications/amiga-rocket-launcher.desktop` | menu entry |
+| `/usr/share/icons/hicolor/<n>x<n>/apps/amiga-rocket-launcher.png`, `…/scalable/apps/amiga-rocket-launcher.svg` | the app icon (`packaging/icons/`), 16 to 1024 |
 | `/usr/lib/systemd/system/arl-kiosk@.service`, `/usr/share/polkit-1/rules.d/50-arl-kiosk.rules` | the kiosk: `linux/README.md` |
 | `/usr/share/doc/amiga-rocket-launcher/` | `copyright` (ARL's licence), `README.kiosk.md` |
 
@@ -71,7 +72,8 @@ is the start script as above. Unpack anywhere and start `amiga-rocket-launcher/a
 `AmigaRocketLauncher\` with `arl.exe` and the tree; `emulator\` holds Amiberry's portable zip without
 its marker `amiberry.portable` (with it Amiberry ignores `AMIBERRY_HOME_DIR` and writes beside its own
 program). The C runtime is linked statically (`+crt-static`), so no Visual C++ runtime is needed.
-Unpack anywhere and start `arl.exe`.
+The app icon is linked into `arl.exe`: `tools/package.py` writes a resource file `arl.res` from
+`packaging/icons/app-icon.ico` and gives it to the linker. Unpack anywhere and start `arl.exe`.
 
 ### macOS (`.dmg`)
 
@@ -82,6 +84,7 @@ Amiga Rocket Launcher.app/Contents/
   Info.plist                     packaging/macos/Info.plist
   MacOS/arl
   Resources/                     the tree without the program
+    app-icon.icns                packaging/icons/app-icon.icns
     emulator/Amiberry.app        as Amiberry's disk image has it
 ```
 
@@ -119,6 +122,11 @@ tools/package.py mac
 tools/package.py sources                            # the GPL source archives, for a release
 tools/package.py third-party --target aarch64-unknown-linux-gnu   # only THIRD-PARTY.txt, to check licences
 ```
+
+The app icon in `packaging/icons/` and the Workbench icon `assets/amiga/Back to launcher.info` are
+made from the designs in `docs/design/icons/` and committed: `tools/app_icon.py` (needs
+[resvg](https://github.com/linebender/resvg); PNGs, `.ico`, `.icns`) and `tools/workbench_icon.py`.
+The window shows the 64 px PNG, compiled into the program.
 
 Each builds `arl-app` with `cargo build --release --locked --features arl-display-sdl3/static` for its
 target (`--program <file>` uses a built one instead), downloads Amiberry (checked against
@@ -198,4 +206,6 @@ Amiberry) and the Debian amd64 bookworm package (built and inspected, not instal
 the workflow, the arm64, trixie, Windows and macOS builds, installing a `.deb`, the kiosk on a Pi,
 the signature of the macOS app with `Amiberry.app` inside `Contents/Resources` (notarisation may want
 it in `Contents/Helpers`), whether Amiberry's disk image attaches without a licence prompt, and the
-static C runtime of the Windows build together with SDL's CMake build.
+static C runtime of the Windows build together with SDL's CMake build. The icon resources were
+linked into a resource-only DLL with lld-link and read back; link.exe and how Windows and macOS show
+the `.ico` and `.icns` were not tried.

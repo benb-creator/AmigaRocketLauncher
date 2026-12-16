@@ -11,6 +11,8 @@
     <string>@ID@</string>
     <key>CFBundleExecutable</key>
     <string>arl</string>
+    <key>CFBundleIconFile</key>
+    <string>app-icon.icns</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleVersion</key>

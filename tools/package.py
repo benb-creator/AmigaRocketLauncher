@@ -23,6 +23,7 @@ import json
 import os
 import platform
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -32,6 +33,8 @@ from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 PACKAGING = REPOSITORY / "packaging"
+# The app icon as tools/app_icon.py renders it.
+ICONS = PACKAGING / "icons"
 
 
 def run(command, **options):
@@ -381,7 +384,11 @@ class DebPackage(LinuxPackage):
             linux / "arl-kiosk@.service": "usr/lib/systemd/system/arl-kiosk@.service",
             linux / "50-arl-kiosk.rules": "usr/share/polkit-1/rules.d/50-arl-kiosk.rules",
             linux / "README.md": f"usr/share/doc/{name}/README.kiosk.md",
+            REPOSITORY / "docs/design/icons/app-icon.svg": f"usr/share/icons/hicolor/scalable/apps/{name}.svg",
         }
+        for icon in ICONS.glob("app-icon-*.png"):
+            size = icon.stem.rsplit("-", 1)[1]
+            places[icon] = f"usr/share/icons/hicolor/{size}x{size}/apps/{name}.png"
         for source, place in places.items():
             (self.stage / place).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, self.stage / place)
@@ -474,13 +481,42 @@ class ZipPackage(Package):
     """Windows x64: the tree in a .zip with Amiberry's portable zip in emulator\\; also as a portable folder."""
 
     target = "x86_64-pc-windows-msvc"
-    # The C runtime linked in (SDL's too, through CMake), so that no Visual C++ runtime needs installing.
-    environment = {"CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS": "-C target-feature=+crt-static"}
 
     def __init__(self, arguments, pins, cargo, arch):
         super().__init__(arguments, pins, cargo, "zip-x64")
         self.root = self.stage / "AmigaRocketLauncher"
         self.program = self.root / "arl.exe"
+
+    def build(self) -> list:
+        # The C runtime linked in (SDL's too, through CMake), so that no Visual C++ runtime needs installing; and the
+        # program's icon: link.exe takes a .res file as an input. Encoded flags, as the path may hold spaces.
+        resources = self.work / "arl.res"
+        resources.parent.mkdir(parents=True, exist_ok=True)
+        resources.write_bytes(ZipPackage.resources(ICONS / "app-icon.ico"))
+        self.environment = {"CARGO_ENCODED_RUSTFLAGS": "\x1f".join(
+            ["-C", "target-feature=+crt-static", "-C", f"link-arg={resources}"])}
+        return super().build()
+
+    @staticmethod
+    def resources(ico: Path) -> bytes:
+        """A Windows resource file (.res) with the images of an .ico as the program's icon: one RT_ICON per image
+        and an RT_GROUP_ICON that lists them."""
+        def resource(kind: int, name: int, data: bytes, flags: int) -> bytes:
+            # Sizes of data and header, type and name as numbers, data version, memory flags, language (neutral),
+            # version, characteristics; data padded to 4 bytes.
+            header = struct.pack("<IIHHHHIHHII", len(data), 32, 0xFFFF, kind, 0xFFFF, name, 0, flags, 0, 0, 0)
+            return header + data + bytes(-len(data) % 4)
+
+        icons = ico.read_bytes()
+        count = struct.unpack_from("<H", icons, 4)[0]
+        # A .res starts with an empty resource.
+        result = resource(0, 0, b"", 0)
+        group = struct.pack("<HHH", 0, 1, count)
+        for n in range(count):
+            width, height, colours, _, planes, bits, size, offset = struct.unpack_from("<BBBBHHII", icons, 6 + 16 * n)
+            result += resource(3, n + 1, icons[offset:offset + size], 0x1010)
+            group += struct.pack("<BBBBHHIH", width, height, colours, 0, planes, bits, size, n + 1)
+        return result + resource(14, 1, group, 0x1030)
 
     def add_emulator(self, emulator: Path) -> str:
         archive = download(self.pins["amiberry"]["windows-x64"], self.downloads)
@@ -547,6 +583,7 @@ class MacPackage(Package):
         plist = (PACKAGING / "macos" / "Info.plist").read_text(encoding="utf-8")
         plist = plist.replace("@ID@", self.pins["macos_id"]).replace("@VERSION@", self.cargo.version)
         (self.app / "Contents" / "Info.plist").write_text(plist, encoding="utf-8")
+        shutil.copy2(ICONS / "app-icon.icns", self.root / "app-icon.icns")
         self.sign(self.app)
         (self.stage / "Applications").symlink_to("/Applications")
         image = self.out / (self.file_name("macos-arm64") + ".dmg")
