@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use arl_core::{App, EjectRefusal, JobKind, PowerAction, PrepObstacle, PrepPlan, Scope};
+use arl_core::{
+    App, EjectRefusal, JobKind, PowerAction, PrepObstacle, PrepPlan, PrepTarget, Scope,
+};
 use arl_model::{Game, GameId, Source, SourceId, SourceKind};
 use arl_observable::{List, Observable, Subscriptions};
 
@@ -43,10 +45,14 @@ enum Level {
     Top,
     /// The sticks to prepare.
     Prepare,
+    /// What to prepare this stick for.
+    Target(SourceId),
     /// What preparing this stick does.
     Plan(SourceId),
     /// The games that cannot be put on the stick.
     Impossible,
+    /// The games of ARL's catalog that cannot start on the THEA1200, with the reasons.
+    CannotStart,
     /// The sticks to eject.
     Eject,
     /// Which games to refetch.
@@ -75,9 +81,11 @@ enum Key {
     ShutDown,
     Restart,
     Stick(SourceId),
+    Target(PrepTarget),
     Impossible,
+    CannotStart,
     Start,
-    /// A game that cannot be converted, by its place in the plan.
+    /// A game that cannot be converted or started, by its place in the plan.
     Obstacle(usize),
     RefetchView,
     RefetchAll,
@@ -130,6 +138,12 @@ impl MenuPanel {
         self.sheet.lines()
     }
 
+    /// The sentences of the current list.
+    #[cfg(test)]
+    pub(crate) fn notes(&self) -> Vec<String> {
+        self.sheet.notes()
+    }
+
     /// Focuses the row with this text in the current list.
     #[cfg(test)]
     pub(crate) fn focus_row(&mut self, ui: &mut Ui, text: &str) {
@@ -176,11 +190,18 @@ impl MenuPanel {
             Level::Identify => (self.app.metadata().unsure().snapshot().iter())
                 .map(|game| Line::new(Key::Unsure(*game.id()), game.title().as_ref()).row())
                 .collect(),
+            Level::Target(_) => vec![
+                Line::new(Key::Target(PrepTarget::Arl), word(Word::TargetArl)).row(),
+                Line::new(Key::Target(PrepTarget::TheaMenu), word(Word::TargetMenu)).row(),
+            ],
             Level::Plan(_) => {
                 let plan = self.plan.borrow();
                 let Some(plan) = plan.as_ref() else {
                     return vec![Item::Note(word(Word::Planning))];
                 };
+                if plan.target == PrepTarget::Arl {
+                    return self.arl_summary(plan);
+                }
                 let (copy, convert, impossible) =
                     (plan.copy.len(), plan.convert.len(), plan.impossible.len());
                 let numbers = [
@@ -236,7 +257,57 @@ impl MenuPanel {
                     })
                     .collect()
             }
+            Level::CannotStart => {
+                let plan = self.plan.borrow();
+                let games = plan.iter().flat_map(|plan| plan.cannot_start.iter());
+                games
+                    .enumerate()
+                    .flat_map(|(at, (game, obstacle))| {
+                        [
+                            Line::new(Key::Obstacle(at), game.title().as_ref()).row(),
+                            Item::Note(PrepareLook::reason(texts, *obstacle)),
+                        ]
+                    })
+                    .collect()
+            }
         }
+    }
+
+    /// What preparing a stick for ARL's front end does (`thea1200-frontend.md` 3.5): the games of
+    /// its catalog, those that cannot start there, the space it takes, what it goes without.
+    fn arl_summary(&self, plan: &PrepPlan) -> Vec<Item<Key>> {
+        let texts = &self.texts;
+        let word = |word| texts.get(word).to_string();
+        let cannot = plan.cannot_start.len() as u32;
+        let games = self.captions.games(plan.games() as u32);
+        let mut items = vec![
+            Item::Note(texts.fill(
+                Word::PrepArlSummary,
+                &[&games, &self.captions.number(cannot)],
+            )),
+            Item::Note(texts.fill(
+                Word::PrepSpace,
+                &[&self.size(plan.needed), &self.size(plan.free)],
+            )),
+        ];
+        let full = plan.needed > plan.free;
+        for (shown, note) in [
+            (!plan.whdload, Word::PrepNoWhdload),
+            (!plan.front_end, Word::PrepNoProgram),
+            (full, Word::PrepNoSpace),
+        ] {
+            if shown {
+                items.push(Item::Note(word(note)));
+            }
+        }
+        if cannot > 0 {
+            let line = Line::new(Key::CannotStart, word(Word::CantStartOnThea))
+                .value(self.captions.number(cannot), false);
+            items.push(line.more().row());
+        }
+        let start = Line::new(Key::Start, word(Word::Start)).enabled(!full && plan.games() > 0);
+        items.push(start.row());
+        items
     }
 
     /// The top level: the focused game, the library, the app.
@@ -332,6 +403,7 @@ impl MenuPanel {
             Key::Prepare => self.open(ui, Level::Prepare, Word::PrepareTitle),
             Key::Eject => self.open(ui, Level::Eject, Word::EjectDrive),
             Key::Impossible => self.open(ui, Level::Impossible, Word::CannotConvert),
+            Key::CannotStart => self.open(ui, Level::CannotStart, Word::CantStartOnThea),
             Key::Activity => return Transition::Open(Box::new(ActivityPanel::new(ui))),
             Key::Settings => return Transition::Push(Box::new(SettingsScreen::new(ui))),
             Key::Help => return Transition::Push(Box::new(HelpScreen::new(ui))),
@@ -346,6 +418,16 @@ impl MenuPanel {
                         Err(refusal) => Transition::Open(Box::new(self.refused(&source, refusal))),
                     };
                 }
+                self.open(ui, Level::Target(id), Word::PrepTargetTitle);
+            }
+            Key::Target(target) => {
+                let Level::Target(id) = self.sheet.level().clone() else {
+                    return Transition::Stay;
+                };
+                let Some(source) = source(&id) else {
+                    return Transition::Stay;
+                };
+                app.stick_prep().target().set(target);
                 *self.plan.borrow_mut() = None;
                 let (plan, changed) = (self.plan.clone(), self.changed.clone());
                 let look =

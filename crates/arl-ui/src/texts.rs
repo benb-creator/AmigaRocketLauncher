@@ -432,6 +432,13 @@ words! {
     ObstacleTooLarge => "file too large",
     ObstacleUnreadable => "not readable",
     // Prepare stick for ARL on the THEA1200 (`thea1200-frontend.md` 3.5, 4).
+    PrepTargetTitle => "Prepare it for",
+    TargetArl => "ARL on the THEA1200",
+    TargetMenu => "The THEA1200's own menu",
+    /// Games in the stick's catalog, and how many of them cannot start.
+    PrepArlSummary => "{} on the stick, {} of them can't start there.",
+    PrepNoWhdload => "ARL has not fetched WHDLoad yet; games start only with it. ARL fetches it when it is online.",
+    PrepNoProgram => "This ARL has no THEA1200 program. The stick gets the games without it.",
     CantStartOnThea => "Can't start on THEA1200",
     StartFloppies => "Floppy games need a WHDLoad install for now.",
     StartCopyProtected => "Its disks have a copy protection that only an original disk drive or a WHDLoad install can handle.",
@@ -445,6 +452,12 @@ words! {
     StartAnyKickstartFiles => "It needs WHDLoad's files for its Kickstart, which ARL fetches when it is online.",
     StartUnreadable => "Its files can't be read.",
     StartFailed => "It did not start on the THEA1200.",
+    /// The result of a preparation.
+    StickReady => "{} is ready for the THEA1200",
+    StickReadyArl => "{} on the stick, {} of them can't start there.",
+    StickSteps => "Once on the THEA1200: set Options › Device options › Boot mode to Workbench. Then open the Shell (System › System › Shell) and type  execute DH2:ARL/install\nFrom then on ARL starts with the THEA1200.",
+    StickReadyMenu => "{} copied, {} converted.",
+    StickNotWritten => "{} could not be written: their files can't be read.",
     // The Activity panel (`ux.md` 2.12).
     NothingRunning => "Nothing is running.",
     Finished => "Finished",

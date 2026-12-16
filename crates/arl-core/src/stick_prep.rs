@@ -44,8 +44,8 @@ use arl_target::{ArlPart, DeviceState, Drawer, Install, Played};
 pub use arl_target::{GameArt, GamePictures, StartObstacle, StickLook, StickPainter};
 
 use crate::{
-    Context, Job, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane, Priority, Task,
-    TaskContext,
+    Context, Job, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane, Notice, NoticeKind,
+    Priority, Task, TaskContext,
 };
 
 #[cfg(test)]
@@ -291,13 +291,13 @@ impl StickPrep {
         let spec = JobSpec {
             kind: JobKind::StickPrep,
             subject: JobSubject::Source(plan.stick.clone()),
-            lane: Lane::Disk(plan.stick),
+            lane: Lane::Disk(plan.stick.clone()),
             priority: Priority::Normal,
             visible: true,
             can_pause: true,
             can_cancel: true,
         };
-        let (this, target) = (self.this.clone(), plan.target);
+        let (this, target, stick) = (self.this.clone(), plan.target, plan.stick);
         self.ctx.jobs.start(
             spec,
             task,
@@ -332,7 +332,18 @@ impl StickPrep {
                     games: games.len() as u32,
                     cannot_start: report.cannot_start,
                 });
-                this.result.set(Some(result));
+                this.result.set(Some(result.clone()));
+                if report.failure.is_none() {
+                    let sources = ctx.library.sources().snapshot();
+                    let name = (sources.iter())
+                        .find(|source| *source.id() == stick)
+                        .map_or_else(|| Arc::from(""), |source| source.name());
+                    ctx.notices.emit(Notice {
+                        kind: NoticeKind::StickPrepared { name, result },
+                        technical: None,
+                        actions: Vec::new(),
+                    });
+                }
             },
         )
     }

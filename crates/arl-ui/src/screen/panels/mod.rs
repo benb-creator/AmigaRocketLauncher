@@ -384,6 +384,17 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
             .collect()
     }
 
+    /// The sentences of the current list.
+    #[cfg(test)]
+    pub(crate) fn notes(&self) -> Vec<String> {
+        (self.items().iter())
+            .filter_map(|item| match item {
+                Item::Note(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Focuses the row with this text.
     pub(crate) fn focus_text(&mut self, ui: &mut impl Stage, text: &str) {
         let shown = |item: &Item<K>| match item {

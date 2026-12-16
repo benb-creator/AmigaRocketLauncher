@@ -7,7 +7,7 @@ use arl_emulator::WhdloadFailure;
 use arl_model::{DownloadFailure, Game, Kickstart, Source};
 use arl_observable::{Notifier, Observable, ObservableVec, Prop, observable};
 
-use crate::{Download, EjectRefusal};
+use crate::{Download, EjectRefusal, PrepResult};
 
 /// Toasts and dialogs the logic asks for, and questions that need an answer.
 pub struct Notices {
@@ -121,6 +121,11 @@ pub enum NoticeKind {
     },
     WhdloadFetchFailed {
         reason: WhdloadFailure,
+    },
+    /// A stick was prepared for the THEA1200: what it got, and for ARL the steps that come once.
+    StickPrepared {
+        name: Arc<str>,
+        result: Rc<PrepResult>,
     },
     /// ARL's own file (settings, session) could not be written.
     NotSaved {

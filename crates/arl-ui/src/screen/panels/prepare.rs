@@ -1,12 +1,15 @@
 //! "Prepare stick for THEA1200" for ARL's front end: the words and pictures the stick gets
-//! (`StickLook`, `StickPainter` of `arl-core`) and the reasons of games that cannot start there.
+//! (`StickLook`, `StickPainter` of `arl-core`), the reasons of games that cannot start there, and
+//! the result with the steps the user takes once on the THEA1200 (`thea1200-frontend.md` 4).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use arl_core::{GameArt, GamePictures, StartObstacle, StickLook, StickPainter};
+use arl_core::{
+    GameArt, GamePictures, PrepResult, PrepTarget, StartObstacle, StickLook, StickPainter,
+};
 use arl_media::{
     Arlf, CategoryTile, CategoryTop, CoverFacts, FontSet, IconAtlas, Image, StickPicture, Thumb,
 };
@@ -15,7 +18,9 @@ use arl_observable::ObservableVec;
 
 use crate::screen::details::Named;
 use crate::screen::library::Captions;
+use crate::screen::{Host, Transition};
 use crate::texts::{Texts, Word};
+use crate::widget::dialog::Dialog;
 use crate::widget::topbar::TopBar;
 
 /// The stick's words in the user's language and its painter with the UI's fonts.
@@ -59,6 +64,43 @@ impl PrepareLook {
             StartObstacle::FailedOnDevice => Word::StartFailed,
         };
         texts.get(word).to_owned()
+    }
+
+    /// The page after a preparation: what the stick got and, for ARL, the steps that come once.
+    pub(crate) fn result<U: Host + 'static>(
+        texts: &Texts,
+        name: &str,
+        result: &PrepResult,
+    ) -> Dialog<U> {
+        let games = |count: u32| match count {
+            1 => texts.get(Word::OneGame).to_owned(),
+            count => texts.fill(Word::Games, &[&count.to_string()]),
+        };
+        let text = match result.target {
+            PrepTarget::Arl => {
+                let got = texts.fill(
+                    Word::StickReadyArl,
+                    &[&games(result.games), &result.cannot_start.to_string()],
+                );
+                format!("{got}\n{}", texts.get(Word::StickSteps))
+            }
+            PrepTarget::TheaMenu => texts.fill(
+                Word::StickReadyMenu,
+                &[&result.copied.to_string(), &result.converted.to_string()],
+            ),
+        };
+        let text = match result.failed.len() {
+            0 => text,
+            failed => format!(
+                "{text}\n{}",
+                texts.fill(Word::StickNotWritten, &[&games(failed as u32)])
+            ),
+        };
+        Dialog::new(texts.fill(Word::StickReady, &[name]), text)
+            .width(1200.0)
+            .button(texts.get(Word::Ok), |_| Transition::Close)
+            .safe()
+            .cancel()
     }
 }
 

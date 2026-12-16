@@ -14,6 +14,7 @@ use arl_observable::Subscription;
 
 use crate::bind::Frames;
 use crate::screen::details::Named;
+use crate::screen::panels::prepare::PrepareLook;
 use crate::screen::{Host, Navigator, ToastAction, Transition};
 use crate::texts::{Texts, Word};
 use crate::texture::Icon;
@@ -87,8 +88,12 @@ impl NoticeView {
         }
     }
 
-    /// The dialog for a notice the user must not miss (`ux.md` 2.12): a stick removed while it was written.
+    /// The dialog for a notice the user must not miss (`ux.md` 2.12): a stick removed while it was
+    /// written, and the result of "Prepare stick for THEA1200" with the steps that come once.
     fn dialog<U: Host + 'static>(texts: &Texts, notice: &Notice) -> Option<Dialog<U>> {
+        if let NoticeKind::StickPrepared { name, result } = &notice.kind {
+            return Some(PrepareLook::result(texts, name, result));
+        }
         let NoticeKind::SourceRemovedWhileWriting { name } = &notice.kind else {
             return None;
         };

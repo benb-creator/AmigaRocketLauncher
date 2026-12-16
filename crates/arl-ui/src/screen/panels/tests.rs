@@ -601,21 +601,55 @@ fn the_menu_prepares_a_stick_for_thea1200() {
             None,
         );
         source.set_writable(true);
+        source.set_free_space(Some(16 << 30));
         app.library().sources().push(source);
+        add(app.library(), 1, "Hard Drivin'", |_| {});
     });
     let mut menu = MenuPanel::new(&mut bench.ui, None);
     menu.enter(&mut bench.ui);
     bench.choose(&mut menu, "Prepare stick for THEA1200…");
     assert_eq!(menu.texts(), ["GAMES-1"]);
     bench.choose(&mut menu, "GAMES-1");
+    assert_eq!(
+        menu.texts(),
+        ["ARL on the THEA1200", "The THEA1200's own menu"]
+    );
+    bench.choose(&mut menu, "ARL on the THEA1200");
     let deadline = Instant::now() + Duration::from_secs(5);
     while menu.row("Start").is_none() {
         assert!(Instant::now() < deadline, "no plan");
         bench.ui.app().wait(Some(Duration::from_millis(10)));
         bench.update(&mut menu);
     }
-    // Nothing to put on an empty library's stick.
-    assert_eq!(menu.row("Start").map(|row| row.2), Some(false));
+    // The game goes into the stick's catalog, marked as one that cannot start, with the reason.
+    let notes = menu.notes();
+    assert!(notes[0].starts_with("1 game on the stick, 1"), "{notes:?}");
+    assert_eq!(
+        menu.row("Can't start on THEA1200").map(|row| row.1),
+        Some("1".to_string())
+    );
+    assert_eq!(menu.row("Start").map(|row| row.2), Some(true));
+    bench.choose(&mut menu, "Can't start on THEA1200");
+    assert_eq!(menu.texts(), ["Hard Drivin'"]);
+    assert!(menu.notes()[0].contains("Hard files"));
+}
+
+#[test]
+fn the_result_of_a_preparation_shows_the_steps_on_the_thea1200() {
+    let bench = Bench::new("panels-prepared", |_| {});
+    let result = arl_core::PrepResult {
+        target: arl_core::PrepTarget::Arl,
+        copied: 2,
+        converted: 1,
+        failed: Vec::new(),
+        games: 12,
+        cannot_start: 4,
+    };
+    let dialog = super::prepare::PrepareLook::result::<Ui>(bench.ui.texts(), "THEA", &result);
+    let (title, text) = dialog.words();
+    assert!(title.contains("THEA"));
+    assert!(text.contains("12 games") && text.contains("4"));
+    assert!(text.contains("Boot mode to Workbench") && text.contains("execute DH2:ARL/install"));
 }
 
 /// A job that counts up until it is cancelled.
