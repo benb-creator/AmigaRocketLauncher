@@ -81,7 +81,11 @@ pub enum MetadataState {
 /// Whether a game is identified in the reference index.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum MatchState {
-    Sure { known: KnownId, method: MatchMethod, score: f32 },
+    Sure {
+        known: KnownId,
+        method: MatchMethod,
+        score: f32,
+    },
     Unsure,
     #[default]
     Unknown,

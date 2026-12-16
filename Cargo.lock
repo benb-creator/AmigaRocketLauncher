@@ -119,6 +119,7 @@ version = "0.1.0"
 dependencies = [
  "arl-observable",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,3 +1,4 @@
+use std::fmt;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -103,10 +104,58 @@ pub enum Players {
     ThreeOrMore,
 }
 
-/// A language as ISO 639-1 code: `*b"de"`.
+/// A language as ISO 639-1 code: `*b"de"`; serde and `Display` use the code as text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct Language(pub [u8; 2]);
+
+impl Language {
+    /// Reads a two-letter code in any case: "de", "DE".
+    pub fn parse(code: &str) -> Option<Language> {
+        match *code.trim().as_bytes() {
+            [a, b] if a.is_ascii_alphabetic() && b.is_ascii_alphabetic() => {
+                Some(Language([a.to_ascii_lowercase(), b.to_ascii_lowercase()]))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Language {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}{}", char::from(self.0[0]), char::from(self.0[1]))
+    }
+}
+
+impl TryFrom<String> for Language {
+    type Error = &'static str;
+
+    fn try_from(code: String) -> Result<Self, Self::Error> {
+        Language::parse(&code).ok_or("not a two-letter language code")
+    }
+}
+
+impl From<Language> for String {
+    fn from(language: Language) -> Self {
+        language.to_string()
+    }
+}
 
 /// A genre of the genre tree: "shooter/run-and-gun".
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GenreId(pub Arc<str>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn language_text() {
+        assert_eq!(Language::parse("DE"), Some(Language(*b"de")));
+        assert_eq!(Language::parse(" fr "), Some(Language(*b"fr")));
+        assert_eq!(Language::parse("deu"), None);
+        assert_eq!(Language::parse("d1"), None);
+        assert_eq!(Language::parse("ü"), None);
+        assert_eq!(Language(*b"it").to_string(), "it");
+    }
+}

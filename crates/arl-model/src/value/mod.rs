@@ -8,6 +8,8 @@ pub mod media;
 pub mod metadata;
 pub mod path;
 pub mod record;
+#[cfg(test)]
+pub(crate) mod sample;
 pub mod state;
 pub mod time;
 pub mod title;
