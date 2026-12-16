@@ -185,8 +185,8 @@ pub struct DetailsScreen {
     again: Rc<Cell<bool>>,
     /// The last pointer position, in canvas units.
     pointer: (f32, f32),
-    /// The hint words: Play, Open, Back, previous and next game, Menu.
-    words: [&'static str; 5],
+    /// The hint words: Play, Download and play, Open, Back, previous and next game, Menu.
+    words: [&'static str; 6],
     focus: Focus,
     /// The focused button of the action row: Play is 0, then the extra buttons.
     action: usize,
@@ -296,7 +296,7 @@ impl DetailsScreen {
             ended: None,
             again: Rc::default(),
             pointer: (-1.0, -1.0),
-            words: [""; 5],
+            words: [""; 6],
             focus: Focus::Actions,
             action: 0,
             scroll: 0.0,
@@ -343,6 +343,7 @@ impl DetailsScreen {
         let texts = ui.texts();
         self.words = [
             texts.get(Word::Play),
+            texts.get(Word::DownloadAndPlay),
             texts.get(Word::Open),
             texts.get(Word::Back),
             texts.get(Word::PreviousNextGame),
@@ -1542,8 +1543,13 @@ impl<U: DetailsHost + 'static> Screen<U> for DetailsScreen {
     }
 
     fn hints(&self) -> Vec<Hint> {
-        let [play, open, back, games, menu] = self.words;
+        let [play, download, open, back, games, menu] = self.words;
+        // An online-only game shows the download button in Play's place.
+        let online = (self.nodes.as_ref())
+            .and_then(|nodes| nodes.download.as_ref())
+            .is_some_and(DownloadButton::is_shown);
         let accept = match self.focus {
+            Focus::Actions if self.action == 0 && online => download,
             Focus::Actions if self.action == 0 => play,
             _ => open,
         };
@@ -2022,6 +2028,11 @@ pub(crate) mod tests {
         let download = nodes.download.as_ref().expect("an online copy");
         assert!(download.is_shown());
         assert_eq!(download.text(), "Download and play");
+        let accept = Screen::<TestPlayer>::hints(&screen)
+            .into_iter()
+            .find(|hint| hint.action == Action::Accept);
+        assert_eq!(accept.unwrap().label, "Download and play");
+        let nodes = screen.nodes.as_ref().unwrap();
         let (play, source) = (nodes.play.root(), nodes.source.root());
         assert!(!player.scene().get(play).unwrap().visible);
         assert!(!player.scene().get(source).unwrap().visible);

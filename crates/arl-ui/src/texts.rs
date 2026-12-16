@@ -285,6 +285,9 @@ words! {
     SourceRemoved => "{} removed",
     /// A stick and the number of games no longer shown.
     SourceRemovedHidden => "{} removed – {} hidden",
+    /// A stick pulled out while ARL wrote to it.
+    RemovedWhileSaving => "{} was removed while saving",
+    LastDownloadIncomplete => "The last download may be incomplete.",
     EjectDone => "{} can be removed now",
     /// A Kickstart and the stick it is on.
     RomFound => "{} found on {}",

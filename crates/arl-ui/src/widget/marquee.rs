@@ -81,10 +81,18 @@ impl Marquee {
     }
 
     /// Shows an item: its title, and its fact line in `colour` (`theme::TEXT_DIM`, or
-    /// `theme::ERROR` for a failed download). The same item again changes nothing.
+    /// `theme::ERROR` for a failed download). The same title again only replaces the fact line, without
+    /// fading: a download's progress changes it at every percent.
     pub fn show(&mut self, stage: &mut impl Stage, title: &str, facts: &str, colour: Colour) {
-        let shown = &self.lines[self.shown];
-        if shown.title.text() == title && shown.facts.text() == facts && shown.colour == colour {
+        let shown = &mut self.lines[self.shown];
+        if shown.title.text() == title {
+            if shown.facts.text() != facts {
+                shown.facts.set_text(stage, facts, None);
+            }
+            if shown.colour != colour {
+                shown.facts.set_colour(stage.scene(), colour);
+                shown.colour = colour;
+            }
             return;
         }
         let old = shown.group;
@@ -224,6 +232,16 @@ mod tests {
         assert_eq!(marquee.lines[marquee.shown].group, first);
         kit.run();
         assert!(marquee.update(&mut kit));
+        // A download's progress: the facts change in place.
+        marquee.show(
+            &mut kit,
+            "Solar Sails",
+            "Downloading · 42 %",
+            theme::TEXT_DIM,
+        );
+        assert_eq!(marquee.lines[marquee.shown].group, first);
+        assert_eq!(marquee.facts(), "Downloading · 42 %");
+        assert_eq!(opacity_and_y(&kit, first), (1.0, 0.0));
 
         let failed =
             "Download failed: the server did not answer, and this is a long line that does not fit";

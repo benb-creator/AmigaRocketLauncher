@@ -18,7 +18,8 @@ use crate::texts::{Texts, Word};
 use crate::widget::dialog::Dialog;
 use crate::widget::download_button::DownloadWords;
 
-/// Shows the notices of the logic as toasts. The loop that holds the navigator calls `update` each pass.
+/// Shows the notices of the logic as toasts, or as a dialog where the user must hear of it. The loop that holds
+/// the navigator calls `update` each pass.
 pub struct NoticeView {
     /// Heard since the last update, oldest first.
     heard: Rc<RefCell<Vec<Notice>>>,
@@ -44,14 +45,32 @@ impl NoticeView {
         }
     }
 
-    /// Shows the notices heard since the last call as toasts.
+    /// Shows the notices heard since the last call as toasts or dialogs.
     pub fn update<U: Host + 'static>(&mut self, ui: &mut U, navigator: &mut Navigator<U>) {
         let heard = mem::take(&mut *self.heard.borrow_mut());
         for notice in heard {
             if let Some(text) = Self::toast(ui.texts(), &notice) {
                 navigator.add_toast(ui, &text);
+            } else if let Some(dialog) = Self::dialog(ui.texts(), &notice) {
+                navigator.open(ui, Box::new(dialog));
             }
         }
+    }
+
+    /// The dialog for a notice the user must not miss (`ux.md` 2.12): a stick removed while it was written.
+    fn dialog<U: Host + 'static>(texts: &Texts, notice: &Notice) -> Option<Dialog<U>> {
+        let NoticeKind::SourceRemovedWhileWriting { name } = &notice.kind else {
+            return None;
+        };
+        Some(
+            Dialog::new(
+                texts.fill(Word::RemovedWhileSaving, &[&**name]),
+                texts.get(Word::LastDownloadIncomplete),
+            )
+            .button(texts.get(Word::Ok), |_| Transition::Close)
+            .safe()
+            .cancel(),
+        )
     }
 
     /// The words of the toast for a notice about sticks and ROMs; none for the notices that other
@@ -319,5 +338,11 @@ mod tests {
         assert!(toasts[0].contains("connected") && toasts[1].contains("removed"));
         view.update(&mut host, &mut navigator);
         assert_eq!(navigator.toasts().count(), 2, "each notice shows once");
+        // Pulled out while saving: a dialog, no toast.
+        notices.emit(notice(NoticeKind::SourceRemovedWhileWriting {
+            name: stick(),
+        }));
+        view.update(&mut host, &mut navigator);
+        assert_eq!((navigator.toasts().count(), navigator.overlays()), (2, 1));
     }
 }

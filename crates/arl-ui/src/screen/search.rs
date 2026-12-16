@@ -22,6 +22,7 @@ use crate::bind::Watch;
 use crate::text::Label;
 use crate::texts::{Texts, Word};
 use crate::theme::{FIRST_ROW_Y, GAP_X, HEIGHT, ROW_PITCH, TILE_HEIGHT, TILE_WIDTH};
+use crate::widget::badge::Badges;
 use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
 use crate::widget::grid::Grid;
 use crate::widget::keyboard::{Keyboard, Stroke};
@@ -94,6 +95,8 @@ struct Group {
     list: Rc<dyn List<Entry>>,
     heading: Label,
     grid: Grid<Entry>,
+    /// On the tiles of online games.
+    badges: Badges,
 }
 
 impl Group {
@@ -121,6 +124,7 @@ impl Group {
             list,
             heading,
             grid,
+            badges: Badges::new(&frames),
         }
     }
 
@@ -728,6 +732,9 @@ impl Screen for SearchScreen {
         for group in [&mut self.local, &mut self.online] {
             group.grid.set_held(ui, held);
             group.grid.update(ui);
+            let tiles =
+                (group.grid.tiles()).filter_map(|(at, tile)| Some((tile, group.list.get(at)?)));
+            group.badges.update(ui, self.look, tiles);
         }
         if changed {
             if fade {
@@ -840,6 +847,7 @@ mod tests {
     use crate::HeadlessDisplay;
     use crate::screen::library::LibraryScreen;
     use crate::texture::tests::Folder;
+    use crate::widget::badge::Mark;
 
     fn stick() -> SourceId {
         SourceId::Stick(StickId([1; 16]))
@@ -1208,6 +1216,14 @@ mod tests {
             ["Nebula Prime", "Nebula Run"]
         );
         assert!(bench.screen.online.heading.text().contains('2'));
+        // Online games carry their badge, local ones none.
+        let marks = |group: &Group| -> Vec<Option<Mark>> {
+            (group.grid.tiles())
+                .map(|(_, tile)| group.badges.of(tile).and_then(|badge| badge.mark()))
+                .collect()
+        };
+        assert_eq!(marks(&bench.screen.online), [Some(Mark::Cloud); 2]);
+        assert_eq!(marks(&bench.screen.local), [None]);
         let shown = bench.ui.scene().get(bench.screen.show_online.root());
         assert!(!shown.unwrap().visible);
         // The online group is right below the one row of local games.

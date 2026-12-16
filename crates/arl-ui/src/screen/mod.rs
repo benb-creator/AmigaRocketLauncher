@@ -293,6 +293,11 @@ impl<U: Host + 'static> Navigator<U> {
             .min()
     }
 
+    /// Opens an overlay above the others, as a screen's `Transition::Open` does.
+    pub fn open(&mut self, ui: &mut U, overlay: Box<dyn Overlay<U>>) {
+        self.apply(ui, Transition::Open(overlay));
+    }
+
     /// Shows a toast below the others; the oldest goes early when there are more than three.
     pub fn add_toast(&mut self, ui: &mut U, text: &str) {
         let toast = Toast::new(ui, self.toast_layer, text);
