@@ -17,8 +17,8 @@ use std::time::Duration;
 use arl_formats::{Checksums, ContainerError, Containers, FileName, FileSource, FileType, Limits};
 use arl_model::{
     Availability, CatalogEntry, DownloadFailure, DownloadPhase, FileRef, Fingerprint, Format, Game,
-    HardFile, Media, RelPath, RemoteFile, ScanUpdate, ScannedGame, Source, SourceFailure, SourceId,
-    SourceKind, SourceState, Timestamp, Variant, VariantRow, Year,
+    GameId, HardFile, Media, RelPath, RemoteFile, ScanUpdate, ScannedGame, Source, SourceFailure,
+    SourceId, SourceKind, SourceState, Timestamp, Variant, VariantRow, Year,
 };
 use arl_net::{Cancelled, HttpError, Proceed, Request, WorkContext};
 use arl_observable::{List, ListChange, Notifier, Observable, ObservableVec, Prop, observable};
@@ -29,6 +29,7 @@ use arl_store::files::UserData;
 use arl_store::pegasus::PegasusFile;
 
 use crate::jobs::task::Call;
+use crate::sync::Block;
 use crate::{
     Context, Job, JobChange, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane, Notice,
     NoticeAction, NoticeKind, Online, Priority, Prompt, PromptChoice, PromptKind, ScanEnd,
@@ -194,8 +195,9 @@ impl Downloads {
         }
     }
 
-    /// Deletes the downloaded copies of a game: the folder a download made, when the Pegasus file
-    /// of the copy names its online origin. The online copy stays.
+    /// Deletes the downloaded copies of a game, when the Pegasus file of the copy names its online
+    /// origin: the copy's files, its Pegasus block with the files ARL wrote for it, and the folders
+    /// of the download that are left empty. Files the user put there stay. The online copy stays.
     pub fn delete_files(&self, game: &Rc<Game>) {
         let sources = self.ctx.library.sources().snapshot();
         for variant in game.variants().snapshot() {
@@ -210,11 +212,14 @@ impl Downloads {
             let (Some(root), Some(at)) = (source.and_then(|source| source.root()), made) else {
                 continue;
             };
-            let copy = root.join(variant.folder().as_str());
+            let place = variant.folder().clone();
+            let copy = root.join(place.as_str());
             let folder = root.join(parts[..at + 2].join("/"));
             let (id, source) = (*variant.id(), variant.source().clone());
             let media = variant.media().files().into_iter();
             let paths: Vec<RelPath> = media.map(|file| file.path.clone()).collect();
+            let mut names = Block::names(&place, variant.media());
+            names.dedup();
             let this = self.this.clone();
             self.ctx.jobs.start(
                 JobSpec::internal(Lane::Disk(source.clone())),
@@ -224,21 +229,43 @@ impl Downloads {
                     let downloaded = file
                         .games()
                         .any(|group| !group.list("x-arl-online").is_empty());
-                    if downloaded && let Err(error) = fs::remove_dir_all(&folder) {
-                        log::warn!("{} cannot be deleted: {error}", folder.display());
+                    if !downloaded {
+                        return false;
                     }
-                    // A second copy of the folder finds it gone already.
-                    !folder.exists()
+                    // Another copy in the folder may have taken them already.
+                    for name in &names {
+                        let path = copy.join(name);
+                        if path.is_file() {
+                            Block::delete(&path, &copy);
+                        }
+                    }
+                    let gone = names.iter().all(|name| !copy.join(name).exists());
+                    Block::remove(&root, vec![(place, names)]);
+                    let mut parent = Some(copy.as_path());
+                    while let Some(empty) = parent.filter(|empty| empty.starts_with(&folder)) {
+                        if fs::remove_dir(empty).is_err() {
+                            break;
+                        }
+                        parent = empty.parent();
+                    }
+                    gone
                 }),
                 |()| {},
                 move |end| {
                     let (JobEnd::Done(true), Some(downloads)) = (end, this.upgrade()) else {
                         return;
                     };
-                    downloads.ctx.library.remove_variant(id);
+                    let library = &downloads.ctx.library;
+                    let owner: Vec<GameId> = library
+                        .variant(id)
+                        .map(|(game, _)| *game.id())
+                        .into_iter()
+                        .collect();
+                    library.remove_variant(id);
                     downloads.ctx.db.write(move |db| {
                         db.remove_variants(&[id])?;
-                        db.remove_files(&source, &paths)
+                        db.remove_files(&source, &paths)?;
+                        db.remove_empty_games(&owner)
                     });
                 },
             );
@@ -563,7 +590,36 @@ impl Downloads {
                 };
                 let (this, weak) = (downloads.this.clone(), Rc::downgrade(&download));
                 let write = Call(move || {
-                    for (path, file) in pegasus {
+                    let places: Vec<PathBuf> = (pegasus.iter())
+                        .filter_map(|(path, _)| Some(path.parent()?.to_path_buf()))
+                        .collect();
+                    for (path, mut file) in pegasus {
+                        // All else the download put in the game's folder is ARL's, to go with the
+                        // game: its cover, the other files of its archive, what the scan copied.
+                        let place = path.parent().unwrap_or(Path::new(""));
+                        let mut folders = vec![place.to_path_buf()];
+                        let mut written = Vec::new();
+                        while let Some(folder) = folders.pop() {
+                            for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+                                let found = entry.path();
+                                if found.is_dir() && !places.contains(&found) {
+                                    folders.push(found);
+                                } else if found.is_file() && found != path {
+                                    let name = found.strip_prefix(place).unwrap_or(&found);
+                                    written.push(name.to_string_lossy().replace('\\', "/"));
+                                }
+                            }
+                        }
+                        if let Some(group) = file.games_mut().next() {
+                            let files = group.list("files");
+                            written.retain(|name| {
+                                !files
+                                    .iter()
+                                    .any(|file| RelPath::new(file) == RelPath::new(name))
+                            });
+                            written.sort();
+                            group.add_written(&written);
+                        }
                         if let Err(error) = file.write(&path) {
                             log::warn!("{}: {error}", path.display());
                         }
@@ -1897,6 +1953,14 @@ mod tests {
         world.wait_for(&download);
         assert!(folder.join("NebulaRun.adf").is_file());
         assert_eq!(game.availability(), Availability::Local);
+
+        // A file the user put into the folder stays, and the folder with it.
+        fs::write(folder.join("mine.txt"), "mine").unwrap();
+        world.downloads.delete_files(&game);
+        world.pump_until(|| game.variants().len() == 1);
+        let left: Vec<_> = fs::read_dir(&folder).unwrap().flatten().collect();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].file_name(), "mine.txt");
     }
 
     #[test]
