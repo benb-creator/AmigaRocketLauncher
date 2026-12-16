@@ -38,10 +38,17 @@ pub enum EmulatorError {
 /// How a run ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RunOutcome {
-    Normal { play_time: Duration },
+    Normal {
+        play_time: Duration,
+    },
     /// Ended within 5 s, or the log has a known error line.
-    DidNotStart { reason: StartFailure, log: Vec<String> },
-    Crashed { log: Vec<String> },
+    DidNotStart {
+        reason: StartFailure,
+        log: Vec<String>,
+    },
+    Crashed {
+        log: Vec<String>,
+    },
 }
 
 /// Why a game did not start.
@@ -53,7 +60,9 @@ pub enum StartFailure {
     MediaUnreadable,
     WhdloadMissing,
     /// Ended early without a known error line.
-    EndedEarly { code: Option<i32> },
+    EndedEarly {
+        code: Option<i32>,
+    },
 }
 
 /// Whether WHDLoad is available to the emulator.

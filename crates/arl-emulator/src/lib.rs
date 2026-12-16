@@ -4,8 +4,10 @@ pub mod amiberry;
 pub mod emulator;
 pub mod fake;
 pub mod plan;
+#[cfg(test)]
+mod sample;
 
-pub use amiberry::Amiberry;
+pub use amiberry::{Amiberry, AmiberryCommand, HostConfig};
 pub use emulator::{
     Emulator, EmulatorError, EmulatorInfo, RunOutcome, StartFailure, WhdloadFailure, WhdloadState,
 };
