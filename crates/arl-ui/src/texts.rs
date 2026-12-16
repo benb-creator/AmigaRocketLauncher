@@ -586,7 +586,7 @@ words! {
     /// A typed path.
     FolderMissing => "There is no folder at {}",
     /// A stick without ARL's marker on a desktop.
-    StickOffered => "{} is connected. Its files are left alone until you choose it.",
+    StickOffered => "{} is left untouched",
     /// The toast's action, and the row in Settings.
     LookForGames => "Look for games on {}",
     AllSticks => "Look for games on all USB sticks",

@@ -325,7 +325,7 @@ Browsing and downloading work without ROMs.
 
 | Event | UI |
 |---|---|
-| Inserted, not chosen (desktop) | A stick without ARL's marker is not read or written: toast "PHOTO is connected. Its files are left alone until you choose it." with "Look for games on PHOTO" (a click; also a row in Settings › Library). Chosen once, it gets the marker and is used whenever it comes. Settings › Library › "Look for games on all USB sticks" (on for a kiosk) uses every stick |
+| Inserted, not chosen (desktop) | A stick without ARL's marker is not read or written: toast "PHOTO is left untouched" with "Look for games on PHOTO" (a click; also a row in Settings › Library). Chosen once, it gets the marker and is used whenever it comes. Settings › Library › "Look for games on all USB sticks" (on for a kiosk) uses every stick |
 | Inserted | Toast "GAMES-2 connected – scanning". Known games appear at once, new ones as they are found; a 3-high amber line under the top bar shows scan progress; toast at the end "GAMES-2: 412 games, 37 new" |
 | Removed | Toast "GAMES-2 removed – 412 games hidden"; its tiles fade out, the grid closes up. On Details of such a game: dialog "The stick with this game was removed" [OK] → Library |
 | Removed while writing or downloading | Dialog "GAMES-2 was removed while saving. The last download may be incomplete." [OK]; the download is marked failed |
@@ -336,7 +336,7 @@ Browsing and downloading work without ROMs.
 
 | Level | Used for | Look |
 |---|---|---|
-| Toast | Information, success, problems that need no decision (source offline, info for 3 games not found) | Top right below the top bar, 560 wide, `surface`, icon + up to 2 lines; 5 s; up to 3 stacked |
+| Toast | Information, success, problems that need no decision (source offline, info for 3 games not found) | Bottom right in the row of the hint bar, right of the hints (pages are solid `bg` there, so a toast covers no text or control), `surface`, 56 high, icon + one line (cut to the room; an offer's action words in `accent` after it, alone when the room is short); 5 s, an offer 10 s; one at a time, a new one takes the place of the last |
 | In place | Problems of one element: download button, empty state, a source row ("offline") | Text in `error` next to the element |
 | Dialog | Needs a decision or blocks the action: game did not start, no ROM, stick full or removed, WHDLoad fetch failed, database damaged ("Rebuild from the files on the stick") | Centred, radius 24, title, one or two sentences, "Details" (technical text, collapsed), 1–3 buttons, the safe one focused |
 

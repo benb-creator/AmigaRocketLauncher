@@ -113,8 +113,9 @@ enum Step {
 }
 
 impl LibraryScreen {
-    /// The fade to `bg` under the hint bar: from transparent at the top to solid at the bottom.
-    pub(crate) const FADE: (f32, f32) = (930.0, 1030.0);
+    /// The fade to `bg` under the hint bar: from transparent at the top to solid at the bottom, solid
+    /// above the row of hints and toasts so that nothing of the page shows under them.
+    pub(crate) const FADE: (f32, f32) = (930.0, 985.0);
 
     pub fn new(ui: &mut Ui) -> LibraryScreen {
         let app = ui.app().clone();

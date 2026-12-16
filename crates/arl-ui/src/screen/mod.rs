@@ -162,18 +162,19 @@ pub struct Navigator<U: 'static = Ui> {
     toast_layer: NodeId,
     scrim: NodeId,
     hint_bar: HintBar,
-    /// Oldest first.
-    toasts: Vec<Shown>,
+    /// The toast shown, right of the hints; a new one takes its place.
+    toast: Option<Shown>,
     /// Roots of closed screens and overlays while they play their way out.
     leaving: Vec<NodeId>,
     /// The last pointer position, in canvas units.
     pointer: (f32, f32),
 }
 
-/// A toast and when it goes; the time starts at the first update after it came. A click on it
-/// does its action, if it has one.
+/// A toast, where it is and when it goes; the time starts at the first update after it came. A
+/// click on it does its action, if it has one.
 struct Shown {
     toast: Toast,
+    x: f32,
     until: Option<Instant>,
     action: Option<ToastAction>,
 }
@@ -185,12 +186,11 @@ impl<U: Host + 'static> Navigator<U> {
     /// Closed screens and overlays keep their nodes this long for their way out; the longest of
     /// `ux.md` 4 is the cover flying back when Details closes, 300 ms.
     pub const LINGER: Duration = Duration::from_millis(400);
-    /// Toasts stay this long, and at most this many show.
+    /// Toasts stay this long.
     const TOAST_STAYS: Duration = Duration::from_secs(5);
-    const TOASTS: usize = 3;
-    /// The top of the first toast, below the top bar; the gap between toasts.
-    const TOAST_Y: f32 = 134.0;
-    const TOAST_GAP: f32 = 16.0;
+    /// A toast is centred on the line of the hints, at least this far from them.
+    const TOAST_Y: f32 = HintBar::Y + (theme::META.line - Toast::HEIGHT) / 2.0;
+    const TOAST_GAP: f32 = 48.0;
 
     /// Shows `first`; `global` gets the actions that no overlay or screen used.
     pub fn new(
@@ -215,7 +215,7 @@ impl<U: Host + 'static> Navigator<U> {
             toast_layer,
             scrim,
             hint_bar,
-            toasts: Vec::new(),
+            toast: None,
             leaving: Vec::new(),
             pointer: (-1.0, -1.0),
         };
@@ -230,13 +230,15 @@ impl<U: Host + 'static> Navigator<U> {
             self.pointer = (x, y);
         }
         if *action == Action::Click
-            && let Some(at) = self.toasts.iter().position(|shown| {
-                shown.action.is_some() && contains(ui.scene(), shown.toast.root(), self.pointer)
+            && let Some(shown) = &self.toast
+            && shown.action.is_some()
+            && self.toast_area().is_some_and(|[x, y, width, height]| {
+                let (px, py) = self.pointer;
+                px >= x && px < x + width && py >= y && py < y + height
             })
+            && let Some(shown) = self.toast.take()
         {
-            let shown = self.toasts.remove(at);
             shown.toast.hide(ui);
-            self.stack_toasts(ui);
             if let Some(act) = shown.action {
                 act();
             }
@@ -284,38 +286,37 @@ impl<U: Host + 'static> Navigator<U> {
         };
         self.hint_bar.set_hints(ui, &hints);
         self.hint_bar.update(ui);
-        for shown in &mut self.toasts {
-            // An offer stays longer: there is something to do with it.
-            let stays = match shown.action {
-                Some(_) => 2 * Self::TOAST_STAYS,
-                None => Self::TOAST_STAYS,
-            };
-            shown.until.get_or_insert(now + stays);
-            shown.toast.update(ui);
+        let Some(shown) = &mut self.toast else {
+            return;
+        };
+        // An offer stays longer: there is something to do with it.
+        let stays = match shown.action {
+            Some(_) => 2 * Self::TOAST_STAYS,
+            None => Self::TOAST_STAYS,
+        };
+        let until = *shown.until.get_or_insert(now + stays);
+        shown.toast.update(ui);
+        if until <= now {
+            if let Some(shown) = self.toast.take() {
+                shown.toast.hide(ui);
+            }
+            return;
         }
-        let count = self.toasts.len();
-        for shown in self
-            .toasts
-            .extract_if(.., |shown| shown.until.is_some_and(|until| until <= now))
-            .collect::<Vec<_>>()
+        // The hints changed: the toast keeps beside them.
+        let x = self.fit_toast(ui);
+        if let Some(shown) = &mut self.toast
+            && x != shown.x
         {
-            shown.toast.hide(ui);
-        }
-        if self.toasts.len() != count {
-            self.stack_toasts(ui);
+            shown.toast.move_to(ui, x);
+            shown.x = x;
         }
     }
 
-    /// How long the loop may wait for the next toast to go; none without toasts.
+    /// How long the loop may wait for the toast to go; none without one.
     pub fn wait(&self, now: Instant) -> Option<Duration> {
-        self.toasts
-            .iter()
-            .map(|shown| {
-                shown
-                    .until
-                    .map_or(Duration::ZERO, |until| until.saturating_duration_since(now))
-            })
-            .min()
+        self.toast.as_ref().map(|shown| {
+            (shown.until).map_or(Duration::ZERO, |until| until.saturating_duration_since(now))
+        })
     }
 
     /// Opens an overlay above the others, as a screen's `Transition::Open` does.
@@ -323,8 +324,7 @@ impl<U: Host + 'static> Navigator<U> {
         self.apply(ui, Transition::Open(overlay));
     }
 
-    /// Shows a toast with an icon in its colour below the others; the oldest goes early when there are
-    /// more than three.
+    /// Shows a toast with an icon in its colour, in place of the one shown.
     pub fn add_toast(&mut self, ui: &mut U, icon: (Icon, Colour), text: &str) {
         self.add_offer(ui, icon, text, None);
     }
@@ -337,27 +337,44 @@ impl<U: Host + 'static> Navigator<U> {
         text: &str,
         action: Option<(&str, ToastAction)>,
     ) {
+        if let Some(old) = self.toast.take() {
+            old.toast.hide(ui);
+        }
         let (words, action) = action.unzip();
         let toast = Toast::new(ui, self.toast_layer, icon, text, words);
-        let x = canvas_width(ui.scene()) - theme::SAFE_X - Toast::WIDTH;
-        let y = self.toasts.iter().fold(Self::TOAST_Y, |y, shown| {
-            y + shown.toast.height() + Self::TOAST_GAP
-        });
-        toast.show(ui, x, y);
-        self.toasts.push(Shown {
+        self.toast = Some(Shown {
             toast,
+            x: 0.0,
             until: None,
             action,
         });
-        if self.toasts.len() > Self::TOASTS {
-            self.toasts.remove(0).toast.hide(ui);
-            self.stack_toasts(ui);
+        let x = self.fit_toast(ui);
+        if let Some(shown) = &mut self.toast {
+            shown.toast.show(ui, x, Self::TOAST_Y);
+            shown.x = x;
         }
     }
 
-    /// The texts of the toasts shown, oldest first.
+    /// The text of the toast shown.
     pub fn toasts(&self) -> impl Iterator<Item = &str> {
-        self.toasts.iter().map(|shown| shown.toast.text())
+        self.toast.iter().map(|shown| shown.toast.text())
+    }
+
+    /// Where the toast shown is (once it has moved in), in canvas units.
+    pub fn toast_area(&self) -> Option<[f32; 4]> {
+        let shown = self.toast.as_ref()?;
+        Some([shown.x, Self::TOAST_Y, shown.toast.width(), Toast::HEIGHT])
+    }
+
+    /// Fits the toast between the hints and the right edge; its place.
+    fn fit_toast(&mut self, ui: &mut U) -> f32 {
+        let right = canvas_width(ui.scene()) - theme::SAFE_X;
+        let room = right - self.hint_bar.right(ui.scene()) - Self::TOAST_GAP;
+        let width = match &mut self.toast {
+            Some(shown) => shown.toast.fit(ui, room),
+            None => 0.0,
+        };
+        right - width
     }
 
     /// Glyphs of the device used last, with the "Confirm with" setting.
@@ -483,15 +500,6 @@ impl<U: Host + 'static> Navigator<U> {
         }
         ui.animator()
             .animate(self.scrim, Target::Opacity(opacity), animation);
-    }
-
-    /// Moves the toasts under each other after one went.
-    fn stack_toasts(&self, ui: &mut U) {
-        let mut y = Self::TOAST_Y;
-        for shown in &self.toasts {
-            shown.toast.move_to(ui, y);
-            y += shown.toast.height() + Self::TOAST_GAP;
-        }
     }
 }
 

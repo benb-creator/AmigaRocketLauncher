@@ -396,8 +396,8 @@ fn a_click_on_an_offer_does_its_action() {
         "it stays longer"
     );
     finish(&mut ui.kit);
-    let toast = ui.node(navigator.toast_layer).children()[0];
-    let (x, y) = (ui.node(toast).x + 20.0, ui.node(toast).y + 20.0);
+    let [x, y, ..] = navigator.toast_area().unwrap();
+    let (x, y) = (x + 20.0, y + 20.0);
     navigator.act(&Action::Point(x, y), &mut ui);
     navigator.act(&Action::Click, &mut ui);
     assert!(done.get());
@@ -405,68 +405,42 @@ fn a_click_on_an_offer_does_its_action() {
 }
 
 #[test]
-fn toasts_stack_to_three_and_go_after_their_time() {
+fn a_toast_takes_the_place_of_the_last_beside_the_hints_and_goes() {
     let mut ui = TestHost::new("t26-toasts");
     let log = Log::default();
     let mut navigator = navigator(&mut ui, &log, Probe::idle("library", &log));
     let start = Instant::now();
     assert_eq!(navigator.wait(start), None);
-    for text in [
-        "GAMES-1 connected",
-        "GAMES-2 connected",
-        "Kickstart 3.1 found",
-    ] {
+    for text in ["GAMES-1 connected", "GAMES-2 connected"] {
         navigator.add_toast(&mut ui, (Icon::Usb, theme::TEXT), text);
     }
-    navigator.update(&mut ui, start);
-    assert_eq!(navigator.wait(start), Some(Duration::from_secs(5)));
-    let later = start + Duration::from_secs(1);
-    navigator.add_toast(
-        &mut ui,
-        (Icon::Eject, theme::TEXT),
-        "GAMES-1 can be removed now",
-    );
     assert_eq!(
         navigator.toasts().collect::<Vec<_>>(),
-        [
-            "GAMES-2 connected",
-            "Kickstart 3.1 found",
-            "GAMES-1 can be removed now"
-        ],
-        "the oldest goes early"
+        ["GAMES-2 connected"]
     );
-    navigator.update(&mut ui, later);
+    navigator.update(&mut ui, start);
+    assert_eq!(navigator.wait(start), Some(Duration::from_secs(5)));
+    finish(&mut ui.kit);
+    let [x, y, width, height] = navigator.toast_area().unwrap();
+    assert_eq!(x + width, 1920.0 - theme::SAFE_X, "at the right edge");
+    let line = HintBar::Y + theme::META.line / 2.0;
+    assert_eq!(y + height / 2.0, line, "on the line of the hints");
+    assert!(
+        x >= navigator.hint_bar.right(ui.scene()),
+        "beside the hints"
+    );
+
+    // Long words are cut to the room beside the hints.
+    navigator.add_toast(&mut ui, (Icon::Usb, theme::TEXT), &"Long ".repeat(80));
+    let [x, ..] = navigator.toast_area().unwrap();
+    assert!(x >= navigator.hint_bar.right(ui.scene()));
+
+    navigator.update(&mut ui, start + Duration::from_secs(1));
+    navigator.update(&mut ui, start + Duration::from_secs(6));
+    assert_eq!(navigator.toasts().count(), 0);
+    assert_eq!(navigator.wait(start), None);
     finish(&mut ui.kit);
     let layer = navigator.toast_layer;
-    let tops: Vec<f32> = ui
-        .node(layer)
-        .children()
-        .iter()
-        .map(|&toast| ui.node(toast).y)
-        .collect();
-    assert_eq!(tops.len(), 3);
-    assert!(
-        tops.windows(2).all(|pair| pair[0] < pair[1]),
-        "under each other: {tops:?}"
-    );
-    assert_eq!(tops[0], 134.0);
-    let right = ui.node(ui.node(layer).children()[0]).x + crate::widget::toast::Toast::WIDTH;
-    assert_eq!(right, 1920.0 - theme::SAFE_X);
-
-    navigator.update(&mut ui, start + Duration::from_secs(5));
-    assert_eq!(
-        navigator.toasts().count(),
-        1,
-        "the two of the first update went"
-    );
-    assert_eq!(
-        navigator.wait(start + Duration::from_secs(5)),
-        Some(Duration::from_secs(1))
-    );
-    navigator.update(&mut ui, later + Duration::from_secs(5));
-    assert_eq!(navigator.toasts().count(), 0);
-    assert_eq!(navigator.wait(later), None);
-    finish(&mut ui.kit);
     assert!(ui.node(layer).children().is_empty(), "their nodes are gone");
 }
 

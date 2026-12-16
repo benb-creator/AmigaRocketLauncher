@@ -1822,3 +1822,11 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `FirstStart` | `ux.md` 2.10 | On a desktop, while never seen or without game folder: the folder step (`FolderStep`: game folders, ROM folder, Continue; Back continues) before the cards | – |
 | `SettingsScreen` | `ux.md` 2.9 | Library: "Game folders" with a row per folder (path, "Remove"), "Add folder", on a desktop "Look for games on all USB sticks" and a row per offered stick. Emulation: "Folder with Kickstart ROMs" (path or "None"; choosing opens the picker) | T54 had left the folders out |
 | `Navigator::add_offer`, `Toast::new(…, action)`, `NoticeView::new(notices, frames, sources)` | K.32 | A toast with an action shows its words in `accent` below the text, stays 10 s, and a click on it does the action (`ToastAction`) | Toasts had no actions |
+
+### K.57 fix-toasts: toasts beside the hints, cards as high as their text
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `Toast`, `Navigator` toasts (T26) | K.32, K.56 | One toast at a time, 56 high, in the row of the hint bar (centred on its line), from the right edge leftwards and never past the hints (`HintBar::right(scene)`, 48 apart): `Toast::fit(stage, width)` cuts the text (an offer shows its action alone when fewer than 240 units are left); the toast follows the hints as they change. A new toast takes the place of the last. `Navigator::toast_area()` (for clicks and tests); `Toast::WIDTH` and the stack are gone | Toasts at the top right covered controls and text (first start, folder step) |
+| Page fades | K.38 | `LibraryScreen::FADE` (930, 985), also for search and details: solid `bg` from just above the row of hints and toasts; search scrolls a row to end above 985 | Nothing of a page shows under a toast |
+| `FirstStart` cards | `ux.md` 2.10 | A card is as high as its text (136 with one line, 168 with two); the cards stack 16 apart, their controls centred, the foot button 31 below the last card, at least at the design's 761. The same in the folder step | The online card's second line touched its bottom edge |

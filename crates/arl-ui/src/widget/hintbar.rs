@@ -17,6 +17,8 @@ pub struct HintBar {
     /// Glyphs and words, in the order shown.
     labels: Vec<Label>,
     hints: Vec<Hint>,
+    /// Of the glyphs and words.
+    width: f32,
     device: InputDevice,
     confirm: ConfirmButton,
 }
@@ -41,6 +43,7 @@ impl HintBar {
             root,
             labels: Vec::new(),
             hints: Vec::new(),
+            width: 0.0,
             device: InputDevice::TheGamepad,
             confirm: ConfirmButton::Bottom,
         }
@@ -72,6 +75,12 @@ impl HintBar {
             (self.device, self.confirm) = (device, confirm);
             self.lay_out(stage);
         }
+    }
+
+    /// Where the hints end, in canvas units; the left edge when they are hidden.
+    pub fn right(&self, scene: &Scene) -> f32 {
+        let shown = scene.get(self.root).is_some_and(|root| root.visible);
+        theme::SAFE_X + if shown { self.width } else { 0.0 }
     }
 
     /// The setting "Button hints".
@@ -145,6 +154,7 @@ impl HintBar {
             x += WORD_GAP;
             x += self.add_label(stage, group[0].label, theme::META, x) + BETWEEN;
         }
+        self.width = (x - BETWEEN).max(0.0);
     }
 
     /// Adds a label in `text-dim` at `x`, centred on the line of the words; its width.

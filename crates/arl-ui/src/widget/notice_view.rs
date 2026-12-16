@@ -367,15 +367,15 @@ mod tests {
         );
         view.update(&mut host, &mut navigator);
         let toasts: Vec<&str> = navigator.toasts().collect();
-        assert_eq!(toasts.len(), 2, "{toasts:?}");
-        assert!(toasts[0].contains("connected") && toasts[1].contains("removed"));
+        assert_eq!(toasts.len(), 1, "the last takes the place: {toasts:?}");
+        assert!(toasts[0].contains("removed"));
         view.update(&mut host, &mut navigator);
-        assert_eq!(navigator.toasts().count(), 2, "each notice shows once");
+        assert_eq!(navigator.toasts().count(), 1, "each notice shows once");
         // Pulled out while saving: a dialog, no toast.
         notices.emit(notice(NoticeKind::SourceRemovedWhileWriting {
             name: stick(),
         }));
         view.update(&mut host, &mut navigator);
-        assert_eq!((navigator.toasts().count(), navigator.overlays()), (2, 1));
+        assert_eq!((navigator.toasts().count(), navigator.overlays()), (1, 1));
     }
 }

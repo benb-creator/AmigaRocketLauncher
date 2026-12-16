@@ -15,7 +15,7 @@ use arl_observable::{List, Mapped, Subscriptions};
 
 use super::details::{DetailsScreen, canvas_area};
 use super::first_start::FirstStart;
-use super::library::Captions;
+use super::library::{Captions, LibraryScreen};
 use super::{Hint, Screen, Transition};
 use crate::anim::{Animation, Target, Timeline};
 use crate::bind::Watch;
@@ -161,9 +161,9 @@ impl SearchScreen {
     /// From the last row of the local group to the online group.
     const GROUP_GAP: f32 = 36.0;
     /// A row is seen in full above this.
-    const BOTTOM: f32 = 1000.0;
+    const BOTTOM: f32 = 985.0;
     /// The fade to `bg` under the hint bar, as in the library.
-    const FADE: (f32, f32) = (930.0, 1030.0);
+    const FADE: (f32, f32) = LibraryScreen::FADE;
     /// The results follow this long after the last letter.
     const PAUSE: Duration = Duration::from_millis(150);
     const LONGEST: usize = 40;

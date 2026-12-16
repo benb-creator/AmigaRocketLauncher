@@ -23,7 +23,7 @@ use crate::widget::dialog::Dialog;
 use crate::widget::folder_picker::FolderPicker;
 use crate::widget::rom_dialog::RomDialog;
 use crate::widget::switch::Switch;
-use crate::{Action, NodeId, NodeKind, ShapeNode, Ui, theme};
+use crate::{Action, NodeId, NodeKind, Scene, ShapeNode, Ui, theme};
 
 /// The welcome page with the three cards.
 pub struct FirstStart {
@@ -156,8 +156,9 @@ enum State {
     Idle,
 }
 
-/// One card: a plate with a state icon, a title and one or two lines.
+/// One card: a plate with a state icon, a title and one or two lines; as high as its text.
 struct Card {
+    plate: NodeId,
     icon: NodeId,
     /// What the card is about: ROMs, drives, online sources.
     subject: Icon,
@@ -167,7 +168,10 @@ struct Card {
 
 impl Card {
     const WIDTH: f32 = 1080.0;
+    /// With one line of text.
     const HEIGHT: f32 = 136.0;
+    /// Between cards.
+    const GAP: f32 = 16.0;
     const ICON: f32 = 48.0;
     /// Where title and text start, right of the icon.
     const TEXT_X: f32 = 112.0;
@@ -177,7 +181,7 @@ impl Card {
     fn new(ui: &mut Ui, parent: NodeId, (x, y): (f32, f32), subject: Icon, title: &str) -> Card {
         let scene = ui.scene();
         let area = [x, y, Self::WIDTH, Self::HEIGHT];
-        add_plate(scene, parent, theme::SURFACE, area, theme::RADIUS_BUTTON);
+        let plate = add_plate(scene, parent, theme::SURFACE, area, theme::RADIUS_BUTTON);
         let at = (x + 36.0, y + (Self::HEIGHT - Self::ICON) / 2.0);
         let icon = add_icon(scene, parent, subject, theme::TEXT_DIM, at, Self::ICON);
         let mut title_label = Label::new(scene, parent, theme::HEADING, Fit::default());
@@ -193,11 +197,35 @@ impl Card {
         set_position(scene, title_label.root(), x + Self::TEXT_X, y + 24.0);
         set_position(scene, text.root(), x + Self::TEXT_X, y + 70.0);
         Card {
+            plate,
             icon,
             subject,
             title: title_label,
             text,
         }
+    }
+
+    /// The design's height for one line of text, a line more for a second.
+    fn height(&self) -> f32 {
+        Self::HEIGHT + (self.text.size().1 - theme::META.line).max(0.0)
+    }
+
+    /// Puts the card's top at `y`; its bottom.
+    fn place(&self, scene: &mut Scene, y: f32) -> f32 {
+        let height = self.height();
+        let x = scene.get(self.plate).map_or(0.0, |plate| plate.x);
+        set_area(scene, self.plate, [x, y, Self::WIDTH, height]);
+        let icon = (x + 36.0, y + (height - Self::ICON) / 2.0);
+        set_position(scene, self.icon, icon.0, icon.1);
+        set_position(scene, self.title.root(), x + Self::TEXT_X, y + 24.0);
+        set_position(scene, self.text.root(), x + Self::TEXT_X, y + 70.0);
+        y + height
+    }
+
+    /// The top of a control of `height` in the middle of the card.
+    fn middle(&self, scene: &Scene, height: f32) -> f32 {
+        let y = scene.get(self.plate).map_or(0.0, |plate| plate.y);
+        y + (self.height() - height) / 2.0
     }
 
     fn set(&mut self, ui: &mut Ui, state: State, text: &str) {
@@ -570,6 +598,55 @@ impl FirstStart {
         let state = if on { State::Done } else { State::Idle };
         self.online.set(ui, state, &text);
         self.switch.set_on(ui, on);
+        self.lay_out(ui.scene());
+    }
+
+    /// Puts the cards under each other, each as high as its text, with their controls, and the
+    /// button at the foot below them; the same for the folder step.
+    fn lay_out(&self, scene: &mut Scene) {
+        let x = (canvas_width(scene) - Card::WIDTH) / 2.0;
+        let right = |width: f32| x + Card::WIDTH - 28.0 - width;
+        // The design's foot button, or lower when the cards grew.
+        let foot = |bottom: f32| (bottom + 31.0).max(Self::START_Y);
+        let games = self.roms.place(scene, Self::CARDS_Y) + Card::GAP;
+        let online = self.games.place(scene, games) + Card::GAP;
+        let start = foot(self.online.place(scene, online));
+        let top = self.roms.middle(scene, Button::HEIGHT);
+        set_position(
+            scene,
+            self.get_roms.root(),
+            right(self.get_roms.width()),
+            top,
+        );
+        let top = self.online.middle(scene, Switch::HEIGHT);
+        set_position(scene, self.switch.root(), right(self.switch.width()), top);
+        let bar = games + self.games.height() - 18.0;
+        for node in [self.track, self.progress] {
+            scene.node(node).y = bar;
+        }
+        set_position(scene, self.start.root(), x, start);
+        let note = (
+            start + (Button::HEIGHT - theme::META.line) / 2.0,
+            self.start.width(),
+        );
+        set_position(
+            scene,
+            self.note.root(),
+            x + note.1 + theme::SPACE[4],
+            note.0,
+        );
+        if let Some(step) = &self.step {
+            let roms = step.games.place(scene, Self::CARDS_Y) + Card::GAP;
+            let next = foot(step.roms.place(scene, roms));
+            for (card, button) in [
+                (&step.games, &step.choose_games),
+                (&step.roms, &step.choose_roms),
+            ] {
+                let top = card.middle(scene, Button::HEIGHT);
+                set_position(scene, button.root(), right(button.width()), top);
+            }
+            set_position(scene, step.next.root(), x, next);
+        }
     }
 
     /// The items that can have the focus, top to bottom.
@@ -802,9 +879,12 @@ mod tests {
         AmigaModel, Kickstart, KickstartRom, OnlineKey, RomIdentity, RomRole, Source, StickId,
     };
 
+    use std::time::Instant;
+
     use super::*;
     use crate::screen::library::tests::{add, stick};
     use crate::screen::settings::tests::Bench;
+    use crate::screen::{Navigator, ToastAction};
 
     fn rom(version: KickstartVersion, source: SourceId) -> Rc<KickstartRom> {
         Rc::new(KickstartRom {
@@ -997,6 +1077,117 @@ mod tests {
             label.y + label.height <= bar.y,
             "the text ends above the bar"
         );
+    }
+
+    /// A screen with these hints, for a navigator.
+    struct Hinted(NodeId, Vec<Hint>);
+
+    impl Screen for Hinted {
+        fn root(&self) -> NodeId {
+            self.0
+        }
+        fn enter(&mut self, _ui: &mut Ui) {}
+        fn leave(&mut self, _ui: &mut Ui) {}
+        fn update(&mut self, _ui: &mut Ui) {}
+        fn act(&mut self, _action: &Action, _ui: &mut Ui) -> Transition {
+            Transition::Pass
+        }
+        fn hints(&self) -> Vec<Hint> {
+            self.1.clone()
+        }
+    }
+
+    /// The texts and controls of the step shown, in canvas units.
+    fn shown_areas(first: &FirstStart, scene: &Scene) -> Vec<[f32; 4]> {
+        let area = |node: NodeId, size: Option<(f32, f32)>| {
+            let node = scene.get(node).unwrap();
+            let (width, height) = size.unwrap_or((node.width, node.height));
+            [node.x, node.y, width, height]
+        };
+        let label = |label: &Label| area(label.root(), None);
+        let button = |button: &Button| area(button.root(), Some((button.width(), Button::HEIGHT)));
+        let card = |card: &Card| [label(&card.title), label(&card.text)];
+        match &first.step {
+            Some(step) => [label(&step.title), label(&step.subtitle)]
+                .into_iter()
+                .chain(card(&step.games))
+                .chain(card(&step.roms))
+                .chain([&step.choose_games, &step.choose_roms, &step.next].map(button))
+                .collect(),
+            None => [
+                label(&first.title),
+                label(&first.subtitle),
+                label(&first.note),
+            ]
+            .into_iter()
+            .chain(card(&first.roms))
+            .chain(card(&first.games))
+            .chain(card(&first.online))
+            .chain([&first.get_roms, &first.start].map(button))
+            .chain([area(first.switch.root(), None)])
+            .collect(),
+        }
+    }
+
+    #[test]
+    fn toasts_cover_no_text_or_control() {
+        let mut bench = Bench::new("first-start-toasts");
+        // The online card's text takes two lines.
+        for name in [
+            "Amigaland",
+            "archive.org",
+            "Aminet",
+            "Another site with a long name",
+        ] {
+            let id = SourceId::Online(OnlineKey(name.into()));
+            let source = Source::new(id, SourceKind::Online, name.into(), None, None);
+            bench.app().online().sources().push(source);
+        }
+        let mut first = FirstStart::new(&mut bench.ui);
+        first.enter(&mut bench.ui);
+        bench.pass(&mut first);
+        for step in ["folders", "cards"] {
+            let areas = shown_areas(&first, bench.ui.scene());
+            let root = bench.ui.scene().add(first.root, NodeKind::Group);
+            let screen = Box::new(Hinted(root, first.hints()));
+            let mut navigator = Navigator::new(&mut bench.ui, screen, |_, _| Transition::Pass);
+            let name = "Holiday photos from the summer";
+            let words = format!("Look for games on {name}");
+            let act: ToastAction = Box::new(|| {});
+            let text = format!("{name} is left untouched");
+            navigator.add_offer(
+                &mut bench.ui,
+                (Icon::Usb, theme::TEXT),
+                &text,
+                Some((&words, act)),
+            );
+            navigator.update(&mut bench.ui, Instant::now());
+            let [x, y, width, height] = navigator.toast_area().unwrap();
+            for [left, top, w, h] in areas {
+                let apart = x >= left + w || left >= x + width || y >= top + h || top >= y + height;
+                assert!(
+                    apart,
+                    "{step}: the toast at {x}, {y} covers {left}, {top} ({w} × {h})"
+                );
+            }
+            first.act(&Action::Back, &mut bench.ui);
+            bench.pass(&mut first);
+        }
+        // A card grows with its text.
+        let scene = bench.ui.scene();
+        assert!(first.online.text.size().1 > theme::META.line, "two lines");
+        for card in [&first.roms, &first.games, &first.online] {
+            let (text, plate) = (
+                scene.get(card.text.root()).unwrap(),
+                scene.get(card.plate).unwrap(),
+            );
+            assert!(text.y + text.height + 24.0 <= plate.y + plate.height);
+        }
+        let (online, start) = (
+            scene.get(first.online.plate).unwrap(),
+            scene.get(first.start.root()).unwrap(),
+        );
+        assert!(start.y >= online.y + online.height + 16.0);
     }
 
     #[test]
