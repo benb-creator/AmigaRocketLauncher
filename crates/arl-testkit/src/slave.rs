@@ -81,7 +81,8 @@ impl SlaveBuilder {
         self
     }
 
-    /// `ws_kickname`, `ws_kicksize`, `ws_kickcrc`, e.g. "kick34005.A500", 262144, 0xF6A3.
+    /// `ws_kickname`, `ws_kicksize`, `ws_kickcrc`, e.g. "34005.A500", 262144, 0xF6A3 (WHDLoad loads
+    /// `Devs:Kickstarts/kick` + the name).
     pub fn kickstart(mut self, name: &str, size: u32, crc: u16) -> SlaveBuilder {
         self.kickstart = Some((name.to_string(), size, crc));
         self
@@ -209,14 +210,14 @@ mod tests {
             .copy("1991 Someone")
             .info("line 1\nline 2")
             .current_dir("data")
-            .kickstart("kick34005.A500", 262_144, 0xF6A3)
+            .kickstart("34005.A500", 262_144, 0xF6A3)
             .build();
         let slave = structure(&file);
         assert_eq!(string(slave, 36), b"Gro\xDFer Test");
         assert_eq!(string(slave, 38), b"1991 Someone");
         assert_eq!(string(slave, 40), b"line 1\nline 2");
         assert_eq!(string(slave, 26), b"data");
-        assert_eq!(string(slave, 42), b"kick34005.A500");
+        assert_eq!(string(slave, 42), b"34005.A500");
         assert_eq!(long(slave, 44), 262_144);
         assert_eq!(word(slave, 48), 0xF6A3);
     }

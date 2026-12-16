@@ -18,8 +18,8 @@ pub struct Slave {
     pub copy: Option<String>,
     /// `ws_info`, lines separated by `\n` (from version 10).
     pub info: Option<String>,
-    /// `ws_kickname` and `ws_kicksize`: the Kickstart image WHDLoad loads, e.g.
-    /// "kick34005.A500" of 262,144 bytes (from version 16).
+    /// `ws_kickname` and `ws_kicksize`: the Kickstart image WHDLoad loads, e.g. "34005.A500" of 262,144
+    /// bytes, as `Devs:Kickstarts/kick34005.A500` (from version 16).
     pub kickstart: Option<(String, u32)>,
 }
 
@@ -121,7 +121,7 @@ mod tests {
             .name("Großer Test")
             .copy("1991 Team, 1992 Label")
             .info("installed by\nsomeone")
-            .kickstart("kick40068.A1200", 524_288, 0x9FF5)
+            .kickstart("40068.A1200", 524_288, 0x9FF5)
             .build();
         let slave = Slave::parse(&file).unwrap();
         assert_eq!(slave.version, 19);
@@ -131,7 +131,7 @@ mod tests {
         assert_eq!(slave.info.as_deref(), Some("installed by\nsomeone"));
         assert_eq!(
             slave.kickstart,
-            Some(("kick40068.A1200".to_string(), 524_288))
+            Some(("40068.A1200".to_string(), 524_288))
         );
         let info = slave.to_info("Test.slave");
         assert_eq!(info.name, "Test.slave");
