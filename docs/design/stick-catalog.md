@@ -208,9 +208,10 @@ A node shows, in this order: its "All" tile (if it has children), its children, 
 | 2,000 games | about 105 MB, and 5 MB per 100 categories | about 250 MB |
 
 - Pixels: 16 bits, big-endian, red in bits 15–11, green in 10–5, blue in 4–0 (Picasso96's `RGBFB_R5G6B5`); rows from the top, no padding.
-- The writer reduces to 16 bits with an ordered 4×4 dither.
+- The writer reduces to 16 bits with an ordered 4×4 dither; pixels where only `bg` shows get `bg` undithered, 0x1083, the value the front end fills the screen with.
 - A game tile is ARL's grid thumbnail (a 4:5 cover fills it, another shape is centred on a blurred copy of itself; a game without cover gets ARL's generated cover). The corners (radius 4) are filled with `bg` (`#111218`): the front end shows pictures only on `bg`.
-- A category tile is drawn as in `ux.md` 2.1: mosaic of four covers above, name and count below, with ARL's fonts. An "All" tile has the dot pattern, "All" and the count.
+- A category tile is drawn as in `ux.md` 2.1: mosaic of four covers above, name and count below, with ARL's fonts. An "All" tile has the dot pattern, "All" and the count. Both have the corners of a game tile.
+- A game without a cover gets ARL's generated cover (`docs/design/icons/README.md` 5), as in the Library.
 - The ambient colour of a game is the one ARL computes for its thumbnail (`ux.md` 1.6).
 - `tiles.idx` and `covers.idx` let ARL on the PC keep slots between preparations: `ARLP`, width and height (2 bytes each), then an 8-byte key per slot (what the picture shows, e.g. a hash of its source; 0 for a free slot). Slots of pictures no longer shown are freed in the index before any slot is overwritten. The front end does not read them.
 

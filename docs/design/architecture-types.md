@@ -1945,3 +1945,12 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | Back buttons on screens | – | Details (`Focus::Back`; its compact header starts at x 164), Search (`Part::Back`), Reader, Image viewer, Help, Controls sheet and Log (their titles at x 164), Controllers test and Remap (for the pointer only: they read every pad button). None on the first start and the launch screen | `ux.md` 2.13 |
 | Words | – | `Recent`, `Arrange` added; `UpOneLevel`, `OneGameIn`, `GamesIn`, `Sort` removed | – |
 | Not built | – | The amber bar does not slide to the new tab (animation 9), the new path part does not slide in, and the Back button does not fade with entering and leaving (7, 8) | – |
+
+### K.68 R02: stick pictures in RGB565 and category tiles
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `StickPicture` (`arl-media`, `rgb565.rs`) | – | `Tile` (144×180) and `Cover` (224×280): `size()`, `of_image(Image) -> Thumb` (the grid thumbnail recipe at 160×200 or 240×300, scaled, corners of radius 4 transparent; ambient from the thumbnail), `generated(screenshot, &CoverFacts, &FontSet) -> Thumb` (the Library's generated cover) | `stick-catalog.md` 7; one recipe for the Library and the stick |
+| `Bitmap::rgb565()`, `Colour::rgb565()` | – | Big-endian RGB565 over `bg`, ordered 4×4 dither (unbiased: `value × levels / 255 + (2b + 1) / 32`, rounded down); fully transparent pixels are `bg` undithered, 0x1083. `Colour::rgb565` rounds (the ambient colour) | The corners must match the front end's solid `bg` |
+| `CategoryTile { name, count, top: CategoryTop }` | – | `CategoryTop::Covers(&[&Bitmap])` (2×2 mosaic, each cover's middle, dividers of 2 px) or `Dots(&Bitmap)` (the `all` icon at 64 px, tinted `text-dim` at 55 %); name Inter SemiBold 16 (two lines, then "…"), count Inter Regular 16 in `text-dim`, centred together in the lower part; `draw(&FontSet) -> Bitmap` at 144×180, corners transparent. The words come from the caller | `CategoryFace` of `arl-ui` at 2/3 |
+| `thumb.rs` | – | `BG`, `SURFACE`, `TEXT`, `TEXT_DIM` are `pub(crate)` there | One place for the colours arl-media draws with |

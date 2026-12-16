@@ -9,10 +9,14 @@ use crate::shape::Shape;
 use crate::text::{Face, Fit, TextLayout, TextStyle};
 use crate::{Bitmap, Colour, FontSet};
 
-/// `surface` of `ux.md` 1.1: under transparent covers.
-const SURFACE: Colour = Colour::rgb(0x1C, 0x1E, 0x28);
+/// `bg` of `ux.md` 1.1: the screen, under the pictures of the stick catalog.
+pub(crate) const BG: Colour = Colour::rgb(0x11, 0x12, 0x18);
+/// `surface` of `ux.md` 1.1: under transparent covers, the plate of category tiles.
+pub(crate) const SURFACE: Colour = Colour::rgb(0x1C, 0x1E, 0x28);
 /// `text` of `ux.md` 1.1: the words and moons of generated covers.
-const TEXT: Colour = Colour::rgb(0xEB, 0xEB, 0xEB);
+pub(crate) const TEXT: Colour = Colour::rgb(0xEB, 0xEB, 0xEB);
+/// `text-dim` of `ux.md` 1.1: counts.
+pub(crate) const TEXT_DIM: Colour = Colour::rgb(0xA9, 0xAD, 0xBA);
 
 /// The size of a grid thumbnail, by device class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -410,7 +414,7 @@ impl Recipe {
                 backdrop.flatten(SURFACE);
                 backdrop.blur(18);
                 backdrop.darken(0.65);
-                backdrop.fade_rows(0, 65, Colour::rgb(0x11, 0x12, 0x18), 0.75, 0.0);
+                backdrop.fade_rows(0, 65, BG, 0.75, 0.0);
                 backdrop
             }
             Recipe::Fit {
