@@ -1,6 +1,8 @@
 # THEA1200 probe 2
 
-The device test of `docs/research/thea1200-route-b.md` §7: can an Amiga program in Workbench mode put an ADF into DF0: and start it, and what happens afterwards. It writes only text files into `ARL-Probe2` on the stick; the emulator's floppy change and the restart end with the Workbench session.
+**Withdrawn (2026-12-16):** it tests the floppy-change-plus-restart route, which the user rejected; do not send it. See `docs/research/thea1200-route-b.md` §1.6.
+
+The device test of the first version of `docs/research/thea1200-route-b.md`: can an Amiga program in Workbench mode put an ADF into DF0: and start it, and what happens afterwards. It writes only text files into `ARL-Probe2` on the stick; the emulator's floppy change and the restart end with the Workbench session.
 
 | In `arl-thea1200-probe2.zip` | What it is |
 |---|---|
