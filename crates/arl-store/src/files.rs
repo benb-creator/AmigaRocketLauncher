@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use arl_model::{BrowserState, EntryId, GameKey, Timestamp, TitleKey};
+use arl_model::{BrowserState, EntryId, GameKey, SettingKey, SettingValue, Timestamp, TitleKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -109,6 +109,9 @@ pub struct UserData {
     /// The chosen variant, in the caller's text form.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chosen: Option<String>,
+    /// The user's emulator settings of each copy that has some, by the copy in the form of `chosen`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub settings: Vec<(String, Vec<(SettingKey, SettingValue)>)>,
 }
 
 impl UserData {
@@ -289,6 +292,10 @@ mod tests {
             last_played: Some(Timestamp(1_765_843_200)),
             added: Some(Timestamp(1_700_000_000)),
             chosen: Some("Amiga/Turrican II (1991)".into()),
+            settings: vec![(
+                "Amiga/Turrican II (1991)".into(),
+                vec![(SettingKey::FastFloppy, SettingValue::Flag(true))],
+            )],
         };
         file.set(&turrican, data.clone());
         file.set(

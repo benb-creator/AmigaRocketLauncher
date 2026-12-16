@@ -10,9 +10,9 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use arl_model::{
-    Game, GameChange, GameId, GameKey, GameRow, KnownId, Media, RelPath, ScanUpdate, ScannedGame,
-    Source, SourceFailure, SourceId, SourceKind, SourceState, Timestamp, TitleKey, VariantId,
-    VariantRow,
+    EmulatorSettingsChange, Game, GameChange, GameId, GameKey, GameRow, KnownId, Media, RelPath,
+    ScanUpdate, ScannedGame, SettingKey, SettingOrigin, SettingValue, Source, SourceFailure,
+    SourceId, SourceKind, SourceState, Timestamp, TitleKey, Variant, VariantId, VariantRow,
 };
 use arl_observable::{List, ListChange, Observable, TurnKey};
 use arl_store::db::Fingerprints;
@@ -117,6 +117,8 @@ pub(crate) struct LibrarySync {
     writes: RefCell<HashMap<SourceId, u32>>,
     /// Games whose user data changed in this turn: their rows and Pegasus blocks are written at its end.
     changed: RefCell<Vec<Rc<Game>>>,
+    /// Copies whose user's settings changed in this turn: their layers are stored at its end.
+    settings: RefCell<Vec<Rc<Variant>>>,
     /// Games with new copies on writable sources: their Pegasus blocks are written at the end of the turn.
     found: RefCell<Vec<Rc<Game>>>,
     this: Weak<LibrarySync>,
@@ -130,6 +132,7 @@ impl LibrarySync {
             scans: RefCell::new(HashMap::new()),
             writes: RefCell::new(HashMap::new()),
             changed: RefCell::new(Vec::new()),
+            settings: RefCell::new(Vec::new()),
             found: RefCell::new(Vec::new()),
             this: this.clone(),
         });
@@ -453,6 +456,14 @@ impl LibrarySync {
             if let Some(restored) = &known.restored {
                 embedded_ids.extend(restored.ids.iter().cloned());
             }
+            // The user's settings of a copy found again stay; a new copy gets those of its Pegasus block.
+            let settings = match (&old, &known.restored) {
+                (Some((_, variant)), _) => variant.settings().layers(),
+                (None, Some(restored)) => {
+                    restored.settings(&Block::names(&game.folder, &game.media))
+                }
+                (None, None) => Vec::new(),
+            };
             media.push((
                 id,
                 FoundMedia {
@@ -470,8 +481,7 @@ impl LibrarySync {
                 licence: None,
                 hashes_known: false,
                 embedded_ids,
-                // The user's settings of a copy found again stay.
-                settings: old.map_or_else(Vec::new, |(_, variant)| variant.settings().layers()),
+                settings,
             };
             let (owner, copy) = library.add(variant.clone(), row);
             variants.push((*owner.id(), variant));
@@ -580,6 +590,36 @@ impl LibrarySync {
                 sync.flush_later();
             }
         });
+        for variant in game.variants().snapshot() {
+            self.watch_settings(game, &variant);
+        }
+        let (this, weak) = (self.this.clone(), Rc::downgrade(game));
+        game.variants().changed().attach(move |change| {
+            if let (ListChange::Inserted { item, .. }, Some(sync), Some(game)) =
+                (change, this.upgrade(), weak.upgrade())
+            {
+                sync.watch_settings(&game, item);
+            }
+        });
+    }
+
+    /// Stores the user's settings of a copy when they change: in the database, and in the game's Pegasus
+    /// block, so that they come back with the copy on another device.
+    fn watch_settings(&self, game: &Rc<Game>, variant: &Rc<Variant>) {
+        let (this, game, weak) = (
+            self.this.clone(),
+            Rc::downgrade(game),
+            Rc::downgrade(variant),
+        );
+        variant.settings().changed().attach(move |change| {
+            if let (EmulatorSettingsChange::User, Some(sync), Some(game), Some(variant)) =
+                (change, this.upgrade(), game.upgrade(), weak.upgrade())
+            {
+                sync.settings.borrow_mut().push(variant);
+                sync.changed.borrow_mut().push(game);
+                sync.flush_later();
+            }
+        });
     }
 
     fn flush_later(&self) {
@@ -600,6 +640,16 @@ impl LibrarySync {
             rows.sort_by_key(|row| row.id);
             rows.dedup_by_key(|row| row.id);
             self.ctx.db.write(move |db| db.set_games(&rows));
+        }
+        let mut settings: Vec<_> = (self.settings.take().iter())
+            .map(|variant| (*variant.id(), variant.settings().layers()))
+            .collect();
+        if !settings.is_empty() {
+            settings.sort_by_key(|(id, _)| *id);
+            settings.dedup_by_key(|(id, _)| *id);
+            self.ctx
+                .db
+                .write(move |db| db.set_variant_settings(&settings));
         }
         let mut games = self.found.take();
         games.extend(changed);
@@ -624,6 +674,11 @@ impl LibrarySync {
                     .first()
                     .filter(|_| row.chosen == Some(*variant.id()))
                     .cloned();
+                let overrides = variant.settings().overrides();
+                let settings = names
+                    .first()
+                    .filter(|_| !overrides.is_empty())
+                    .map(|name| (name.clone(), overrides));
                 let list = &mut blocks
                     .entry(variant.source().clone())
                     .or_insert_with(|| (root, Vec::new()))
@@ -635,6 +690,7 @@ impl LibrarySync {
                     Some(block) => {
                         block.files.extend(names);
                         block.data.chosen = chosen.or(block.data.chosen.take());
+                        block.data.settings.extend(settings);
                     }
                     None => list.push(Block {
                         game: row.id,
@@ -647,6 +703,7 @@ impl LibrarySync {
                             last_played: row.last_played,
                             added: Some(row.added),
                             chosen,
+                            settings: settings.into_iter().collect(),
                         },
                     }),
                 }
@@ -798,6 +855,17 @@ impl Restored {
             chosen,
             ids: group.known_ids(),
         })
+    }
+
+    /// The user's settings of the copy with these files, as its layers.
+    fn settings(&self, names: &[String]) -> Vec<(SettingOrigin, Vec<(SettingKey, SettingValue)>)> {
+        let Some(first) = names.first().map(|name| RelPath::new(name)) else {
+            return Vec::new();
+        };
+        (self.data.settings.iter())
+            .find(|(copy, _)| RelPath::new(copy) == first)
+            .map(|(_, values)| vec![(SettingOrigin::User, values.clone())])
+            .unwrap_or_default()
     }
 
     /// Adds the user's data to a game's row: every copy's block holds the game's data, so the
@@ -1021,7 +1089,7 @@ mod tests {
     }
 
     #[test]
-    fn a_block_restores_title_data_and_choice() {
+    fn a_block_restores_title_data_choice_and_settings() {
         let home = TestHome::new("sync-restore");
         fs::create_dir_all(home.path().join("Games")).unwrap();
         Block::write(
@@ -1033,6 +1101,10 @@ mod tests {
                     last_played: Some(Timestamp(1_767_000_000)),
                     added: Some(Timestamp(1_700_000_000)),
                     chosen: Some("Delta-1.adf".into()),
+                    settings: vec![(
+                        "Delta-1.adf".into(),
+                        vec![(SettingKey::Jit, SettingValue::Flag(true))],
+                    )],
                 },
                 ..block(1, "Games", &["Delta-1.adf", "Delta-2.adf"], true)
             }],
@@ -1053,6 +1125,15 @@ mod tests {
         let restored = Restored::read(&mut HashMap::new(), home.path(), &game).unwrap();
         assert_eq!(restored.title, "Delta");
         assert!(restored.chosen);
+        let names = Block::names(&game.folder, &game.media);
+        assert_eq!(
+            restored.settings(&names),
+            [(
+                SettingOrigin::User,
+                vec![(SettingKey::Jit, SettingValue::Flag(true))]
+            )]
+        );
+        assert!(restored.settings(&names[1..]).is_empty());
 
         let mut row = GameRow {
             id: GameId(1),

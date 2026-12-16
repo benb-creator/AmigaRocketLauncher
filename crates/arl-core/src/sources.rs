@@ -508,7 +508,7 @@ mod tests {
 
     use arl_model::{
         Disk, DiskImage, FileRef, FloppySet, Game, Hashes, Kind, Media, ParsedName, RelPath,
-        ScanUpdate, ScannedGame, SourceState, VariantId,
+        ScanUpdate, ScannedGame, SettingKey, SettingValue, SourceState, VariantId,
     };
     use arl_platform::FakePlatform;
     use arl_store::CacheDb;
@@ -846,15 +846,24 @@ mod tests {
     }
 
     #[test]
-    fn a_new_run_restores_favourites_and_play_data() {
+    fn a_new_run_restores_favourites_play_data_and_settings() {
         let world = World::new("sources-restore");
         let played = Some(Timestamp(1_767_000_000));
+        let jit = (SettingKey::Jit, SettingValue::Flag(true));
         let (app, _) = world.start(vec![world.volume()], found(), &Gate::opened());
         pump_until_written(&app);
         let alpha = game(&app, "Alpha");
         alpha.set_favourite(true);
         alpha.set_play_count(3);
         alpha.set_last_played(played);
+        let settings = alpha.chosen().unwrap().settings().clone();
+        settings.set_override(jit.0, jit.1);
+        app.pump(Duration::ZERO);
+        pump_until(&app, || {
+            !app.sources()
+                .sync
+                .is_writing(alpha.chosen().unwrap().source())
+        });
         app.shutdown();
         drop(app);
         let check = |app: &App| {
@@ -863,8 +872,10 @@ mod tests {
             assert!(alpha.favourite());
             assert_eq!(alpha.play_count(), 3);
             assert_eq!(alpha.last_played(), played);
+            assert_eq!(alpha.chosen().unwrap().settings().overrides(), [jit]);
             assert!(!beta.favourite());
             assert_eq!(beta.play_count(), 0);
+            assert!(beta.chosen().unwrap().settings().overrides().is_empty());
         };
 
         // From the database: the games are there when start-up is done.

@@ -463,10 +463,21 @@ impl Group {
         self.set_list("x-arl-sha1", &lines);
     }
 
-    /// The user data from `x-arl-favourite`, `x-arl-played`, `x-arl-last-played`, `x-arl-added`
-    /// and `x-arl-chosen`.
+    /// The user data from `x-arl-favourite`, `x-arl-played`, `x-arl-last-played`, `x-arl-added`,
+    /// `x-arl-chosen` and `x-arl-emu-user` (a line per copy: "Disk 1.adf: " and the settings as JSON); lines
+    /// that cannot be read are left out.
     pub fn user_data(&self) -> UserData {
         let time = |key| self.text(key).and_then(|text| UtcTime::parse(&text));
+        let settings = self
+            .list("x-arl-emu-user")
+            .into_iter()
+            .filter_map(|line| {
+                // The JSON has no ": ", a file name may.
+                let (copy, json) = line.rsplit_once(": ")?;
+                let values: Vec<_> = serde_json::from_str(json).ok()?;
+                (!values.is_empty()).then(|| (copy.to_owned(), values))
+            })
+            .collect();
         UserData {
             favourite: self.text("x-arl-favourite").is_some_and(|text| {
                 matches!(text.to_ascii_lowercase().as_str(), "yes" | "true" | "1")
@@ -478,6 +489,7 @@ impl Group {
             last_played: time("x-arl-last-played"),
             added: time("x-arl-added"),
             chosen: self.text("x-arl-chosen"),
+            settings,
         }
     }
 
@@ -508,6 +520,13 @@ impl Group {
             }
         }
         self.set_text("x-arl-chosen", data.chosen.as_deref().unwrap_or_default());
+        let settings: Vec<String> = (data.settings.iter())
+            .filter_map(|(copy, values)| {
+                let json = serde_json::to_string(values).ok()?;
+                Some(format!("{copy}: {json}"))
+            })
+            .collect();
+        self.set_list("x-arl-emu-user", &settings);
     }
 
     /// The date of the last metadata fetch (`x-arl-fetched`).
@@ -621,6 +640,8 @@ impl UtcTime {
 #[cfg(test)]
 mod tests {
     use std::fs;
+
+    use arl_model::{AmigaModel, SettingKey, SettingValue};
 
     use super::*;
     use crate::safe_file::TempFolder;
@@ -935,11 +956,22 @@ x-arl-favourite: yes\r
             last_played: Some(Timestamp(951_827_696)),
             added: Some(Timestamp(-86_399)),
             chosen: Some("Disk 1.adf".into()),
+            settings: vec![
+                (
+                    "Disk: 1.adf".into(),
+                    vec![(SettingKey::Model, SettingValue::Model(AmigaModel::A1200))],
+                ),
+                (
+                    "Game.lha".into(),
+                    vec![(SettingKey::Jit, SettingValue::Flag(true))],
+                ),
+            ],
         };
         let mut file = PegasusFile::new();
         file.add_game("A").set_user_data(&data);
         let text = file.to_string();
         assert!(text.contains("x-arl-last-played: 2000-02-29T12:34:56Z\n"));
+        assert!(text.contains("\n  Disk: 1.adf: [[\"Model\",{\"Model\":\"A1200\"}]]\n"));
         assert!(text.contains("x-arl-added: 1969-12-31T00:00:01Z\n"));
         let mut file = PegasusFile::parse(&text);
         let game = file.games_mut().next().unwrap();

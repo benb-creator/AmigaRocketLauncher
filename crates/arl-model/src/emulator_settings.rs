@@ -23,10 +23,12 @@ pub struct EmulatorSettings {
     changed: Notifier<EmulatorSettingsChange>,
 }
 
-/// A change of an `EmulatorSettings`: the value or the origin of one key.
+/// A change of an `EmulatorSettings`: the value or the origin of one key, or the user's layer, which is
+/// stored with the game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EmulatorSettingsChange {
     Value(SettingKey),
+    User,
 }
 
 impl EmulatorSettings {
@@ -222,10 +224,19 @@ impl EmulatorSettings {
         })
     }
 
-    /// Changes the layers and notifies each key whose value or origin changed.
+    /// The user's values.
+    pub fn overrides(&self) -> Vec<(SettingKey, SettingValue)> {
+        match self.layers.borrow().first() {
+            Some((SettingOrigin::User, values)) => values.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Changes the layers and notifies each key whose value or origin changed, then a change of the
+    /// user's layer.
     fn change(&self, edit: impl FnOnce(&mut Vec<Layer>)) {
         let state = || Self::KEYS.map(|key| (self.value(key), self.origin(key)));
-        let before = state();
+        let (before, user) = (state(), self.overrides());
         {
             let mut layers = self.layers.borrow_mut();
             edit(&mut layers);
@@ -236,6 +247,9 @@ impl EmulatorSettings {
             if before != after {
                 self.changed.emit(EmulatorSettingsChange::Value(key));
             }
+        }
+        if self.overrides() != user {
+            self.changed.emit(EmulatorSettingsChange::User);
         }
     }
 
@@ -331,11 +345,16 @@ mod tests {
         SettingOrigin::GameDatabase(ProviderId(provider.into()))
     }
 
+    /// The keys whose value or origin changed.
     fn record(settings: &EmulatorSettings) -> (Rc<RefCell<Vec<SettingKey>>>, Subscription) {
         let log = Rc::new(RefCell::new(Vec::new()));
         let subscription = settings.changed().subscribe({
             let log = log.clone();
-            move |EmulatorSettingsChange::Value(key)| log.borrow_mut().push(*key)
+            move |change| {
+                if let EmulatorSettingsChange::Value(key) = change {
+                    log.borrow_mut().push(*key)
+                }
+            }
         });
         (log, subscription)
     }
@@ -466,9 +485,19 @@ mod tests {
             vec![(SettingKey::Model, V::Model(AmigaModel::A500))],
         )]);
         let (log, _subscription) = record(&settings);
+        let users = Rc::new(RefCell::new(0));
+        let _users = settings.changed().subscribe({
+            let users = users.clone();
+            move |change| *users.borrow_mut() += u32::from(*change == EmulatorSettingsChange::User)
+        });
 
         settings.set_override(SettingKey::Model, V::Model(AmigaModel::A1200));
         assert_eq!(settings.origin(SettingKey::Model), SettingOrigin::User);
+        assert_eq!(
+            settings.overrides(),
+            [(SettingKey::Model, V::Model(AmigaModel::A1200))]
+        );
+        assert_eq!(*users.borrow(), 1);
         // The preset of the new model changes what no layer answers.
         for key in [
             SettingKey::Model,
@@ -486,6 +515,7 @@ mod tests {
         settings.set_override(SettingKey::Model, V::Model(AmigaModel::A1200));
         settings.set_override(SettingKey::Jit, V::Megabytes(4));
         assert!(log.borrow().is_empty());
+        assert_eq!(*users.borrow(), 1, "the user's layer is the same");
         assert_eq!(settings.value(SettingKey::Jit), V::Flag(false));
 
         settings.set_override(SettingKey::Jit, V::Flag(true));
@@ -517,6 +547,11 @@ mod tests {
         );
         settings.reset(SettingKey::Jit);
         assert_eq!(log.borrow().len(), 2);
+        assert!(settings.overrides().is_empty());
+        // Set Model, Jit, Video; reset Model and all.
+        assert_eq!(*users.borrow(), 5);
+        settings.set_layer(database("whdload"), vec![(SettingKey::Jit, V::Flag(true))]);
+        assert_eq!(*users.borrow(), 5, "another layer");
     }
 
     #[test]
