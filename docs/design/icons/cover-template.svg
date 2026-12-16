@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="600" viewBox="0 0 240 300">
+<title>Generated cover</title>
+<desc>Cover for a game without an image, on a 240x300 grid (scale to the thumbnail size). Numbers in the comments are on this grid.</desc>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#822B2B"/><stop offset="1" stop-color="#32111E"/></linearGradient><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="0" y1="117" x2="0" y2="157"><stop offset="0" stop-color="#FFF"/><stop offset="1" stop-color="#000"/></linearGradient><linearGradient id="scrim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0.4"/><stop offset="1" stop-color="#000" stop-opacity="0"/></linearGradient><mask id="pic" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="300"><rect width="240" height="157" fill="url(#fade)"/></mask><clipPath id="clip"><rect width="240" height="300" rx="6.67"/></clipPath></defs>
+<g clip-path="url(#clip)">
+<!-- 1 background: top colour (y 0) to bottom colour (y 300) -->
+<rect width="240" height="300" fill="url(#bg)"/>
+<!-- 2 picture: motif 3 of 4, mirrored: 0; opaque down to y 117, gone at y 157 (10 above the title, at most 204) -->
+<g mask="url(#pic)"><rect x="90" y="40" width="60" height="12" fill="#E29450" opacity="1.00"/>
+<rect x="66" y="62" width="108" height="14" fill="#E29450" opacity="0.80"/>
+<rect x="40" y="86" width="160" height="16" fill="#E29450" opacity="0.60"/>
+<rect x="12" y="112" width="216" height="18" fill="#E29450" opacity="0.40"/></g>
+<!-- 3 top shade: black, 40 % at y 0 to 0 % at y 60 -->
+<rect width="240" height="60" fill="url(#scrim)"/>
+<!-- 4 label (main genre): Inter SemiBold 12, upper case, letter-spacing 1.2, 80 %; baseline 32 -->
+<text x="18" y="32" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="12" font-weight="600" letter-spacing="1.2" fill="#EBEBEB" opacity="0.80">SHOOTER</text>
+<!-- 5 title: Barlow Condensed SemiBold, upper case, size 52, line 47; last baseline 250 -->
+<text x="18" y="203" font-family="'Barlow Condensed','Arial Narrow',sans-serif" font-size="52" font-weight="600" fill="#EBEBEB">NEBULA</text>
+<text x="18" y="250" font-family="'Barlow Condensed','Arial Narrow',sans-serif" font-size="52" font-weight="600" fill="#EBEBEB">RUN</text>
+<!-- 6 credit: rule 24x2 in the art colour at y 262; year and publisher, Inter SemiBold 13, upper case, letter-spacing 0.8, 80 %; baseline 284 -->
+<rect x="18" y="262" width="24" height="2" fill="#E29450"/>
+<text x="18" y="284" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="13" font-weight="600" letter-spacing="0.8" fill="#EBEBEB" opacity="0.80">1991 · ORBIT WORKS</text>
+</g>
+<!-- 7 edge: white 10 %, 1 wide, inside -->
+<rect x="0.5" y="0.5" width="239" height="299" rx="6.17" fill="none" stroke="#FFFFFF" stroke-opacity="0.10"/>
+</svg>

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<title>Amiga Rocket Launcher</title>
+<desc>App icon, 64 px and larger. A rocket lifts off in a dark cinema; its exhaust is a projector beam cut into raster bars.</desc>
+<defs>
+<linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262938"/><stop offset="0.55" stop-color="#14151C"/><stop offset="1" stop-color="#0D0E13"/></linearGradient>
+<radialGradient id="glow" cx="256" cy="400" r="270" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#EB8A1E" stop-opacity="0.50"/><stop offset="0.55" stop-color="#C2452F" stop-opacity="0.16"/><stop offset="1" stop-color="#C2452F" stop-opacity="0"/></radialGradient>
+<linearGradient id="window" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4B8FE0"/><stop offset="1" stop-color="#0055AA"/></linearGradient>
+<clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
+<clipPath id="body"><path d="M256 52C298 94 316 150 316 206C316 240 308 268 298 292H214C204 268 196 240 196 206C196 150 214 94 256 52Z"/></clipPath>
+</defs>
+<g clip-path="url(#tile)">
+<rect width="512" height="512" fill="url(#night)"/>
+<rect width="512" height="512" fill="url(#glow)"/>
+<g fill="#EBEBEB">
+<circle cx="92" cy="128" r="5" opacity="0.8"/><circle cx="418" cy="92" r="6" opacity="0.9"/><circle cx="436" cy="236" r="4" opacity="0.6"/>
+<circle cx="72" cy="262" r="4" opacity="0.5"/><circle cx="148" cy="60" r="3" opacity="0.6"/><circle cx="364" cy="170" r="3" opacity="0.5"/>
+</g>
+<!-- exhaust: a beam that widens by 0.64 per unit from y 262, cut into raster bars -->
+<path d="M229 306H283L302 336H210Z" fill="#FFD75E"/>
+<path d="M202 348H310L330 380H182Z" fill="#FFAE2B"/>
+<path d="M172 396H340L358 424H154Z" fill="#EB8A1E"/>
+<path d="M142 444H370L384 466H128Z" fill="#E5604F" opacity="0.92"/>
+<path d="M114 490H398L412 512H100Z" fill="#B8437A" opacity="0.80"/>
+<!-- fins -->
+<path d="M204 218C166 240 146 280 144 330L212 296Z" fill="#EB8A1E"/>
+<path d="M308 218C346 240 366 280 368 330L300 296Z" fill="#C8700F"/>
+<!-- nozzle -->
+<path d="M226 290H286L278 306H234Z" fill="#70758A"/>
+<!-- body, lit from the left -->
+<g clip-path="url(#body)">
+<rect x="190" y="40" width="132" height="260" fill="#EBEBEB"/>
+<rect x="256" y="40" width="70" height="260" fill="#BFC3CF"/>
+<rect x="190" y="40" width="132" height="76" fill="#EB8A1E"/>
+<rect x="256" y="40" width="70" height="76" fill="#C8700F"/>
+</g>
+<!-- window -->
+<circle cx="256" cy="184" r="34" fill="#1C1E28"/>
+<circle cx="256" cy="184" r="23" fill="url(#window)"/>
+<path d="M241 178A16 16 0 0 1 256 168" fill="none" stroke="#EBEBEB" stroke-width="6" stroke-linecap="round" opacity="0.85"/>
+<!-- middle fin -->
+<path d="M256 232C264 232 268 240 268 250V304H244V250C244 240 248 232 256 232Z" fill="#EB8A1E"/>
+</g>
+</svg>

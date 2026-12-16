@@ -63,7 +63,7 @@ Bundled files: `Inter-Regular.ttf`, `Inter-SemiBold.ttf`, `BarlowCondensed-SemiB
 - The design canvas is 1080 units high. `scale = window height / 1080`; width = window width / scale, limited to 1440–2520 units (4:3 to 21:9), letterboxed outside that. Text is rasterised at the real pixel size.
 - At 1280×720 (THEA1200, THEA500 Mini) everything is ×0.667: tile 144×180 px, smallest text 16 px, the same 7 columns. Smallest window: 960×540.
 - Safe margins: 96 left and right, 54 top and bottom. Backdrops and the grid's last row bleed to the edges; text and focusable items stay inside. Setting "Screen fit" shrinks the whole UI by 0–5 % for TVs that overscan.
-- Spacing steps: 8, 16, 24, 36, 48, 96. Corner radius: 6 (covers, thumbnails), 12 (buttons, rows, cards), 24 (dialogs), full (chips, switch).
+- Spacing steps: 8, 16, 24, 36, 48, 96. Corner radius: 6 (covers, thumbnails), 12 (buttons, rows, cards), 24 (dialogs), full (chips, switch, top-bar items). Every element, the focus ring and the glow: `icons/README.md` 6.
 
 ### 1.4 Cover tile and grid
 
@@ -74,7 +74,7 @@ Bundled files: `Inter-Regular.ttf`, `Inter-SemiBold.ttf`, `BarlowCondensed-SemiB
 | Columns | `floor((width − 192 + 36) / 252)`, max 9: 7 at 16:9, 6 at 16:10, 5 at 4:3. The grid block is centred |
 | Rows | First row at y 250. Two full rows, the third peeks (75 % visible) under a bottom fade |
 | Cover fit | Aspect 0.72–0.89: fill the tile, crop the overflow (≤ 5.5 % per side). Anything else (e.g. square CD32 covers): whole cover centred on a blurred, darkened copy of itself |
-| No cover | Fallback chain: box front → other image from the archive → generated cover: first screenshot in the upper 60 % with the title below, or, with no image at all, the title (display-m, centred, max 4 lines) on a `surface` plate with a thin frame |
+| No cover | Fallback chain: box front → other image from the archive → generated cover, laid out like a film poster: the first screenshot or, with no image at all, a drawn motif in the colours of the genre on top, the title below, then year and publisher. Exact layout: `icons/README.md` 5 |
 | Thumbnails | Pre-composed once per image, with the corners and the blurred fill baked in, in three sizes: 160×200, 240×300, 480×600. The grid uses the smallest size that covers a focused tile (720p: 160×200; 1080p: 240×300; above 1350 px height: 480×600); Details and launch use the next size up. One texture per tile |
 | Online badge | Disc 40, `bg` at 88 %, white cloud; 8 inside the top-right corner (section 3). The only thing ever drawn on a cover |
 | Option "Titles under covers" | One line under each tile (meta, centred, ellipsis); row pitch becomes 350 |
@@ -102,8 +102,8 @@ After 20 s without input in the Library, unfocused tiles dim to 55 %; any input 
 
 ### 1.7 Icons, hints, sound
 
-- Icons: one set of simple filled shapes, 32 box, drawn as textures (menu, search, sliders, dots, play, star, cloud, arrow down, folder, USB, tick, warning).
-- **Hint bar:** bottom left, meta size, `text-dim`: button glyph + word for the actions of the focused element. Glyphs follow the device used last (THEGAMEPAD letters, Xbox glyphs, key caps). One hint bar for the whole screen; overlays replace its content.
+- Icons: one set of outline icons on a 24 grid, drawn 36 high as tinted textures (28 in text lines, chips and badges; 96 in empty states). Files, names and uses: `icons/README.md`.
+- **Hint bar:** bottom left, meta size, `text-dim`: button glyph + word for the actions of the focused element. Glyphs follow the device used last (THEGAMEPAD, Xbox-style pad, key caps; `icons/README.md` 3). One hint bar for the whole screen; overlays replace its content.
 - Sound: four short UI sounds (move, select, back, launch), quiet, on by default, switchable in Settings.
 
 ## 2. Screens and navigation
@@ -131,7 +131,7 @@ On top of any screen: toasts, dialogs, the index bar.
 
 | Area | y | Content |
 |---|---|---|
-| Top bar | 54–118 | Left: Browse-by button (menu icon + path, e.g. "Genres › Shooter"). Right, from the edge inwards: Menu, Search, View (with the number of active filters in an amber disc), switch "Local \| Local + Online", activity indicator (only while something runs). Items are 64 high, no fill until focused |
+| Top bar | 54–118 | Left: Browse-by button (`browse` icon + path, e.g. "Genres › Shooter"). Right, from the edge inwards: Menu, Search, View (with the number of active filters in an amber disc), switch "Local \| Local + Online", activity indicator (only while something runs). Items are 64 high, no fill until focused |
 | Marquee | 134–228 | Focused item: title (display-l), below it one fact line (label, `text-dim`): `year · genre path · publisher`; for online games it starts with a cloud icon and `Online · source · size`. Right-aligned: number of games in this view. For a category tile: its name and `n games · m sub-categories` |
 | Grid | 250– | Tiles of the current node; tiles are clipped at y 226 so scrolled rows vanish completely above. The glow is not clipped; it lies under the marquee text |
 | Hint bar | 1002–1034 | Over a fade to `bg` that starts at y 930 |
@@ -544,7 +544,7 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 
 ## 9. Mockups
 
-Static SVG, 1920×1080, in `docs/design/ux/`. Game names and covers are invented placeholders. The files name the real fonts first; without them installed, a system font is used and titles look wider than designed.
+Static SVG, 1920×1080, in `docs/design/ux/`. Game names and covers are invented placeholders. The mockups are older than the icon set: icons, hint glyphs, the Browse-by icon and generated covers follow `docs/design/icons/` (see `icons/usage.svg`). The files name the real fonts first; without them installed, a system font is used and titles look wider than designed.
 
 Not verified: the files were checked for layout only with a simplified raster render (flat colours instead of gradients, a substitute font). How gradients, glow and the real fonts look in a browser was not checked.
 
