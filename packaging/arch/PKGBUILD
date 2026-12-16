@@ -1,0 +1,27 @@
+# Amiga Rocket Launcher for Arch Linux and Manjaro. `tools/package.py pacman` builds the program, stages the install
+# tree (packaging/README.md: that of the tar package, in /opt/amiga-rocket-launcher) and runs makepkg with this file,
+# which packs the tree: ARL_STAGE names it, ARL_VERSION gives the version.
+pkgname=arl
+pkgver=${ARL_VERSION}
+pkgrel=1
+pkgdesc='Finds and plays Amiga games with the Amiberry emulator'
+arch=('x86_64' 'aarch64')
+url='https://github.com/benb-creator/AmigaRocketLauncher'
+# ARL and the parts it carries (Amiberry, host-quit, SDL, fonts, data, Rust crates); their licence files and what
+# each covers: /usr/share/licenses/arl/THIRD-PARTY.txt.
+license=('EUPL-1.2' 'GPL-3.0-only' 'GPL-3.0-or-later' 'Zlib' 'MIT' 'Apache-2.0' 'BSD-2-Clause' 'BSD-3-Clause' 'ISC'
+         'OFL-1.1' 'CC0-1.0')
+# What the program's SDL loads at run time: ALSA, udev (pads), KMS/DRM with GBM, EGL and GLES. What Amiberry's
+# AppImage takes from the system: OpenGL, ALSA, D-Bus, the Wayland client.
+depends=('glibc' 'gcc-libs' 'alsa-lib' 'systemd-libs' 'libdrm' 'mesa' 'libglvnd' 'dbus' 'wayland'
+         'hicolor-icon-theme')
+optdepends=('libpulse: sound through PulseAudio'
+            'pipewire: sound through PipeWire'
+            'libdecor: window decorations on Wayland')
+# The tree as staged: nothing stripped, removed or compressed.
+options=('!strip' '!debug' 'libtool' 'staticlibs' 'emptydirs' '!zipman' '!purge')
+
+package() {
+  # Not -a: the files belong to root in the package, whoever staged them.
+  cp -dR --preserve=mode,timestamps "${ARL_STAGE:?set by tools/package.py pacman}"/. "${pkgdir}"/
+}

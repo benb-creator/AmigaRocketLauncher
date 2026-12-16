@@ -5,6 +5,8 @@ Amiberry, the data snapshots and the licence files, as one of
   deb  --arch arm64|amd64 --dist bookworm|trixie
                               Raspberry Pi OS and Debian: .deb to /opt/amiga-rocket-launcher
   tar  --arch x86_64|aarch64  other Linux: .tar.gz, and the same as a portable folder
+  pacman --arch x86_64|aarch64
+                              Arch Linux and Manjaro: .pkg.tar.zst to /opt/amiga-rocket-launcher (makepkg)
   zip                         Windows x64: .zip, and the same as a portable folder
   mac                         macOS arm64: Amiga Rocket Launcher.app in a .dmg
 
@@ -256,7 +258,8 @@ class Package:
     @staticmethod
     def of(arguments, pins: dict, cargo: Cargo) -> "Package":
         kinds = {"deb": (DebPackage, ["arm64", "amd64"]), "tar": (TarPackage, ["x86_64", "aarch64"]),
-                 "zip": (ZipPackage, ["x64"]), "mac": (MacPackage, ["arm64"])}
+                 "pacman": (PacmanPackage, ["x86_64", "aarch64"]), "zip": (ZipPackage, ["x64"]),
+                 "mac": (MacPackage, ["arm64"])}
         kind, architectures = kinds[arguments.kind]
         arch = arguments.arch or architectures[0]
         if arch not in architectures:
@@ -370,6 +373,26 @@ class LinuxPackage(Package):
                           'exec "$(dirname "$0")/usr/bin/amiberry" "$@"\n')
         script.chmod(0o755)
 
+    def place(self, places: dict):
+        """Copies files to their places below the stage."""
+        for source, place in places.items():
+            (self.stage / place).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, self.stage / place)
+
+    def add_menu_entry(self):
+        """For the packages that install the tree to /opt: the link /usr/bin/arl, the desktop entry and the app icon."""
+        name = self.pins["name"]
+        places = {
+            PACKAGING / "linux" / "amiga-rocket-launcher.desktop": f"usr/share/applications/{name}.desktop",
+            REPOSITORY / "docs/design/icons/app-icon.svg": f"usr/share/icons/hicolor/scalable/apps/{name}.svg",
+        }
+        for icon in ICONS.glob("app-icon-*.png"):
+            size = icon.stem.rsplit("-", 1)[1]
+            places[icon] = f"usr/share/icons/hicolor/{size}x{size}/apps/{name}.png"
+        self.place(places)
+        (self.stage / "usr/bin").mkdir(parents=True)
+        (self.stage / "usr/bin/arl").symlink_to(f"/opt/{name}/arl")
+
 
 class DebPackage(LinuxPackage):
     """Raspberry Pi OS and Debian of one release (bookworm, trixie): the tree in /opt/amiga-rocket-launcher with the
@@ -409,25 +432,16 @@ class DebPackage(LinuxPackage):
     def archive(self) -> list:
         name = self.pins["name"]
         linux = PACKAGING / "linux"
-        places = {
-            linux / "amiga-rocket-launcher.desktop": f"usr/share/applications/{name}.desktop",
+        self.add_menu_entry()
+        self.place({
             linux / "arl-kiosk@.service": "usr/lib/systemd/system/arl-kiosk@.service",
             linux / "50-arl-kiosk.rules": "usr/share/polkit-1/rules.d/50-arl-kiosk.rules",
             linux / "README.md": f"usr/share/doc/{name}/README.kiosk.md",
-            REPOSITORY / "docs/design/icons/app-icon.svg": f"usr/share/icons/hicolor/scalable/apps/{name}.svg",
-        }
-        for icon in ICONS.glob("app-icon-*.png"):
-            size = icon.stem.rsplit("-", 1)[1]
-            places[icon] = f"usr/share/icons/hicolor/{size}x{size}/apps/{name}.png"
-        for source, place in places.items():
-            (self.stage / place).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, self.stage / place)
+        })
         (self.stage / f"usr/share/doc/{name}/copyright").write_text(
             (REPOSITORY / "LICENSE").read_text(encoding="utf-8")
             + f"\n\nThe parts of other authors and their licences: /opt/{name}/licences/THIRD-PARTY.txt\n",
             encoding="utf-8")
-        (self.stage / "usr/bin").mkdir(parents=True)
-        (self.stage / "usr/bin/arl").symlink_to(f"/opt/{name}/arl")
 
         files = sorted(path for path in self.stage.rglob("*") if path.is_file() and not path.is_symlink())
         control = fresh(self.stage / "DEBIAN")
@@ -463,8 +477,8 @@ class TarPackage(LinuxPackage):
     """Other Linux (glibc 2.35 or later, as Amiberry's AppImage): the tree in a .tar.gz with Amiberry's AppImage
     unpacked, so that it needs no FUSE; also as a portable folder (arl.portable)."""
 
-    def __init__(self, arguments, pins, cargo, arch):
-        super().__init__(arguments, pins, cargo, f"tar-{arch}")
+    def __init__(self, arguments, pins, cargo, arch, kind="tar"):
+        super().__init__(arguments, pins, cargo, f"{kind}-{arch}")
         self.arch = arch
         self.target = f"{arch}-unknown-linux-gnu"
         self.root = self.stage / pins["name"]
@@ -505,6 +519,35 @@ class TarPackage(LinuxPackage):
                     archive.addfile(marker)
             archives.append(path)
         return archives
+
+
+class PacmanPackage(TarPackage):
+    """Arch Linux and Manjaro: the tree of the tar package (Amiberry's AppImage unpacked) in /opt/amiga-rocket-launcher,
+    the link /usr/bin/arl, the desktop entry and the app icon, packed by makepkg with packaging/arch/PKGBUILD. Its
+    dependencies are Arch's packages; built on a current Arch, as the distribution is rolling."""
+
+    def __init__(self, arguments, pins, cargo, arch):
+        super().__init__(arguments, pins, cargo, arch, "pacman")
+        self.root = self.stage / "opt" / pins["name"]
+        self.program = self.root / "arl"
+
+    def archive(self) -> list:
+        self.add_menu_entry()
+        (self.stage / "usr/share/licenses").mkdir(parents=True)
+        (self.stage / "usr/share/licenses/arl").symlink_to(f"/opt/{self.pins['name']}/licences")
+        build = fresh(self.work / f"makepkg-{self.arch}")
+        shutil.copy2(PACKAGING / "arch" / "PKGBUILD", build / "PKGBUILD")
+        # pkgver takes no hyphen (0.2.0-beta.1 becomes 0.2.0_beta.1).
+        environment = {**os.environ, "ARL_STAGE": str(self.stage), "ARL_VERSION": self.cargo.version.replace("-", "_"),
+                       "PKGDEST": str(build), "BUILDDIR": str(build), "SRCDEST": str(build)}
+        command = ["makepkg", "--force", "--nodeps", "--noconfirm"]
+        if os.geteuid() == 0:
+            # makepkg does not run as root (in the workflow's container): as nobody, in a folder of its own.
+            shutil.chown(build, "nobody")
+            command = ["runuser", "-u", "nobody", "--", *command]
+        run(command, cwd=build, env=environment)
+        built = next(build.glob(f"arl-*-{self.arch}.pkg.tar.zst"))
+        return [Path(shutil.move(built, self.out / built.name))]
 
 
 class ZipPackage(Package):
@@ -662,8 +705,8 @@ class MacPackage(Package):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("kind", choices=["deb", "tar", "zip", "mac", "sources", "third-party"])
-    parser.add_argument("--arch", help="deb: arm64 (default) or amd64; tar: x86_64 (default) or aarch64")
+    parser.add_argument("kind", choices=["deb", "tar", "pacman", "zip", "mac", "sources", "third-party"])
+    parser.add_argument("--arch", help="deb: arm64 (default) or amd64; tar, pacman: x86_64 (default) or aarch64")
     parser.add_argument("--dist", help="deb: the Debian release, bookworm (default) or trixie")
     parser.add_argument("--target", help="third-party: the Rust target")
     parser.add_argument("--program", type=Path, help="this arl instead of a new build")

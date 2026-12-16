@@ -1,5 +1,6 @@
 # Builds the packages of packaging/README.md on each system's own runner: Linux in Debian bookworm and Ubuntu 22.04
-# containers (their glibc is the oldest the packages run on), Windows and macOS on their runners. Each package is
+# containers (their glibc is the oldest the packages run on) and in a current Arch Linux container (rolling), Windows
+# and macOS on their runners. Each package is
 # installed or unpacked and started once. A tag v* publishes them as a release, with the source archives of the GPL
 # programs they contain.
 #
@@ -100,6 +101,50 @@ jobs:
           name: arl-linux-${{ matrix.kind }}-${{ matrix.dist }}-${{ matrix.arch }}
           path: dist/*
 
+  # Arch Linux and Manjaro. Arch's official container image is x86_64 only, so aarch64 (Arch Linux ARM, Manjaro ARM) is
+  # not built here. makepkg (base-devel) runs as nobody (tools/package.py).
+  arch:
+    name: Linux pacman arch x86_64
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      # As the deb jobs; Arch's packages carry their headers.
+      - name: Build tools and SDL's development files
+        run: |
+          pacman -Syu --noconfirm --needed git zstd cmake python \
+            alsa-lib libpulse pipewire dbus systemd-libs \
+            libx11 libxext libxrandr libxcursor libxfixes libxi libxss libxtst \
+            libxkbcommon wayland wayland-protocols libdecor libdrm mesa libglvnd
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: archlinux-x86_64
+          cache-bin: "false"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Package
+        run: python tools/package.py pacman --arch x86_64 --work "$RUNNER_TEMP/packages" --out dist
+      # pacman installs the package's dependencies from Arch's repositories.
+      - name: Install and start
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          pacman -U --noconfirm dist/arl-*.pkg.tar.zst
+          arl --version
+          arl --help
+          arl --home "$(mktemp -d)" --verbose list
+          /opt/amiga-rocket-launcher/emulator/amiberry --dump-paths | grep '^data_dir=/opt/amiga-rocket-launcher/emulator/'
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: arl-linux-pacman-arch-x86_64
+          path: dist/*
+
   windows:
     name: Windows x64
     runs-on: windows-2025
@@ -156,7 +201,7 @@ jobs:
   release:
     name: Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, macos]
+    needs: [linux, arch, windows, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -180,4 +225,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --title "Amiga Rocket Launcher ${GITHUB_REF_NAME#v}" \
-            --notes "Packages for Raspberry Pi OS and Debian (.deb), other Linux (.tar.gz), Windows (.zip) and macOS (.dmg); the -portable archives run from a USB stick. The source archives are those of the GPL programs in the packages."
+            --notes "Packages for Raspberry Pi OS and Debian (.deb), Arch Linux and Manjaro (.pkg.tar.zst), other Linux (.tar.gz), Windows (.zip) and macOS (.dmg); the -portable archives run from a USB stick. The source archives are those of the GPL programs in the packages."

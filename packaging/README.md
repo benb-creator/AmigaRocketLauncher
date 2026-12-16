@@ -10,6 +10,7 @@ each system's own runner and publishes them for a tag `v*`.
 |---|---|---|---|
 | Raspberry Pi OS and Debian, arm64 | `amiga-rocket-launcher_<v>+bookworm_arm64.deb`, `…+trixie_arm64.deb` | the files of Amiberry's Debian package for the same release | Raspberry Pi 4 and 5 with Pi OS 64-bit (Lite or desktop), other arm64 boards with Debian 12 or 13 |
 | Debian, amd64 | `amiga-rocket-launcher_<v>+bookworm_amd64.deb`, `…+trixie_amd64.deb` | as above | Debian 12 or 13 |
+| Arch Linux and Manjaro, x86_64 | `arl-<v>-1-x86_64.pkg.tar.zst` | the AppImage, unpacked (as the tar package) | Arch Linux, current (rolling); Manjaro, whose stable branch follows Arch by some weeks (not verified) |
 | Other Linux, x86_64 | `amiga-rocket-launcher-<v>-linux-x86_64.tar.gz` | the AppImage, unpacked | glibc 2.35 or later (as Amiberry's AppImage) and libOpenGL (`libopengl0`); desktop libraries ALSA, D-Bus, Wayland client |
 | Windows x64 | `amiga-rocket-launcher-<v>-windows-x64.zip` | the portable zip | Windows 10 and 11, x64 |
 | macOS arm64 | `amiga-rocket-launcher-<v>-macos-arm64.dmg` | `Amiberry.app` of the disk image | macOS 11 or later on Apple silicon (Amiberry's own minimum not verified) |
@@ -61,6 +62,25 @@ snapshot and its own refreshed copy in the cache.
   arl-kiosk@pi`). Removal stops and disables it for every user; the group stays.
 - Version `<v>+<release>`: Amiberry's package depends on the library versions of one Debian release,
   so there is one package per release (Pi OS Bookworm: `+bookworm`; Trixie: `+trixie`).
+
+### Arch Linux and Manjaro (`.pkg.tar.zst`)
+
+Package `arl`, made by `makepkg` with `arch/PKGBUILD` from the tree that `tools/package.py` stages:
+
+| Path | What |
+|---|---|
+| `/opt/amiga-rocket-launcher/` | the tree, with `emulator/` as in the tar package (below) |
+| `/usr/bin/arl` | link to `/opt/amiga-rocket-launcher/arl` |
+| `/usr/share/applications/amiga-rocket-launcher.desktop`, `/usr/share/icons/hicolor/…` | menu entry and app icon, as in the `.deb` (pacman's hooks update the caches) |
+| `/usr/share/licenses/arl` | link to the tree's `licences/` |
+
+- `depends`: Arch's packages of what ARL's SDL loads at run time (`alsa-lib systemd-libs libdrm mesa
+  libglvnd`) and of what Amiberry's AppImage takes from the system (`libglvnd dbus wayland alsa-lib`);
+  `optdepends`: `libpulse`, `pipewire`, `libdecor`. `pacman -U` installs them from the repositories.
+- No kiosk service (that is the `.deb`'s, for Raspberry Pi OS).
+- Built on a current Arch Linux: the program needs that system's glibc or a later one.
+- aarch64 (Arch Linux ARM, Manjaro ARM): `tools/package.py pacman --arch aarch64` on such a machine;
+  not built by the workflow (Arch's official container image is x86_64 only) and not verified.
 
 ### Other Linux (`.tar.gz`)
 
@@ -122,6 +142,7 @@ K.3) and writes nothing to the computer. Unpack onto the stick:
 ```sh
 tools/package.py deb --arch arm64 --dist bookworm   # also: --arch amd64, --dist trixie
 tools/package.py tar --arch x86_64                  # writes the normal and the -portable archive
+tools/package.py pacman --arch x86_64               # Arch Linux, Manjaro
 tools/package.py zip                                # Windows; normal and -portable
 tools/package.py mac
 tools/package.py sources                            # the GPL source archives, for a release
@@ -150,6 +171,7 @@ built one instead), downloads Amiberry (checked against `packages.json`), stages
 |---|---|---|
 | `deb` | Debian of the same release and architecture (its glibc is the package's floor) | Rust, CMake, a C compiler, `dpkg-deb`, SDL's build dependencies (in the workflow); KMSDRM needs `libdrm-dev libgbm-dev libegl-dev libgles-dev` |
 | `tar` | the same architecture with glibc 2.35 (Ubuntu 22.04); the AppImage unpacks itself by running | as `deb` |
+| `pacman` | a current Arch Linux of the same architecture | as `deb` (Arch's packages: the workflow's list), `base-devel` (`makepkg`, `fakeroot`). Run as root (the workflow's container), it runs `makepkg` as `nobody` through `runuser` |
 | `zip` | Windows x64 with Visual Studio (MSVC) | – |
 | `mac` | macOS on Apple silicon with Xcode | `hdiutil`, `ditto`, `codesign` |
 
@@ -172,22 +194,26 @@ unpacked on its own architecture.
 |---|---|---|---|
 | Linux deb bookworm/trixie × arm64/amd64 | `ubuntu-24.04-arm`, `ubuntu-24.04`, in `debian:bookworm` / `debian:trixie` | `.deb` | `apt-get install` of the package, `arl --version`, `arl list` on an empty home, Amiberry's `data_dir` below `emulator/` |
 | Linux tar x86_64 | `ubuntu-24.04` in `ubuntu:22.04` | `.tar.gz` ×2 | unpacked: the same |
+| Linux pacman x86_64 | `ubuntu-24.04` in `archlinux:base-devel` | `.pkg.tar.zst` | `pacman -U` of the package (with its dependencies), `arl --version`, `--help`, `list` on an empty home, Amiberry's `data_dir` |
 | Windows x64 | `windows-2025` | `.zip` ×2 | unpacked: `arl --version`, `arl list` |
 | macOS arm64 | `macos-15` | `.dmg` | mounted: `arl --version`, `arl list` |
 | Release (tags) | `ubuntu-24.04` | GitHub release with all packages, the source archives and `SHA256SUMS` | – |
 
 Each build job caches its compiled crates with `Swatinem/rust-cache` (Cargo's registry and `target/`;
 on Linux also SDL, which `sdl3-sys` builds inside its build output), keyed by the job (Linux: container
-image and architecture), the Rust version and `Cargo.lock`. Only runs on `main` save a cache; runs on tags
-and pull requests restore `main`'s (GitHub lets a run read caches of its own ref and of the default
-branch). So after a Rust release or a change of `Cargo.lock`, run the workflow on `main` by hand once
-before tagging. The packages' work folder is `$RUNNER_TEMP/packages`, outside the cache.
+image and architecture; for the rolling Arch image the key stays the same), the Rust version and
+`Cargo.lock`. Only runs on `main` save a cache; runs on tags and pull requests restore `main`'s (GitHub
+lets a run read caches of its own ref and of the default branch). So after a Rust release or a change of
+`Cargo.lock`, run the workflow on `main` by hand once before tagging. The packages' work folder is
+`$RUNNER_TEMP/packages`, outside the cache.
 
 ## Pinned downloads (`packages.json`)
 
 Every download has its address and SHA-256; a mismatch stops the build. When `sdl3-sys` moves to a new
 SDL: `sdl3` gets that version, the release and the addresses and SHA-256 of `SDL3-devel-<v>-VC.zip` and
-`SDL3-<v>.dmg` (the `digest` of `gh api repos/libsdl-org/SDL/releases/tags/release-<v>`). To move to a new Amiberry:
+`SDL3-<v>.dmg` (the `digest` of `gh api repos/libsdl-org/SDL/releases/tags/release-<v>`).
+
+To move to a new Amiberry:
 the version, `release`, `source` and `commit` of the tag (`gh api repos/BlitterStudio/amiberry/git/ref/tags/<tag>`,
 then the tag object's commit), each file's address and SHA-256 (the release's `SHA256SUMS`, or the
 `digest` of `gh api repos/BlitterStudio/amiberry/releases/tags/<tag>`), and the source archive's
@@ -224,7 +250,9 @@ names their authors and repository with the MIT text.
 
 Built and started here: the Linux x86_64 tar (`arl --version`, `--help`, `list` on a new home;
 `emulator/amiberry --dump-paths`; ARL's end-to-end test started and quit a game in the packaged
-Amiberry) and the Debian amd64 bookworm package (built and inspected, not installed). Not run here:
+Amiberry) and the Debian amd64 bookworm package (built and inspected, not installed). The Arch package's
+tree was staged and packed here by a stand-in for `makepkg` that runs the `PKGBUILD`'s `package()`; the
+real `makepkg`, `pacman -U` and Manjaro were not tried. Not run here:
 the workflow and its caches, the arm64, trixie, Windows and macOS builds, installing a `.deb`, the
 kiosk on a Pi, the signature of the macOS app with `Amiberry.app` inside `Contents/Resources`
 (notarisation may want it in `Contents/Helpers`), whether Amiberry's disk image attaches without a
