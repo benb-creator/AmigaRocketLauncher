@@ -34,9 +34,8 @@ pub trait Player: Host {
     fn hand_over(&mut self, launch: &Rc<Launch>);
 }
 
-/// `Ui::run` gives the display to the game itself as soon as the launch is `ReadyForDisplay` (K.24),
-/// so `hand_over` finds nothing left to do; for the lights-down to keep its minimum time, that step
-/// has to move from the loop into `hand_over`.
+/// `hand_over` asks the loop of `Ui::run` to release the display after this pass's updates; the
+/// loop returns the error of a display that did not come back.
 impl Player for Ui {
     fn app(&self) -> &Rc<App> {
         Ui::app(self)
@@ -54,7 +53,9 @@ impl Player for Ui {
         Ui::input(self)
     }
 
-    fn hand_over(&mut self, _launch: &Rc<Launch>) {}
+    fn hand_over(&mut self, launch: &Rc<Launch>) {
+        self.set_handing_over(launch);
+    }
 }
 
 /// The screen between Play and the game: the cover in the middle, the title, what is being prepared,

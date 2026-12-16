@@ -18,6 +18,7 @@ use crate::screen::{Navigator, Screen, Transition};
 use crate::sound::{Sound, Sounds};
 use crate::texts::Texts;
 use crate::texture::{Budget, DiskCache, MediaPool, TextureCache};
+use crate::widget::notice_view::NoticeView;
 use crate::widget::tile::TileLook;
 use crate::{Action, Display, DisplayError, GamepadInfo, InputEvent, Scene};
 
@@ -49,6 +50,8 @@ pub struct Ui {
     sounds: Sounds,
     /// The last lines of the log, for Settings › Show log.
     log: Box<dyn Fn() -> Vec<String>>,
+    /// The launch whose screen has gone dark: the loop gives it the display.
+    handing_over: Option<Rc<Launch>>,
     /// Keeps the watches informed.
     _subscriptions: Subscriptions,
 }
@@ -107,6 +110,7 @@ impl Ui {
             fullscreen,
             launched,
             log: Box::new(Vec::new),
+            handing_over: None,
             _subscriptions: subscriptions,
         };
         ui.set_wakers();
@@ -124,14 +128,11 @@ impl Ui {
         let mut splash = Splash::new(self);
         splash.enter(self);
         let mut navigator: Option<Navigator> = None;
+        // Heard from the start; shown once the library is there.
+        let mut notices = NoticeView::new(self.app.notices(), &self.frames);
         loop {
             // First, so results that arrived before the waker was set are not left waiting.
             let worked = self.app.pump(Self::PUMP_BUDGET);
-            if let Some(launch) = self.app.launcher().current().get()
-                && launch.phase().get() == LaunchPhase::ReadyForDisplay
-            {
-                self.hand_over(&launch)?;
-            }
             if self.settings.take() {
                 self.apply_settings();
                 if let Some(navigator) = &mut navigator {
@@ -149,7 +150,10 @@ impl Ui {
             }
             let now = Instant::now();
             match &mut navigator {
-                Some(navigator) => navigator.update(self, now),
+                Some(navigator) => {
+                    navigator.update(self, now);
+                    notices.update(self, navigator);
+                }
                 None if splash.is_done(self) => {
                     splash.leave(self);
                     let screen: Box<dyn Screen> = match FirstStart::is_needed(&self.app) {
@@ -170,6 +174,10 @@ impl Ui {
                     navigator = Some(first);
                 }
                 None => splash.update(self),
+            }
+            // The launch screen asked for it in its update, once it was dark.
+            if let Some(launch) = self.handing_over.take() {
+                self.hand_over(&launch)?;
             }
             self.animator.advance(now, &mut self.scene);
             let display = self
@@ -209,6 +217,13 @@ impl Ui {
                     navigator.act(&action, self);
                 }
             }
+        }
+    }
+
+    /// The launch screen has gone dark: the loop gives the display to the game after this pass's updates.
+    pub(crate) fn set_handing_over(&mut self, launch: &Rc<Launch>) {
+        if launch.phase().get() == LaunchPhase::ReadyForDisplay {
+            self.handing_over = Some(launch.clone());
         }
     }
 
@@ -404,7 +419,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::mpsc;
 
-    use arl_core::{JobSpec, Lane, Task, TaskContext};
+    use arl_core::{JobSpec, Lane, Notice, NoticeKind, Task, TaskContext};
 
     use super::*;
     use crate::{HeadlessDisplay, HeadlessProbe};
@@ -517,6 +532,38 @@ mod tests {
         // toasts) are what is left.
         let root = ui.scene().root();
         assert_eq!(ui.scene().get(root).unwrap().children().len(), 4);
+        ui.app().shutdown();
+    }
+
+    #[test]
+    fn notices_show_as_toasts() {
+        let home = Home::new("toasts");
+        let (mut ui, probe) = ui(&home.0, 1920, 1080, 0);
+        let (open, gate) = mpsc::channel();
+        let notices = ui.app().notices().clone();
+        ui.app()
+            .jobs()
+            .start(JobSpec::internal(Lane::Cpu), Gate(gate), |_| {}, move |_| {
+                notices.emit(Notice {
+                    kind: NoticeKind::SourceConnected {
+                        name: "GAMES-1".into(),
+                    },
+                    technical: None,
+                    actions: Vec::new(),
+                })
+            });
+        let driver = thread::spawn(move || {
+            open.send(()).unwrap();
+            // The splash gives way to the library, which shows the toast.
+            thread::sleep(Duration::from_millis(1500));
+            probe.add_input([InputEvent::Quit]);
+        });
+        ui.run().unwrap();
+        driver.join().unwrap();
+        let root = ui.scene().root();
+        let layers = ui.scene().get(root).unwrap().children().to_vec();
+        let toasts = *layers.last().unwrap();
+        assert_eq!(ui.scene().get(toasts).unwrap().children().len(), 1);
         ui.app().shutdown();
     }
 
