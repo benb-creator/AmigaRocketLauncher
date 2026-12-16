@@ -1,0 +1,941 @@
+# Architecture appendix: types, tables, file layouts
+
+Belongs to [`architecture.md`](architecture.md). Signatures are binding in meaning, not in spelling: nothing here was compiled. Task T00 turns them into compiling declarations and lists every deviation in the last section of this file. Bodies, private fields and derives are left out. Shared texts are `Arc<str>` and shared value lists `Arc<[T]>` everywhere, so the same values can be sent to workers; lists of objects are `Rc<[Rc<T>]>`.
+
+## A. `arl-observable`
+
+```rust
+// notifier.rs
+pub struct Notifier<E> { /* weak listeners, event queue, "delivering" flag, attached listeners */ }
+impl<E: 'static> Notifier<E> {
+    pub fn new() -> Self;
+    /// The listener lives as long as the returned Subscription.
+    pub fn subscribe(&self, listener: impl Fn(&E) + 'static) -> Subscription;
+    /// As subscribe(), for a listener that needs its owner; ends also when the owner is gone.
+    pub fn subscribe_weak<O: 'static>(&self, owner: &Rc<O>, listener: impl Fn(&O, &E) + 'static) -> Subscription;
+    /// The listener lives as long as this notifier.
+    pub fn attach(&self, listener: impl Fn(&E) + 'static);
+    /// Queues the event; delivers now unless this notifier is already delivering.
+    pub fn emit(&self, event: E);
+    pub fn has_listeners(&self) -> bool;
+}
+
+#[must_use = "dropping a Subscription ends it"]
+pub struct Subscription { /* owns the listener */ }
+#[derive(Default)]
+pub struct Subscriptions { /* Vec<Subscription> */ }
+impl Subscriptions {
+    pub fn add(&mut self, subscription: Subscription);
+    pub fn clear(&mut self);
+}
+
+// value.rs
+pub struct Value<T> { /* RefCell<T>, Notifier<T> */ }
+impl<T: Clone + PartialEq + 'static> Value<T> {
+    pub fn new(value: T) -> Self;
+    pub fn get(&self) -> T;
+    /// Stores and notifies, unless the value is equal.
+    pub fn set(&self, value: T);
+    /// The event is the new value.
+    pub fn changed(&self) -> &Notifier<T>;
+    /// Calls the listener now and after every change.
+    pub fn observe(&self, listener: impl Fn(&T) + 'static) -> Subscription;
+}
+
+// object.rs
+pub trait Observable {
+    type Change: Clone + 'static;
+    fn changed(&self) -> &Notifier<Self::Change>;
+}
+/// observable! { pub struct Name: NameChange { fixed: Type, property: Type => Variant, ... } }
+/// generates: the struct (one Cell or RefCell per property), enum NameChange { Variant, ... },
+/// fn property(&self) -> Type, fn set_property(&self, value: Type), impl Observable.
+/// The struct gets further private fields and a constructor in a normal impl block.
+
+// vec.rs
+pub enum ListChange<T> {
+    Inserted { at: usize, item: T },
+    Removed { at: usize, item: T },
+    Moved { from: usize, to: usize, item: T },
+    /// The item reported a change of its own and kept its place.
+    Changed { at: usize, item: T },
+    /// The whole content was replaced.
+    Reset,
+}
+pub trait List<T: Clone + 'static> {
+    fn len(&self) -> usize;
+    fn get(&self, at: usize) -> Option<T>;
+    fn snapshot(&self) -> Vec<T>;
+    fn changed(&self) -> &Notifier<ListChange<T>>;
+}
+pub struct ObservableVec<T> { .. }
+impl<T: Clone + PartialEq + 'static> ObservableVec<T> {
+    pub fn new() -> Rc<Self>;
+    /// A collection of observable objects that forwards their changes as ListChange::Changed.
+    pub fn tracking() -> Rc<Self> where T: Tracked;
+    pub fn insert(&self, at: usize, item: T);
+    pub fn push(&self, item: T);
+    pub fn remove(&self, item: &T) -> bool;
+    pub fn remove_at(&self, at: usize) -> T;
+    pub fn move_to(&self, from: usize, to: usize);
+    pub fn replace_all(&self, items: Vec<T>);            // emits Reset
+    pub fn notify_changed(&self, item: &T);              // emits Changed
+    pub fn position(&self, item: &T) -> Option<usize>;
+}
+/// Implemented for Rc<O> where O: Observable.
+pub trait Tracked { fn track(&self, changed: Rc<dyn Fn()>) -> Subscription; }
+
+// map.rs
+pub enum MapChange<K, V> { Added { key: K, value: V }, Removed { key: K, value: V }, Replaced { key: K, old: V, new: V }, Reset }
+pub struct ObservableMap<K, V> { .. }   // new, get, set, remove, len, keys, values, changed
+
+// view/
+pub struct Filtered<T> { .. }           // Filtered::new(source, keep); set_keep(keep)
+pub struct Sorted<T> { .. }             // Sorted::new(source, order); set_order(order)
+pub struct Mapped<T, U> { .. }          // Mapped::new(source, map)
+pub struct Concat<T> { .. }             // Concat::new(vec![list, ...])
+pub struct Grouped<K, T> { .. }         // Grouped::new(source, keys); groups() -> &ObservableMap<K, Rc<ObservableVec<T>>>
+/// Extension methods on Rc<impl List<T>>: filtered(keep), sorted(order), mapped(map), concat(other), grouped(keys).
+
+// turn.rs
+pub struct Turn { .. }
+impl Turn {
+    pub fn new() -> Rc<Turn>;
+    /// Runs `work` once at the next flush(); a second defer with the same key replaces the first.
+    pub fn defer(&self, key: TurnKey, work: impl FnOnce() + 'static);
+    pub fn flush(&self);
+}
+pub struct TurnKey(/* address of the owner + a small number */);
+```
+
+## B. `arl-model`: values and records
+
+```rust
+// value/id.rs
+pub struct GameId(pub u32);
+pub struct VariantId(pub u32);
+pub struct StickId(pub [u8; 16]);
+pub struct OnlineKey(pub Arc<str>);                      // "amigaland", "archive.org", "aminet"
+pub enum SourceId { Device, Stick(StickId), Online(OnlineKey) }
+pub struct CategoryId(pub Arc<str>);                     // "genre:shooter/shmup/horizontal"
+pub struct EntryId(pub u64);
+pub struct KnownId(pub Arc<str>);                        // "hol:1535", "wd:Q2269628", "av:4711"
+pub struct ProviderId(pub Arc<str>);
+
+// value/time.rs
+pub struct Timestamp(pub i64);                          // seconds since 1970, UTC
+pub struct Year(pub u16);
+pub struct PartialDate { pub year: Year, pub month: Option<u8>, pub day: Option<u8> }
+
+// value/title.rs
+pub struct TitleKey { pub full: Arc<str>, pub main: Arc<str>, pub compact: Arc<str> }
+impl TitleKey { pub fn of(title: &str) -> TitleKey; }
+pub enum GameKey { Known(KnownId), Title { key: TitleKey, year: Option<Year>, kind: Kind } }
+
+// value/amiga.rs
+pub enum Kind { Game, Application, Demo, DiskMagazine }
+pub enum Format { Whdload, Floppy, Cd, HardFile }
+pub enum AmigaModel { A500, A500Plus, A600, A1200, A4000, Cd32, Cdtv }
+pub enum Chipset { Ocs, Ecs, Aga }
+pub struct Kickstart { pub version: KickstartVersion, pub revision: (u16, u16) }
+pub enum KickstartVersion { V1_2, V1_3, V2_04, V2_05, V3_0, V3_1, V3_1_4, V3_2 }
+pub enum VideoStandard { Pal, Ntsc }
+pub enum Cpu { M68000, M68020, M68030, M68040 }
+pub enum CpuSpeed { Real, Fastest }
+pub enum ControlDevice { Joystick, Mouse, Keyboard, Cd32Pad, LightGun }
+pub enum Players { One, TwoTogether, TwoInTurns, ThreeOrMore }
+pub struct Language(pub [u8; 2]);                       // ISO 639-1
+pub struct GenreId(pub Arc<str>);                        // "shooter/run-and-gun"
+
+// value/path.rs
+pub struct RelPath(/* '/'-separated, relative to the source root */);
+impl RelPath { pub fn folded(&self) -> &str; pub fn parent(&self) -> RelPath; pub fn name(&self) -> &str; }
+pub struct FileRef { pub source: SourceId, pub path: RelPath, pub inner: Vec<String>, pub size: u64, pub mtime: Timestamp }
+pub struct Hashes { pub sha1: Option<[u8; 20]>, pub crc32: Option<u32>, pub md5: Option<[u8; 16]> }
+
+// value/media.rs
+pub enum Media { Floppies(FloppySet), Whdload(WhdloadPackage), Cd(CdImage), HardFile(HardFile) }
+impl Media {
+    pub fn format(&self) -> Format;
+    pub fn files(&self) -> Vec<&FileRef>;
+    pub fn size(&self) -> u64;
+    pub fn default_model(&self) -> AmigaModel;
+    /// True if Amiberry cannot open the files where they are.
+    pub fn needs_extraction(&self) -> bool;
+}
+pub struct FloppySet { pub disks: Vec<Disk>, pub save_disks: Vec<Disk>, pub total: Option<u8> }
+impl FloppySet { pub fn is_complete(&self) -> bool; pub fn loaded_together(&self) -> bool; }
+pub struct Disk { pub file: FileRef, pub image: DiskImage, pub index: u8, pub label: Option<String>,
+                  pub volume_name: Option<String>, pub bootable: bool, pub hashes: Hashes }
+pub enum DiskImage { Adf, ExtendedAdf, Adz, Dms, Ipf, Scp, Fdi }
+pub struct WhdloadPackage { pub file: FileRef, pub packed: WhdloadPacking, pub slaves: Vec<SlaveInfo>, pub hashes: Hashes }
+pub enum WhdloadPacking { Lha, Lzx, Folder }
+pub struct SlaveInfo { pub name: String, pub needs_aga: bool, pub needs_68020: bool, pub title: Option<String> }
+pub struct CdImage { pub file: FileRef, pub image: CdFormat, pub system: AmigaModel /* Cd32 or Cdtv */, pub audio_tracks: bool }
+pub enum CdFormat { Cue, Iso, Chd }
+pub struct HardFile { pub file: FileRef, pub partitioned: bool }
+
+// value/machine.rs
+pub struct Machine {
+    pub model: AmigaModel, pub chipset: Chipset, pub kickstart: KickstartVersion,
+    pub cpu: Cpu, pub speed: CpuSpeed, pub jit: bool,
+    pub chip_kb: u32, pub slow_kb: u32, pub fast_mb: u32,
+    pub video: VideoStandard, pub fast_floppy: bool,
+    pub port0: PortDevice, pub port1: PortDevice, pub compatibility: u8,
+}
+pub enum PortDevice { Mouse, Joystick, Cd32Pad, Keyboard, Nothing }
+pub enum MachineProfile { A500, A500Plus, A600, A1200, A1200Fast, Cd32, Cdtv }
+impl MachineProfile { pub fn machine(self) -> Machine; pub fn of(model: AmigaModel, chipset: Chipset) -> MachineProfile; }
+pub enum SettingKey { Model, Chipset, Kickstart, Cpu, Speed, Jit, ChipMemory, SlowMemory, FastMemory,
+                      Video, FastFloppy, HardDriveUse, Port0, Port1 }
+pub enum SettingValue { Model(AmigaModel), Chipset(Chipset), Kickstart(KickstartVersion), Cpu(Cpu), Speed(CpuSpeed),
+                        Flag(bool), Kilobytes(u32), Megabytes(u32), Video(VideoStandard), Port(PortDevice),
+                        HardDriveUse(HardDriveUse) }
+pub enum HardDriveUse { Whdload, Installable, No }
+pub enum SettingOrigin { User, GameDatabase(ProviderId), Guessed, Default }
+
+// value/state.rs
+pub enum Availability { Local, Online { size: u64 }, Downloading { progress: f32, phase: DownloadPhase },
+                        Failed(DownloadFailure), SourceOffline }
+pub enum DownloadPhase { Queued, Downloading, Checking, Unpacking, Adding }
+pub enum DownloadFailure { NoNetwork, SourceNotAnswering, FileGone, TargetFull { needed: u64, free: u64 },
+                           TargetRemoved, FileDamaged, TargetReadOnly }
+pub struct Cover { pub image: Option<Arc<Path>>, pub kind: CoverKind, pub version: u32, pub fetch: CoverFetch }
+pub enum CoverKind { BoxFront, OtherImage, Screenshot, Nothing }
+pub enum CoverFetch { NotNeeded, NotFetched, Fetching, Ready }
+pub enum MetadataState { Never, Queued, Fetching, Done, Failed }
+pub enum MatchState { Sure { known: KnownId, method: MatchMethod, score: f32 }, Unsure, Unknown }
+pub enum MatchMethod { EmbeddedId, Hash, WhdloadName, Title, Fuzzy, User }
+
+// value/metadata.rs
+pub struct Sourced<T> { pub value: T, pub provider: ProviderId, pub fetched: Timestamp }
+pub struct MetadataRecord {
+    pub provider: ProviderId, pub fetched: Timestamp,
+    pub title: Option<String>, pub date: Option<PartialDate>, pub publisher: Option<String>, pub developer: Option<String>,
+    pub players: Option<Players>, pub languages: Vec<Language>, pub kind: Option<Kind>,
+    pub descriptions: Vec<Text>, pub genre_labels: Vec<String>,
+    pub cover: Option<ImageRef>, pub images: Vec<(ImageKind, ImageRef)>, pub videos: Vec<Video>,
+    pub documents: Vec<Document>, pub reviews: Vec<Review>, pub ratings: Vec<Rating>, pub links: Vec<Link>,
+    pub controls: Vec<ControlLine>, pub control_devices: Vec<ControlDevice>, pub instructions: Option<Text>,
+    pub settings: Vec<(SettingKey, SettingValue)>, pub ids: Vec<KnownId>,
+}
+pub struct Text { pub language: Option<Language>, pub text: String, pub licence: Option<String>, pub address: Option<String> }
+pub enum ImageRef { File(PathBuf), Remote(String) }
+pub enum ImageKind { InGame, TitleScreen, BoxBack, Disk, Map, Other }
+pub struct Image { pub path: Arc<Path>, pub width: u32, pub height: u32, pub kind: ImageKind }
+pub struct Video { pub title: String, pub source: String, pub address: String, pub preview: Option<ImageRef>, pub seconds: Option<u32> }
+pub struct Document { pub kind: DocumentKind, pub title: String, pub body: DocumentBody }
+pub enum DocumentKind { Manual, Instructions, Readme }
+pub enum DocumentBody { Text(Arc<str>), Pages(Vec<Arc<Path>>), Link(String) }
+pub struct Review { pub source: String, pub issue: Option<String>, pub date: Option<PartialDate>, pub score_text: Option<String>,
+                    pub score: Option<u8> /* 0–100 */, pub excerpt: Option<String>, pub body: DocumentBody }
+pub struct Rating { pub provider: ProviderId, pub score: f32 /* 0–5 */, pub votes: Option<u32> }
+pub struct Link { pub name: String, pub address: String }
+pub struct ControlLine { pub device: ControlDevice, pub input: String, pub action: String }
+pub struct Credit { pub provider: ProviderId, pub name: String, pub licence: Option<String>, pub address: Option<String> }
+
+// value/record.rs — what workers send
+pub struct ParsedName { pub title: String, pub year: Option<Year>, pub publisher: Option<String>, pub languages: Vec<Language>,
+                        pub chipset: Option<Chipset>, pub video: Option<VideoStandard>, pub version: Option<String>,
+                        pub flags: Vec<String>, pub demo: bool }
+pub struct ScannedGame { pub media: Media, pub folder: RelPath, pub name: ParsedName, pub kind: Kind,
+                         pub texts: Vec<(DocumentKind, FileRef)>, pub images: Vec<(CoverKind, FileRef)>,
+                         pub embedded_ids: Vec<KnownId> }
+pub enum ScanUpdate { Found(Vec<ScannedGame>), Gone(Vec<RelPath>), Roms(Vec<RomFound>), Fingerprints(Vec<Fingerprint>) }
+pub struct Fingerprint { pub path: RelPath, pub size: u64, pub mtime: Timestamp }
+pub struct RomFound { pub path: PathBuf, pub identity: RomIdentity, pub encoded: bool }
+pub struct RomIdentity { pub kickstart: Kickstart, pub models: Vec<AmigaModel>, pub role: RomRole, pub crc32: u32, pub sha1: [u8; 20] }
+pub enum RomRole { Kickstart, Extended, KickstartWithExtended }
+pub struct CatalogEntry { pub source: OnlineKey, pub entry: String /* stable id at the source */, pub kind: Kind,
+                          pub record: MetadataRecord, pub files: Vec<RemoteFile>, pub machine: Option<MachineProfile>,
+                          pub licence: String, pub updated: Option<Timestamp> }
+pub struct RemoteFile { pub address: String, pub name: String, pub size: Option<u64>, pub md5: Option<[u8; 16]>, pub format: Option<Format> }
+```
+
+## C. `arl-model`: objects
+
+```rust
+observable! {
+    pub struct Game: GameChange {
+        id: GameId,
+        key: GameKey                    => Key,
+        title: Arc<str>                  => Title,
+        sort_title: Arc<str>             => SortTitle,
+        kind: Kind                      => Kind,
+        year: Option<Year>              => Year,
+        genre: Option<GenreId>          => Genre,           // primary
+        genres: Arc<[GenreId]>           => Genres,          // secondary
+        publisher: Option<Arc<str>>      => Publisher,
+        developer: Option<Arc<str>>      => Developer,
+        players: Option<Players>        => Players,
+        models: Arc<[AmigaModel]>        => Models,
+        controls: Arc<[ControlDevice]>   => Controls,
+        languages: Arc<[Language]>       => Languages,
+        formats: Arc<[Format]>           => Formats,
+        rating: Option<f32>             => Rating,          // combined, 0–5
+        has_manual: bool                => HasManual,
+        cover: Cover                    => Cover,
+        availability: Availability      => Availability,
+        favourite: bool                 => Favourite,
+        last_played: Option<Timestamp>  => LastPlayed,
+        play_count: u32                 => PlayCount,
+        added: Timestamp                => Added,
+        metadata_state: MetadataState   => MetadataState,
+        match_state: MatchState         => MatchState,
+        chosen: Option<Rc<Variant>>     => Chosen,
+    }
+}
+impl Game {
+    pub fn variants(&self) -> &Rc<ObservableVec<Rc<Variant>>>;
+    /// Remembers the user's choice of version.
+    pub fn choose(&self, variant: &Rc<Variant>);
+    pub fn title_key(&self) -> TitleKey;
+}
+
+observable! {
+    pub struct Variant: VariantChange {
+        id: VariantId,
+        source: SourceId,
+        folder: RelPath,
+        media: Media,
+        name: ParsedName,
+        languages: Arc<[Language]>,
+        licence: Option<Arc<str>>,
+        availability: Availability      => Availability,
+        hashes_known: bool              => Hashes,
+    }
+}
+impl Variant {
+    pub fn format(&self) -> Format;
+    pub fn size(&self) -> u64;
+    pub fn settings(&self) -> &Rc<EmulatorSettings>;
+}
+
+pub struct EmulatorSettings { .. }
+pub enum EmulatorSettingsChange { Value(SettingKey) }
+impl EmulatorSettings {
+    pub fn value(&self, key: SettingKey) -> SettingValue;
+    pub fn origin(&self, key: SettingKey) -> SettingOrigin;
+    pub fn allowed(&self, key: SettingKey) -> Vec<SettingValue>;
+    pub fn set_override(&self, key: SettingKey, value: SettingValue);
+    pub fn reset(&self, key: SettingKey);
+    pub fn reset_all(&self);
+    pub fn machine(&self) -> Machine;
+    /// Replaces one layer below the user's: the hints of one provider, the guesses, or the defaults.
+    pub fn set_layer(&self, origin: SettingOrigin, values: Vec<(SettingKey, SettingValue)>);
+}
+
+observable! {
+    pub struct Details: DetailsChange {
+        game: GameId,
+        state: DetailsState             => State,            // Loading, Ready
+        description: Option<Sourced<Text>> => Description,
+        control_text: Option<Arc<str>>   => ControlText,
+    }
+}
+impl Details {
+    pub fn controls(&self) -> &Rc<ObservableVec<ControlLine>>;
+    pub fn images(&self) -> &Rc<ObservableVec<Image>>;
+    pub fn videos(&self) -> &Rc<ObservableVec<Video>>;
+    pub fn documents(&self) -> &Rc<ObservableVec<Document>>;
+    pub fn reviews(&self) -> &Rc<ObservableVec<Review>>;
+    pub fn ratings(&self) -> &Rc<ObservableVec<Rating>>;
+    pub fn links(&self) -> &Rc<ObservableVec<Link>>;
+    pub fn credits(&self) -> &Rc<ObservableVec<Credit>>;
+    pub fn candidates(&self) -> &Rc<ObservableVec<Candidate>>;
+}
+pub struct Candidate { pub known: KnownId, pub title: Arc<str>, pub year: Option<Year>, pub publisher: Option<Arc<str>>, pub cover: Cover }
+
+observable! {
+    pub struct Source: SourceChange {
+        id: SourceId,
+        kind: SourceKind,                                    // Device, Stick, Online
+        name: Arc<str>                   => Name,
+        state: SourceState              => State,
+        writable: bool                  => Writable,
+        free_space: Option<u64>         => FreeSpace,
+        game_count: u32                 => GameCount,
+        ticked: bool                    => Ticked,
+        download_target: bool           => DownloadTarget,
+        licence: Option<Arc<str>>,                            // online
+        list_age: Option<Timestamp>     => ListAge,          // online: when the list was fetched
+        enabled: bool                   => Enabled,          // online: on or off in the settings
+    }
+}
+impl Source { pub fn can_eject(&self) -> bool; pub fn can_hold_downloads(&self) -> bool; pub fn root(&self) -> Option<Arc<Path>>; }
+pub enum SourceState { Connected, Scanning { done: u32, total: Option<u32> }, Ready, Offline, Failed(SourceFailure) }
+
+pub struct KickstartRom { pub identity: RomIdentity, pub source: SourceId, pub path: Arc<Path>, pub encoded: bool, pub from_thea1200: bool }
+/// The ROMs known now, and the choice among them.
+pub struct RomSet { .. }
+impl RomSet {
+    pub fn list(&self) -> &Rc<ObservableVec<Rc<KickstartRom>>>;
+    pub fn best_for(&self, machine: &Machine) -> Option<Rc<KickstartRom>>;
+    /// The Kickstart versions the machine can use, and the versions that are there.
+    pub fn needed_and_found(&self, machine: &Machine) -> (Vec<Kickstart>, Vec<Kickstart>);
+}
+
+pub struct Library { .. }
+impl Library {
+    pub fn new(turn: &Rc<Turn>) -> Rc<Library>;
+    pub fn games(&self) -> &Rc<ObservableVec<Rc<Game>>>;      // tracking
+    pub fn game(&self, id: GameId) -> Option<Rc<Game>>;
+    pub fn variant(&self, id: VariantId) -> Option<(Rc<Game>, Rc<Variant>)>;
+    /// Adds a copy; creates the game if no game has that key.
+    pub fn add(&self, row: VariantRow, key: GameKey, game: Option<GameRow>) -> (Rc<Game>, Rc<Variant>);
+    pub fn remove_variant(&self, id: VariantId);
+    pub fn remove_source(&self, source: &SourceId);
+    /// Moves the variant to the game with that key; merges or splits games.
+    pub fn set_key(&self, variant: &Rc<Variant>, key: GameKey);
+    pub fn shared(&self, text: &str) -> Arc<str>;
+}
+pub struct GameRow { /* the stored properties of a Game */ }
+pub struct VariantRow { /* the stored properties of a Variant; built from a ScannedGame or a CatalogEntry */ }
+```
+
+## D. `arl-model`: browsing
+
+```rust
+pub enum TreeId { All, RecentlyPlayed, Favourites, RecentlyAdded, Genres, Folders, Years, Publishers,
+                  Players, AmigaModel, Controls, Languages, AppsAndDemos }
+pub trait Classifier {
+    /// The paths under which the game is listed in this tree; each with the entry to show there.
+    fn place(&self, game: &Rc<Game>) -> Vec<(CategoryPath, Entry)>;
+    /// True if this change of a game can move it.
+    fn affected_by(&self, change: &GameChange) -> bool;
+}
+pub struct CategoryTree { .. }          // id(), name_key(), icon(), count() -> &Value<u32>, root() -> &Rc<Category>
+pub struct Category { .. }
+impl Category {
+    pub fn id(&self) -> &CategoryId;
+    pub fn name(&self) -> CategoryName;                      // a text key, or a text from the data (publisher, folder)
+    pub fn path(&self) -> Vec<Rc<Category>>;
+    pub fn children(&self) -> Rc<dyn List<Rc<Category>>>;    // with visible games only
+    pub fn count(&self) -> &Value<u32>;
+    pub fn mosaic(&self) -> &Value<Rc<[Rc<Game>]>>;
+    pub fn has_all(&self) -> bool;
+}
+pub enum Entry { All(Rc<Category>), Category(Rc<Category>), Game(Rc<Game>), Copy(Rc<Game>, Rc<Variant>) }
+impl Entry { pub fn id(&self) -> EntryId; pub fn game(&self) -> Option<&Rc<Game>>; }
+
+pub struct Visibility { .. }
+impl Visibility {
+    pub fn show_online(&self) -> &Value<bool>;
+    pub fn allows(&self, game: &Game) -> bool;
+    pub fn changed(&self) -> &Notifier<()>;
+}
+
+pub enum SortOrder { TitleAz, TitleZa, YearOldest, YearNewest, BestRated, RecentlyAdded, RecentlyPlayed, MostPlayed }
+impl SortOrder {
+    pub fn all() -> &'static [SortOrder];
+    pub fn compare(self, a: &Game, b: &Game) -> Ordering;
+    pub fn section_of(self, game: &Game, now: Timestamp) -> Option<SectionLabel>;
+}
+pub enum SectionLabel { Letter(char), Digits, Year(Year), Stars(u8), Today, ThisWeek, ThisMonth, Earlier }
+pub struct Section { pub label: SectionLabel, pub first: usize }
+
+pub struct LibraryView { .. }
+impl LibraryView {
+    pub fn category(&self) -> Rc<Category>;
+    pub fn entries(&self) -> Rc<dyn List<Entry>>;
+    pub fn position(&self, id: EntryId) -> Option<usize>;
+    pub fn sections(&self) -> &Value<Rc<[Section]>>;
+    pub fn game_count(&self) -> &Value<u32>;
+    pub fn online_only_count(&self) -> &Value<u32>;
+}
+
+pub trait Facet {
+    fn id(&self) -> FilterId;
+    /// All values this filter offers for the current library.
+    fn values(&self, games: &[Rc<Game>]) -> Vec<FacetValue>;
+    fn matches(&self, game: &Game, ticked: &[FacetValue]) -> bool;
+}
+pub struct Filters { .. }               // list() -> Rc<dyn List<Rc<Filter>>>, active_count() -> &Value<u32>, reset()
+pub struct Filter { .. }                // id(), values() -> Rc<dyn List<Rc<FilterValue>>>
+observable! {
+    pub struct FilterValue: FilterValueChange {
+        value: FacetValue,
+        ticked: bool    => Ticked,
+        count: u32      => Count,
+    }
+}
+
+pub struct Search { .. }
+impl Search {
+    pub fn query(&self) -> &Value<Arc<str>>;
+    pub fn local(&self) -> Rc<dyn List<Rc<Game>>>;
+    pub fn online(&self) -> Rc<dyn List<Rc<Game>>>;
+    pub fn categories(&self) -> Rc<dyn List<CategoryMatch>>;
+    pub fn online_count(&self) -> &Value<u32>;
+}
+pub struct CategoryMatch { pub tree: TreeId, pub category: Rc<Category>, pub count: u32 }
+
+pub struct Browser { .. }
+impl Browser {
+    pub fn trees(&self) -> Rc<dyn List<Rc<CategoryTree>>>;   // only trees with visible games
+    pub fn visibility(&self) -> &Rc<Visibility>;
+    pub fn filters(&self) -> &Rc<Filters>;
+    pub fn search(&self) -> &Rc<Search>;
+    pub fn view(&self) -> &Value<Rc<LibraryView>>;           // replaced when tree or node changes
+    pub fn path(&self) -> Vec<Rc<Category>>;
+    pub fn open(&self, tree: TreeId);
+    pub fn enter(&self, category: &Rc<Category>);
+    pub fn back(&self) -> bool;                              // false at the top of a tree
+    pub fn sort(&self) -> &Value<SortOrder>;                 // of the current tree
+    pub fn set_sort(&self, order: SortOrder);
+    pub fn state(&self) -> BrowserState;                     // for the Session
+    pub fn restore(&self, state: &BrowserState);
+}
+```
+
+## E. Worker-side traits
+
+```rust
+// arl-formats
+pub enum FileType { Adf, ExtendedAdf, Adz, Dms, Ipf, OtherFloppy, HardFile, Lha, Lzx, Zip, Rp9, SevenZip, Rar, Gzip, Xz, Tar,
+                    Iso, Cue, Chd, AmigaProgram, Icon, Picture, Text, Playlist, Rom, Unknown }
+impl FileType { pub fn detect(head: &[u8], name: &str, size: u64) -> FileType; pub fn is_container(self) -> bool; }
+
+pub trait ByteSource: Read + Seek + Send { fn len(&self) -> u64; }
+pub struct ContainerEntry { pub name: String, pub size: u64, pub is_folder: bool, pub crc32: Option<u32>, pub mtime: Option<Timestamp> }
+pub trait Container: Send {
+    fn entries(&mut self) -> Result<Vec<ContainerEntry>, ContainerError>;
+    /// A reader for one member; random access where the format allows it.
+    fn open(&mut self, entry: &ContainerEntry) -> Result<Box<dyn ByteSource>, ContainerError>;
+    /// The first `limit` bytes of a member.
+    fn read(&mut self, entry: &ContainerEntry, limit: usize) -> Result<Vec<u8>, ContainerError>;
+}
+pub struct Containers;
+impl Containers { pub fn open(file_type: FileType, source: Box<dyn ByteSource>, limits: &Limits) -> Result<Box<dyn Container>, ContainerError>; }
+pub enum ContainerError { NotSupported, Damaged(String), TooLarge, TooDeep, UnsafeName(String), Io(std::io::Error) }
+
+pub struct Listing { /* one folder or container: its entries with detected types and small heads */ }
+pub trait Recogniser {
+    /// Claims entries of the listing and returns the games they form.
+    fn recognise(&self, listing: &Listing, claimed: &mut Claims) -> Vec<ScannedGame>;
+}
+pub struct Recognisers;                  // Recognisers::all() -> Vec<Box<dyn Recogniser>>, in order
+
+// arl-net
+pub struct Request { pub address: String, pub headers: Vec<(String, String)>, pub range: Option<(u64, u64)> }
+pub struct Response { pub status: u16, pub headers: Vec<(String, String)>, pub body: Vec<u8> }
+pub trait Http: Send + Sync {
+    fn get(&self, request: &Request) -> Result<Response, HttpError>;
+    fn download(&self, request: &Request, into: &Path, progress: &dyn Fn(u64, Option<u64>) -> Proceed) -> Result<u64, HttpError>;
+}
+pub enum Proceed { Continue, Stop }
+pub enum HttpError { Offline, Timeout, Status(u16), HostSuspended, Stopped, Io(String) }
+pub struct RateLimited<H: Http> { .. }  // RateLimited::new(inner, clock, waiting: callback)
+pub struct Cached<H: Http> { .. }       // Cached::new(inner, folder)
+pub trait Clock: Send + Sync { fn now(&self) -> i64 /* seconds since 1970 */; fn monotonic(&self) -> Duration; fn sleep(&self, time: Duration); }
+/// What a network task can ask of its job; implemented by TaskContext in arl-core.
+pub trait WorkContext { fn http(&self) -> &dyn Http; fn checkpoint(&self) -> Result<(), Cancelled>; fn cache_folder(&self) -> &Path; }
+pub struct Cancelled;
+
+// arl-online
+pub trait OnlineSource: Send + Sync {
+    fn key(&self) -> OnlineKey;
+    fn name(&self) -> &str;
+    fn licence(&self) -> &str;
+    fn refresh_after(&self) -> Duration;
+    /// The whole list, or what changed since `previous`.
+    fn list(&self, previous: Option<&ListState>, ctx: &dyn WorkContext) -> Result<Catalog, SourceError>;
+    /// More about one entry, fetched when the user opens it. Default: nothing more.
+    fn details(&self, entry: &CatalogEntry, ctx: &dyn WorkContext) -> Result<Option<MetadataRecord>, SourceError> { Ok(None) }
+    /// The files to download for an entry. Default: the files in the entry.
+    fn files(&self, entry: &CatalogEntry, ctx: &dyn WorkContext) -> Result<Vec<RemoteFile>, SourceError> { Ok(entry.files.clone()) }
+}
+pub struct Catalog { pub entries: Vec<CatalogEntry>, pub complete: bool, pub state: ListState }
+pub enum SourceError { Http(HttpError), Format(String), Gone }
+pub struct OnlineSources;                // OnlineSources::all(http: Arc<dyn Http>) -> Vec<Arc<dyn OnlineSource>>
+
+// arl-metadata
+pub trait Provider: Send + Sync {
+    fn id(&self) -> ProviderId;
+    fn credit(&self) -> Credit;
+    /// Loads or refreshes bulk data. Default: none.
+    fn refresh(&self, ctx: &dyn WorkContext) -> Result<(), ProviderError> { Ok(()) }
+    fn record(&self, known: Option<&KnownGame>, clues: &Clues, ctx: &dyn WorkContext) -> Result<Option<MetadataRecord>, ProviderError>;
+    /// Fetches a remote image of a record into a file. Default: plain download.
+    fn image(&self, reference: &ImageRef, into: &Path, ctx: &dyn WorkContext) -> Result<(), ProviderError> { /* download */ }
+}
+pub struct Clues { pub name: ParsedName, pub format: Format, pub slaves: Vec<String>, pub hashes: Vec<Hashes>, pub embedded_ids: Vec<KnownId> }
+pub struct KnownGame { pub id: KnownId, pub ids: Vec<KnownId>, pub title: String, pub year: Option<Year>, pub publisher: Option<String> }
+pub struct ReferenceIndex { .. }         // by_hash, by_slave, by_title(&TitleKey), get(&KnownId), search(text)
+pub struct Matcher { .. }                // Matcher::new(index: Arc<ReferenceIndex>); matches(&Clues) -> (MatchState, Vec<KnownId>)
+pub struct MergePolicy { .. }            // order(field) -> &[ProviderId]
+pub struct Merger { .. }                 // merge(records: &[MetadataRecord], policy) -> MergedMetadata
+pub struct GenreTree { .. }              // all(), parent(), name_key()
+pub struct GenreMapper { .. }            // map(labels: &[String]) -> (Option<GenreId>, Vec<GenreId>)
+pub struct Providers;                    // Providers::all(http: Arc<dyn Http>, install: &Path) -> Vec<Arc<dyn Provider>>
+
+// arl-platform
+pub struct VolumeInfo { pub mount: PathBuf, pub label: String, pub file_system: String, pub serial: Option<String>,
+                        pub capacity: u64, pub free: u64, pub read_only: bool, pub removable: bool }
+pub struct AppPaths { pub config: PathBuf, pub data: PathBuf, pub cache: PathBuf, pub log: PathBuf }
+pub struct Capabilities { pub open_web_address: bool, pub power: bool, pub kiosk: bool, pub eject: bool }
+pub trait Platform: Send + Sync {
+    fn paths(&self, portable_home: Option<&Path>) -> AppPaths;
+    fn capabilities(&self) -> Capabilities;
+    fn volumes(&self) -> Vec<VolumeInfo>;
+    fn mount_new_volumes(&self) -> Result<(), PlatformError>;   // kiosk systems; default: nothing
+    fn eject(&self, mount: &Path) -> Result<(), PlatformError>;
+    fn rom_folders(&self) -> Vec<PathBuf>;
+    fn open_web_address(&self, address: &str) -> Result<(), PlatformError>;
+    fn power(&self, action: PowerAction) -> Result<(), PlatformError>;
+    fn memory_mb(&self) -> u32;
+}
+pub enum VolumeEvent { Added(VolumeInfo), Removed(PathBuf), Changed(VolumeInfo) }
+pub struct Platforms;                    // Platforms::native() -> Arc<dyn Platform>
+
+// arl-emulator
+pub struct LaunchPlan { pub game: GameId, pub variant: VariantId, pub machine: Machine, pub roms: Vec<PathBuf>, pub rom_folder: PathBuf,
+                        pub media: LaunchMedia, pub overrides: Vec<(String, String)>, pub saves: SaveFolders,
+                        pub needs_whdload: bool, pub amiga_drawer: Option<PathBuf> }
+pub enum LaunchMedia { Whdload(PathBuf), Floppies { drives: Vec<PathBuf>, swapper: Vec<PathBuf> }, Cd { image: PathBuf, system: AmigaModel }, HardFile(PathBuf) }
+pub struct CommandLine { pub program: PathBuf, pub arguments: Vec<OsString>, pub environment: Vec<(String, OsString)> }
+pub enum RunOutcome { Normal { play_time: Duration }, DidNotStart { reason: StartFailure, log: Vec<String> }, Crashed { log: Vec<String> } }
+pub enum WhdloadState { Unknown, Missing, Fetching(Option<f32>), Ready, Failed(WhdloadFailure) }
+pub trait Emulator: Send + Sync {
+    fn probe(&self) -> Result<EmulatorInfo, EmulatorError>;
+    fn whdload_state(&self) -> WhdloadState;
+    fn fetch_whdload(&self, progress: &dyn Fn(Option<f32>)) -> Result<(), WhdloadFailure>;
+    fn command(&self, plan: &LaunchPlan) -> CommandLine;
+    /// Starts the program and waits for its end.
+    fn run(&self, command: &CommandLine) -> RunOutcome;
+    /// Asks a running emulator to quit.
+    fn stop(&self);
+}
+```
+
+## F. `arl-core`
+
+```rust
+pub struct Environment { pub platform: Arc<dyn Platform>, pub paths: AppPaths, pub install: Install, pub http: Arc<dyn Http>,
+                         pub emulator: Arc<dyn Emulator>, pub clock: Arc<dyn Clock>, pub database: DatabasePlace, pub device: DeviceProfile }
+impl Environment { pub fn native(arguments: &Arguments) -> Environment; pub fn for_tests(home: &Path) -> Environment; }
+
+/// What every service gets. Built once in App::new.
+pub struct Context { pub jobs: Rc<Jobs>, pub turn: Rc<Turn>, pub notices: Rc<Notices>, pub settings: Rc<Settings>,
+                     pub library: Rc<Library>, pub roms: Rc<RomSet>, pub db: Db, pub environment: Environment }
+
+// jobs/
+pub trait Task: Send + 'static {
+    type Update: Send + 'static;
+    type Done: Send + 'static;
+    fn run(self: Box<Self>, ctx: &TaskContext<Self::Update>) -> Self::Done;
+}
+pub struct TaskContext<U> { .. }
+impl<U: Send + 'static> TaskContext<U> {
+    pub fn checkpoint(&self) -> Result<(), Cancelled>;       // waits while paused
+    pub fn progress(&self, done: u64, total: Option<u64>);
+    pub fn send(&self, update: U);
+    pub fn waiting(&self, reason: Option<WaitReason>);
+}
+pub enum Lane { Disk(SourceId), Net(String), Cpu, Db, Emulator }
+pub enum Priority { Interactive, Normal, Background }
+pub struct JobSpec { pub kind: JobKind, pub subject: JobSubject, pub lane: Lane, pub priority: Priority,
+                     pub visible: bool, pub can_pause: bool, pub can_cancel: bool }
+pub enum JobKind { Scan, Hash, RomSearch, OnlineList, Metadata, Download, WhdloadFetch, StickPrep, Internal }
+pub enum JobEnd<D> { Done(D), Cancelled, Panicked(String) }
+observable! {
+    pub struct Job: JobChange {
+        id: JobId,
+        kind: JobKind,
+        subject: JobSubject,
+        progress: Progress              => Progress,         // done, total or unknown
+        state: JobState                 => State,
+        can_pause: bool,
+        can_cancel: bool,
+    }
+}
+impl Job { pub fn pause(&self); pub fn resume(&self); pub fn cancel(&self); }
+pub enum JobState { Queued, Running, Paused, Waiting(WaitReason), Done, Failed(JobFailure), Cancelled }
+pub enum WaitReason { Offline, AskingSlowly, Queue }
+pub struct Jobs { .. }
+impl Jobs {
+    pub fn start<T: Task>(&self, spec: JobSpec, task: T,
+                          on_update: impl FnMut(T::Update) + 'static,
+                          on_done: impl FnOnce(JobEnd<T::Done>) + 'static) -> Rc<Job>;
+    pub fn running(&self) -> &Rc<ObservableVec<Rc<Job>>>;
+    pub fn history(&self) -> &Rc<ObservableVec<Rc<Job>>>;
+    pub fn summary(&self) -> &Value<JobSummary>;             // the most important job, the number of jobs
+    pub fn pump(&self, budget: Duration) -> bool;
+}
+/// Posts closures to the Db lane; `then` runs on the main thread.
+pub struct Db { .. }
+impl Db {
+    pub fn read<R: Send + 'static>(&self, query: impl FnOnce(&CacheDb) -> Result<R, StoreError> + Send + 'static,
+                                   then: impl FnOnce(Result<R, StoreError>) + 'static);
+    pub fn write(&self, change: impl FnOnce(&mut CacheDb) -> Result<(), StoreError> + Send + 'static);
+}
+
+// services: main-thread halves
+impl Sources {
+    pub fn list(&self) -> &Rc<ObservableVec<Rc<Source>>>;
+    pub fn eject(&self, source: &Rc<Source>) -> Result<(), EjectRefusal>;
+    pub fn rescan(&self, source: &Rc<Source>);
+    pub fn set_download_target(&self, source: &Rc<Source>);
+    pub fn download_target(&self) -> Option<Rc<Source>>;
+}
+pub enum EjectRefusal { Busy(JobKind), NotEjectable, Failed(String) }
+
+impl Roms {
+    pub fn set(&self) -> &Rc<RomSet>;
+    pub fn scanning(&self) -> &Value<bool>;
+    pub fn check_again(&self);
+    pub const SHOP_ADDRESS: &'static str;
+    pub const FOLDER_NAME: &'static str;                     // "Kickstarts"
+}
+
+impl Metadata {
+    pub fn details(&self, game: &Rc<Game>) -> Rc<Details>;
+    pub fn want_covers(&self, games: &[Rc<Game>]);
+    pub fn estimate(&self, scope: &Scope) -> RefetchEstimate;   // games, seconds
+    pub fn refetch(&self, scope: Scope) -> Rc<Job>;
+    pub fn unsure(&self) -> Rc<dyn List<Rc<Game>>>;
+    pub fn candidates_for(&self, game: &Rc<Game>, text: &str, then: impl FnOnce(Vec<Candidate>) + 'static);
+    pub fn choose(&self, game: &Rc<Game>, known: &KnownId);
+    pub fn none_of_these(&self, game: &Rc<Game>);
+}
+pub enum Scope { Game(Rc<Game>), View(Rc<LibraryView>), All }
+
+impl Online { pub fn update_lists(&self); pub fn update(&self, source: &Rc<Source>); }
+
+observable! {
+    pub struct Download: DownloadChange {
+        game: Rc<Game>,
+        target: Rc<Source>,
+        bytes_total: Option<u64>,
+        phase: DownloadPhase            => Phase,
+        bytes_done: u64                 => BytesDone,
+        failure: Option<DownloadFailure> => Failure,
+        technical: Option<Arc<str>>      => Technical,
+    }
+}
+impl Downloads {
+    pub fn list(&self) -> &Rc<ObservableVec<Rc<Download>>>;
+    pub fn of(&self, game: &Rc<Game>) -> Option<Rc<Download>>;
+    pub fn start(&self, game: &Rc<Game>) -> Rc<Download>;
+    pub fn cancel(&self, download: &Rc<Download>);
+    pub fn retry(&self, download: &Rc<Download>);
+    pub fn dismiss(&self, download: &Rc<Download>);
+    pub fn delete_files(&self, game: &Rc<Game>);
+}
+
+pub enum LaunchCheck { Ok, RomMissing { needed: Vec<Kickstart>, found: Vec<Kickstart> }, FilesUnreachable, NoSpace { needed: u64, free: u64 } }
+pub enum LaunchPhase { Preparing(Step, Option<f32>), ReadyForDisplay, Running, Ended(LaunchOutcome) }
+pub enum Step { Unpacking, GettingWhdload, Starting }
+pub enum LaunchOutcome { Normal { play_time: Duration }, DidNotStart { reason: StartFailure, log: Rc<[String]> }, Crashed { log: Rc<[String]> }, Cancelled }
+pub struct Hints { pub quit_chord: (PadButton, PadButton), pub quit_key: &'static str, pub disk_swap: Option<(PadButton, PadButton)> }
+impl Launcher {
+    pub fn check(&self, game: &Rc<Game>) -> LaunchCheck;
+    pub fn play(&self, game: &Rc<Game>) -> Rc<Launch>;
+    pub fn current(&self) -> &Value<Option<Rc<Launch>>>;
+    pub fn whdload(&self) -> &Value<WhdloadState>;
+    pub fn fetch_whdload(&self);
+}
+impl Launch {
+    pub fn game(&self) -> &Rc<Game>;
+    pub fn phase(&self) -> &Value<LaunchPhase>;
+    pub fn hints(&self) -> Hints;
+    pub fn cancel(&self);
+    /// The UI has given up the display; the emulator may start.
+    pub fn display_released(&self);
+}
+
+pub struct Setting<T> { .. }             // key(), value() -> &Value<T>, set(T), allowed() -> Vec<T>
+pub trait AnySetting { fn key(&self) -> &'static str; fn get(&self) -> SettingText; fn allowed(&self) -> Vec<SettingText>; fn set(&self, value: &SettingText); }
+pub struct Settings { pub library: LibrarySettings, pub online: OnlineSettings, pub emulation: EmulationSettings,
+                      pub controllers: ControllerSettings, pub screen: ScreenSettings, pub system: SystemSettings }
+impl Settings { pub fn all(&self) -> Vec<&dyn AnySetting>; }
+
+pub struct Session { .. }                // browser() -> BrowserState, focused() -> Option<(EntryId, TitleKey)>, set_focused(..),
+                                         // ui_state() -> serde_json::Value, set_ui_state(..)
+
+pub struct Notice { pub kind: NoticeKind, pub technical: Option<Arc<str>>, pub actions: Vec<NoticeAction> }
+observable! {
+    pub struct Prompt: PromptChange {
+        kind: PromptKind,                                    // ChooseDownloadTarget(Vec<Rc<Source>>), RebuildDatabase
+        answered: bool                  => Answered,
+    }
+}
+impl Prompt { pub fn answer(&self, choice: PromptChoice); }
+impl Notices { pub fn events(&self) -> &Notifier<Notice>; pub fn prompts(&self) -> &Rc<ObservableVec<Rc<Prompt>>>; }
+
+pub struct PrepPlan { pub copy: Vec<Rc<Game>>, pub convert: Vec<Rc<Game>>, pub impossible: Vec<(Rc<Game>, PrepObstacle)>, pub needed: u64, pub free: u64 }
+impl StickPrep {
+    pub fn plan(&self, target: &Rc<Source>, then: impl FnOnce(PrepPlan) + 'static);
+    pub fn start(&self, plan: PrepPlan) -> Rc<Job>;
+    pub fn result(&self) -> &Value<Option<Rc<PrepResult>>>;
+}
+```
+
+## G. `arl-ui`
+
+`Display` and `DisplaySeed` are in `architecture.md` 6.8.
+
+```rust
+pub struct Bitmap { pub width: u32, pub height: u32, pub pixels: Vec<u8> }   // RGBA, premultiplied; defined in arl-media
+pub struct Quad { pub texture: TextureId, pub source: PixelRect, pub target: PixelRect, pub opacity: f32, pub tint: Colour }
+pub enum Sampling { Nearest, Linear }
+pub enum InputEvent { Key { key: Key, down: bool, repeat: bool }, Text(String), PadButton { pad: PadId, button: PadButton, down: bool },
+                      PadAxis { pad: PadId, axis: PadAxis, value: f32 }, PadAdded(GamepadInfo), PadRemoved(PadId),
+                      Pointer { x: f32, y: f32 }, Click { button: MouseButton, down: bool }, Wheel(f32), Resized, Woken, Quit }
+pub enum Action { Up, Down, Left, Right, Accept, Back, View, Search, PreviousSection, NextSection, Home, Menu,
+                  PageUp, PageDown, First, Last, Favourite, Help, Fullscreen, Quit, Text(char), Point(f32, f32), Click, Wheel(i32) }
+
+pub struct Scene { .. }
+impl Scene {
+    pub fn add(&mut self, parent: NodeId, kind: NodeKind) -> NodeId;
+    pub fn remove(&mut self, node: NodeId);                  // with its children
+    pub fn node(&mut self, node: NodeId) -> &mut Node;       // marks the scene dirty
+    pub fn draw(&mut self, display: &mut dyn Display);
+}
+pub enum NodeKind { Group, Image(ImageNode), NinePatch(NinePatchNode), Text(TextNode), Rect(Colour) }
+pub enum Property { X, Y, Scale, Opacity, Colour }
+
+pub struct Ui { /* scene, animator, textures, media pool, fonts, input mapper, theme, texts, app */ }
+pub trait Widget {
+    fn root(&self) -> NodeId;
+    fn update(&mut self, ui: &mut Ui) {}
+    fn act(&mut self, action: &Action, ui: &mut Ui) -> Handled { Handled::No }
+    fn focus(&mut self, direction: Direction, ui: &mut Ui) -> FocusMove { FocusMove::Edge }
+}
+pub enum Transition { Stay, Push(Box<dyn Screen>), Pop, Replace(Box<dyn Screen>), Open(Box<dyn Overlay>), Close }
+pub trait Screen {
+    fn enter(&mut self, ui: &mut Ui);
+    fn leave(&mut self, ui: &mut Ui);
+    fn update(&mut self, ui: &mut Ui);
+    fn act(&mut self, action: &Action, ui: &mut Ui) -> Transition;
+    fn hints(&self) -> Vec<Hint>;
+}
+
+pub struct ImageRequest { pub source: ImageSource, pub recipe: Recipe, pub priority: Priority }
+pub enum ImageSource { File { path: Arc<Path>, version: u32 }, Generated { title: Arc<str>, image: Option<Arc<Path>> }, Qr(Arc<str>) }
+pub enum Recipe { Thumb(ThumbSize), Backdrop, Fit { width: u32, height: u32 }, Page { width: u32 } }
+pub enum ThumbSize { S160, S240, S480 }
+/// Dropping the handle cancels a request that has not started.
+pub struct ImageHandle { .. }            // state() -> Loading | Ready(TextureId, ambient colour) | Failed
+pub enum DeviceClass { Small, Standard, Large }
+```
+
+## H. Database tables (`arl-store::db`)
+
+One `schema_version` in table `meta`. A different version, or a failed integrity check, deletes the file and rebuilds.
+
+| Table | Key | Columns (outline) |
+|---|---|---|
+| `meta` | `key` | `value` |
+| `source` | `id` | kind, stick id, label, serial, last seen, ticked, download target, last scan |
+| `file` | `source`, `path_folded` | path, size, mtime, file type, sha1, crc32, scanned at |
+| `game` | `id` | key (text form of `GameKey`), all stored `Game` properties, cover path and version, metadata state, match (JSON), chosen variant, user data (favourite, last played, play count, added) |
+| `variant` | `id` | game, source, folder, format, media (JSON), parsed name (JSON), languages, size, licence, clues (JSON), settings layers (JSON) |
+| `variant_file` | `variant`, `source`, `path_folded` | to find the variants a changed or vanished file belongs to |
+| `metadata_record` | `game_key`, `provider` | fetched at, record (JSON) |
+| `details` | `game` | merged full form (JSON) |
+| `online_entry` | `source`, `entry` | catalog entry (JSON), updated at, seen in list |
+| `online_list` | `source` | list state (JSON), fetched at |
+| `known_game`, `known_alias` | `id`; `kind`, `value` | the reference index: titles, years, external ids; aliases (hash, slave name, title keys) → known game |
+| `rom` | `path` | source, crc32, sha1, version, revision, role, encoded |
+| `job_history` | `id` | kind, subject, state, ended at |
+
+## I. Files on a stick
+
+```
+<stick>/
+  .arl/stick.json                  { "format": 1, "id": "<uuid>", "created": <seconds>, "serial": "<fs serial>", "label": "<label>" }
+  .arl/tmp/                        downloads in progress
+  .arl/cache/                      regenerable: extracted files, media of read-only neighbours
+  .arl/saves/whdload/              WHDBOOT_SAVE_DATA
+  .arl/saves/states/, screenshots/ Amiberry's save states and screenshots
+  .arl/emulator/conf/              per-game .uae files the user saved in Amiberry
+  .arl/library.sqlite              only when the device has no writable storage
+  Kickstarts/                      the user's ROM files
+  Amiga/<Title (Year)>/            downloaded games: files as downloaded, metadata.pegasus.txt, media/
+  <any folder>/metadata.pegasus.txt, media/<basename>/     for games the user placed
+  ARL/catalog/                     stick catalog for route B
+```
+
+Pegasus keys written by ARL beside the standard ones (`game`, `sort-by`, `file`/`files`, `developer`, `publisher`, `genre`, `tag`, `players`, `release`, `rating`, `description`, `assets.*`):
+
+| Key | Content |
+|---|---|
+| `x-arl-id-<site>` | ids: `hol`, `lemon`, `wikidata`, `whdload`, `amigavision`, `openretro` |
+| `x-arl-match` | method and score |
+| `x-arl-sha1` | `<file>=<sha1>` per file, taken before the first start |
+| `x-arl-genre`, `x-arl-genre-source` | genre id; raw labels per provider |
+| `x-arl-emu`, `x-arl-emu-user` | settings from databases and guesses; the user's overrides |
+| `x-arl-controls`, `x-arl-review`, `x-arl-video`, `x-arl-link` | one line per item |
+| `x-arl-source` | provider per field |
+| `x-arl-fetched` | date of the metadata fetch |
+| `x-arl-favourite`, `x-arl-played`, `x-arl-last-played`, `x-arl-added`, `x-arl-chosen` | user data |
+| `x-arl-online` | source key and entry id for downloaded games |
+
+### Stick catalog, version 1
+
+All integers big-endian. Strings: ISO-8859-1, NUL-terminated, in `strings.dat`, addressed by byte offset (offset 0 is the empty string). Characters outside ISO-8859-1 are transliterated or replaced by `?`.
+
+`catalog.hdr` (32 bytes):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | magic `ARLC` |
+| 4 | 2 | major version = 1 |
+| 6 | 2 | minor version = 0 |
+| 8 | 4 | number of games |
+| 12 | 4 | number of categories |
+| 16 | 4 | size of `strings.dat` |
+| 20 | 4 | created, seconds since 1978-01-01 |
+| 24 | 2 | size of one game record = 40 |
+| 26 | 2 | size of one category record = 20 |
+| 28 | 4 | reserved, 0 |
+
+`games.dat`: game records sorted by sort title.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | id |
+| 4 | 4 | title (string offset) |
+| 8 | 4 | sort title |
+| 12 | 4 | path, relative to the stick root, `/`-separated: the `.lha`, the `.m3u`, the single image, or the drawer |
+| 16 | 4 | launch arguments (slave name and options for WHDLoad drawers; else empty) |
+| 20 | 4 | cover file name in `covers/` (empty = none) |
+| 24 | 2 | year (0 = unknown) |
+| 26 | 1 | kind: 0 game, 1 application, 2 demo, 3 disk magazine |
+| 27 | 1 | format: 0 WHDLoad archive, 1 WHDLoad drawer, 2 floppy playlist, 3 single floppy image, 4 CD image, 5 hard file |
+| 28 | 1 | chipset: 0 OCS, 1 ECS, 2 AGA |
+| 29 | 1 | model: 0 A500, 1 A500+, 2 A600, 3 A1200, 4 A4000, 5 CD32, 6 CDTV |
+| 30 | 1 | players (0 = unknown) |
+| 31 | 1 | number of disks |
+| 32 | 2 | index of the primary genre in `cats.dat` (0xFFFF = none) |
+| 34 | 2 | flags: bit 0 NTSC, bit 1 favourite, bit 2 CD32 pad, bit 3 mouse |
+| 36 | 4 | reserved, 0 |
+
+`cats.dat`: category records, parents before children.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | parent index (0xFFFF = top) |
+| 2 | 2 | tree: 0 genres, 1 folders, 2 years, 3 publishers |
+| 4 | 4 | name (string offset) |
+| 8 | 4 | index of the first entry in `catgames.dat` |
+| 12 | 4 | number of entries |
+| 16 | 4 | reserved, 0 |
+
+`catgames.dat`: 4-byte game indexes (into `games.dat`), grouped by category. `covers/<id>.iff`: ILBM, 144×180, 8 bitplanes with its own palette.
+
+## J. `device.json` (route A)
+
+Read by `arl-app` when the file is next to the executable; every key is optional.
+
+```json
+{ "format": 1,
+  "display": "sdl2",                      "sdl_library": "/usr/lib/libSDL2-2.0.so.0",
+  "emulator": "amiberry-lite",            "emulator_command": "/mnt/ARL/emulator/amiberry",
+  "device_class": "small",                "kiosk": true }
+```
+
+## K. Deviations found while implementing
+
+(T00 and later tasks list here where the compiled code differs from this appendix, with the reason.)
