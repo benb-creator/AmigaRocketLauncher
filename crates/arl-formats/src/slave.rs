@@ -129,10 +129,7 @@ mod tests {
         assert_eq!(slave.name.as_deref(), Some("Großer Test"));
         assert_eq!(slave.year(), Some(Year(1991)));
         assert_eq!(slave.info.as_deref(), Some("installed by\nsomeone"));
-        assert_eq!(
-            slave.kickstart,
-            Some(("40068.A1200".to_string(), 524_288))
-        );
+        assert_eq!(slave.kickstart, Some(("40068.A1200".to_string(), 524_288)));
         let info = slave.to_info("Test.slave");
         assert_eq!(info.name, "Test.slave");
         assert!(info.needs_aga);
