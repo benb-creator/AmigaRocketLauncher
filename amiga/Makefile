@@ -39,8 +39,16 @@ build/host/tests.inc: $(TESTS)
 	@mkdir -p $(@D)
 	sed -n 's/^void \(test_[a-z0-9_]*\)(void)$$/TEST(\1)/p' $(TESTS) > $@
 
-shots:
-	@echo "make shots draws the screens once they exist (B04, B07-B09)."; false
+# The screens drawn from the sample catalog as pictures in build/shots/, to look at without an
+# emulator. UI: ARL's ui/ files as ARL on the PC writes them (tests/fixtures/ui has one font only).
+UI ?= /workspace/arl-cache/thea-ui
+shots: build/host/shots
+	@rm -rf build/shots && mkdir -p build/shots
+	build/host/shots $(UI) tests/fixtures/catalog build/shots
+
+build/host/shots: $(PORTABLE) $(wildcard src/host/*.c) tests/shots/shots.c $(HEADERS)
+	@mkdir -p $(@D)
+	$(HOST_CC) $(HOST_FLAGS) -o $@ $(filter %.c,$^)
 
 dist: build/arl
 	rm -rf dist && mkdir -p dist/ARL

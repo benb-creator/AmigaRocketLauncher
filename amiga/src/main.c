@@ -3,11 +3,12 @@
 #include "cli.h"
 #include "logic/launcher.h"
 #include "sys/display.h"
+#include "sys/input.h"
+#include "sys/system.h"
+#include "ui/app.h"
 #include "ui/bench.h"
 
 #include <dos/dosextens.h>
-#include <exec/memory.h>
-#include <proto/dos.h>
 #include <proto/exec.h>
 
 #include <string.h>
@@ -15,62 +16,50 @@
 /* For AmigaOS's Version command. */
 __attribute__((used)) static const char version_tag[] = "$VER: arl " ARL_VERSION " (" ARL_DATE ")";
 
-/* The optional libraries. Their bases are defined here, so that libnix does not open them itself
-   and end the program when one is missing. */
-struct Library *P96Base, *CyberGfxBase, *LowLevelBase, *KeymapBase;
+/* The backends in the order to try (thea1200-frontend.md 5.4). */
+static const DisplayKind *const displays[] = {&display_p96, &display_cgx, &display_chunky8, NULL};
 
-/* Opens the optional libraries; system gets what was found and the free memory, for the log. */
-static void open_libraries(char *system, size_t size)
+/* arl: the UI until Quit to Workbench. */
+static int run(void)
 {
-    P96Base = OpenLibrary((CONST_STRPTR) "Picasso96API.library", 2);
-    CyberGfxBase = OpenLibrary((CONST_STRPTR) "cybergraphics.library", 40);
-    LowLevelBase = OpenLibrary((CONST_STRPTR) "lowlevel.library", 40);
-    KeymapBase = OpenLibrary((CONST_STRPTR) "keymap.library", 37);
-    struct Library *found[] = {P96Base, CyberGfxBase, LowLevelBase};
-    const char *names[] = {"Picasso96API", "cybergraphics", "lowlevel"};
-    size_t used = (size_t)snprintf(system, size, "Kickstart %u.%u, libraries:", SysBase->LibNode.lib_Version,
-        SysBase->SoftVer);
-    for (int i = 0; i < 3 && used < size; i++)
-        used += (size_t)(found[i] ? snprintf(system + used, size - used, " %s %u.%u", names[i], found[i]->lib_Version,
-            found[i]->lib_Revision) : snprintf(system + used, size - used, " no %s", names[i]));
-    if (used < size)
-        snprintf(system + used, size - used, "; free memory %lu, chip %lu, largest block %lu",
-            (unsigned long)AvailMem(MEMF_ANY), (unsigned long)AvailMem(MEMF_CHIP),
-            (unsigned long)AvailMem(MEMF_ANY | MEMF_LARGEST));
-}
-
-static void close_libraries(void)
-{
-    struct Library *all[] = {P96Base, CyberGfxBase, LowLevelBase, KeymapBase};
-    for (int i = 0; i < 4; i++)
-        if (all[i])
-            CloseLibrary(all[i]);
-}
-
-static void pause_ms(uint32_t ms)
-{
-    Delay((LONG)(ms / 20));
+    uint32_t free_memory = system_free_memory();
+    char system[256];
+    system_open(system, sizeof system);
+    Mem mem;
+    mem_init(&mem, UINT32_MAX);
+    /* Off the stack: the App holds fonts, log and screens, some 40 KB. */
+    App *app = mem_alloc(&mem, sizeof *app);
+    AmigaInput input;
+    int code = 20;
+    if (app && clock_open() && amiga_input_open(&input)) {
+        AppSetup setup = {displays, &input.source, "PROGDIR:", free_memory, system, system_alert, stdout};
+        code = app_run(app, &mem, &setup);
+        amiga_input_close(&input);
+    }
+    clock_close();
+    mem_free(&mem, app);
+    system_close();
+    return code;
 }
 
 /* arl bench [p96 | cgx | chunky8]: with one backend only when named. */
 static int bench(int argc, char **argv)
 {
-    static const DisplayKind *const all[] = {&display_p96, &display_cgx, &display_chunky8, NULL};
     const DisplayKind *one[2] = {NULL, NULL};
-    for (int i = 0; argc > 2 && all[i]; i++)
-        if (strcmp(argv[2], all[i]->name) == 0)
-            one[0] = all[i];
+    for (int i = 0; argc > 2 && displays[i]; i++)
+        if (strcmp(argv[2], displays[i]->name) == 0)
+            one[0] = displays[i];
     if (argc > 2 && !one[0]) {
         printf("Unknown backend \"%s\". Backends: p96, cgx, chunky8\n", argv[2]);
         return 10;
     }
     char system[256];
-    open_libraries(system, sizeof system);
+    system_open(system, sizeof system);
     Mem mem;
     mem_init(&mem, UINT32_MAX);
-    int code = clock_open() ? bench_run(argc > 2 ? one : all, &mem, "PROGDIR:", system, pause_ms, stdout) : 20;
+    int code = clock_open() ? bench_run(argc > 2 ? one : displays, &mem, "PROGDIR:", system, system_pause, stdout) : 20;
     clock_close();
-    close_libraries();
+    system_close();
     return code;
 }
 
@@ -86,7 +75,6 @@ typedef struct {
 
 static void play_screen(void *observer, int what, uint32_t game)
 {
-    static const DisplayKind *const kinds[] = {&display_p96, &display_cgx, &display_chunky8, NULL};
     PlayScreen *screen = observer;
     (void)game;
     if (what == LAUNCH_GIVE_BACK && screen->open) {
@@ -96,7 +84,7 @@ static void play_screen(void *observer, int what, uint32_t game)
     if (what != LAUNCH_TAKE_BACK)
         return;
     uint32_t start = clock_ms();
-    screen->open = display_open(&screen->display, screen->mem, kinds, &screen->log) == DISPLAY_OK;
+    screen->open = display_open(&screen->display, screen->mem, displays, &screen->log) == DISPLAY_OK;
     if (screen->open) {
         Rect all = rect_make(0, 0, screen->display.width, screen->display.height);
         display_flush(&screen->display, &all, 1);
@@ -108,7 +96,7 @@ static void play_screen(void *observer, int what, uint32_t game)
 static int play(int argc, char **argv)
 {
     char system[256];
-    open_libraries(system, sizeof system);
+    system_open(system, sizeof system);
     Mem mem;
     mem_init(&mem, UINT32_MAX);
     PlayScreen *screen = clock_open() ? mem_alloc(&mem, sizeof *screen) : NULL;
@@ -126,7 +114,7 @@ static int play(int argc, char **argv)
         mem_free(&mem, screen);
     }
     clock_close();
-    close_libraries();
+    system_close();
     return code;
 }
 
@@ -136,9 +124,10 @@ int main(int argc, char **argv)
     struct Process *self = (struct Process *)FindTask(NULL);
     APTR window = self->pr_WindowPtr;
     self->pr_WindowPtr = (APTR)-1;
-    int code = argc > 1 && strcmp(argv[1], "bench") == 0 ? bench(argc, argv)
-        : argc > 2 && strcmp(argv[1], "play") == 0     ? play(argc, argv)
-                                                       : cli_run(argc, argv, stdout);
+    int code = argc < 2 ? run()
+        : strcmp(argv[1], "bench") == 0          ? bench(argc, argv)
+        : argc > 2 && strcmp(argv[1], "play") == 0 ? play(argc, argv)
+                                                 : cli_run(argc, argv, stdout);
     self->pr_WindowPtr = window;
     return code;
 }

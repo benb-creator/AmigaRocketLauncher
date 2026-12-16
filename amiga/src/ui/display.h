@@ -76,8 +76,8 @@ DisplayError display_open(Display *display, Mem *mem, const DisplayKind *const *
 void display_flush(Display *display, const Rect *rects, uint32_t count);
 void display_close(Display *display);
 
-/* For backends with two ways of copying: copies the whole buffer once each way and keeps the
-   faster in display->copy. */
+/* For backends with two ways of copying: copies a quarter of the buffer once each way and keeps
+   the faster in display->copy. */
 void display_pick_copy(Display *display);
 /* The index of the mode to open among count: 1280×720, the first depth of depths that one has; -1
    for none. */

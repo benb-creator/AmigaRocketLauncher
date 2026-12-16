@@ -102,9 +102,13 @@ void test_canvas_darkens_under_overlays(void)
     canvas_darken(&canvas, rect_make(0, 0, 32, 32), DARKEN_PANEL);
     canvas_darken(&canvas, rect_make(32, 0, 32, 32), DARKEN_DIALOG);
     uint16_t panel = pixels[0], dialog = pixels[63];
-    CHECK((panel >> 11) >= 10 && (panel >> 11) <= 12);
-    CHECK((dialog >> 11) >= 8 && (dialog >> 11) <= 10);
-    CHECK((dialog >> 5 & 63) < (panel >> 5 & 63));
+    CHECK((panel >> 11) == 13 && (panel >> 5 & 63) == 26 && (panel & 31) == 13);
+    CHECK((dialog >> 11) == 10 && (dialog >> 5 & 63) == 20 && (dialog & 31) == 10);
+    /* A grey stays grey. */
+    canvas_fill(&canvas, canvas.clip, COLOUR_SURFACE_HI);
+    canvas_darken(&canvas, rect_make(0, 0, 64, 32), DARKEN_PANEL);
+    int red = pixels[0] >> 11, green = pixels[0] >> 5 & 63, blue = pixels[0] & 31;
+    CHECK(abs(green - 2 * red) <= 1 && blue >= red);
 }
 
 void test_canvas_draws_text_and_cuts_it(void)

@@ -61,12 +61,14 @@ void display_close(Display *display)
 
 void display_pick_copy(Display *display)
 {
-    Rect all = rect_make(0, 0, display->width, display->height);
+    /* A quarter of the screen each way: long enough to tell them apart, short enough for a start
+       without the JIT (opening the screen after a game counts against 1 s, thea1200-frontend.md 1.5). */
+    Rect band = rect_make(0, 0, display->width, display->height / 4);
     uint32_t times[2];
     for (uint8_t copy = COPY_LOCK; copy <= COPY_PIXEL_ARRAY; copy++) {
         display->copy = copy;
         uint32_t start = clock_ms();
-        display->kind->flush(display, &all, 1);
+        display->kind->flush(display, &band, 1);
         times[copy] = clock_ms() - start;
     }
     display->copy = times[COPY_PIXEL_ARRAY] < times[COPY_LOCK] ? COPY_PIXEL_ARRAY : COPY_LOCK;

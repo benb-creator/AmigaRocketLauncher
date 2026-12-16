@@ -177,16 +177,16 @@ int canvas_text_fit(Canvas *canvas, const Font *font, int x, int y, const char *
 
 void canvas_darken(Canvas *canvas, Rect r, uint8_t level)
 {
+    /* What stays, in 32nds: 13 under a panel, 10 under a dialog (scrims of 60 % and 70 %, ux.md 1.1).
+       One multiplication on the spread channels, rounded, so greys stay grey. */
+    uint32_t keep = level == DARKEN_PANEL ? 13 : 10;
     r = rect_cut(r, canvas->clip);
     for (int y = r.y; y < r.y + r.h; y++) {
         uint16_t *p = canvas->pixels + y * canvas->width + r.x;
-        /* What stays: 3/8 under a panel, 5/16 under a dialog (scrims of 60 % and 70 %, ux.md 1.1),
-           from shifted copies whose channels can't run into each other. */
-        if (level == DARKEN_PANEL)
-            for (int i = 0; i < r.w; i++)
-                p[i] = (uint16_t)((p[i] >> 2 & 0x39E7) + (p[i] >> 3 & 0x18E3));
-        else
-            for (int i = 0; i < r.w; i++)
-                p[i] = (uint16_t)((p[i] >> 2 & 0x39E7) + (p[i] >> 4 & 0x0861));
+        for (int i = 0; i < r.w; i++) {
+            uint32_t spread = (p[i] | (uint32_t)p[i] << 16) & 0x07E0F81Fu;
+            spread = ((spread * keep + 0x02008010u) >> 5) & 0x07E0F81Fu;
+            p[i] = (uint16_t)(spread | spread >> 16);
+        }
     }
 }

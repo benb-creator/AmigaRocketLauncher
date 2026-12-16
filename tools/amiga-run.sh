@@ -20,6 +20,9 @@
 #   --sleep SECONDS  wait
 #   --key CODE       press and release an Amiga raw key (hex without 0x, e.g. 59 for F10); keys
 #                    joined by + are a chord, released in reverse (66+34: Left Amiga + V)
+#   --point X,Y,B    put the pointer on X, Y of the screen with mouse buttons B held (1 left,
+#                    2 right, 0 none); needs --conf absolute_mouse=mousehack. Relative moves
+#                    (Amiberry's SEND_MOUSE) get lost when the machine is busy
 #   --shot FILE      save a screenshot as PNG
 #   --until-screen rtg|native  wait until the display shows the RTG board's screen (1280 wide, the
 #                    Workbench's) or the native chipset's (e.g. a game under WHDLoad)
@@ -43,7 +46,7 @@ while [ $# -gt 0 ]; do
         --prep) prep=$(realpath "$2"); shift 2 ;;
         --timeout) timeout=$2; shift 2 ;;
         --conf) conf+=("$2"); shift 2 ;;
-        --until | --sleep | --key | --shot | --until-screen) steps+=("${1#--}" "$2"); shift 2 ;;
+        --until | --sleep | --key | --point | --shot | --until-screen) steps+=("${1#--}" "$2"); shift 2 ;;
         *) echo "amiga-run: unknown argument $1" >&2; exit 2 ;;
     esac
 done
@@ -177,6 +180,10 @@ while [ $# -gt 0 ]; do
             done
             sleep 0.2
             for ((i = ${#codes[@]} - 1; i >= 0; i--)); do ipc SEND_KEY "$((16#${codes[i]}))" 0 >/dev/null; done ;;
+        point)
+            IFS=, read -r x y buttons <<<"$2"
+            [ "$(ipc SEND_MOUSE_ABS "$x" "$y" "$buttons" | cut -f1)" = OK ] || fail "point $2 not sent"
+            sleep 0.05 ;;
         shot) [ "$(ipc SCREENSHOT "$(realpath "$2")" | cut -f1)" = OK ] || fail "no screenshot $2" ;;
         until-screen)
             while :; do
