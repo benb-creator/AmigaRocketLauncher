@@ -432,7 +432,7 @@ impl Browser {
         if let Some(filters) = self.filters.get() {
             filters.update(game, change);
         }
-        self.view.get().refresh(game);
+        self.view.get().refresh(game, change);
     }
 
     /// Tests every game's visibility again after a change of switch, ticks or filter; only the
@@ -1494,6 +1494,41 @@ pub(crate) mod tests {
 
         let json = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<BrowserState>(&json).unwrap(), state);
+    }
+
+    #[test]
+    fn the_view_hears_only_changes_that_move_or_hide_entries() {
+        let (turn, library) = library();
+        let mut generator = Generator::new();
+        for _ in 0..50 {
+            generator.add(&library);
+        }
+        let browser = Browser::new(&library, &turn);
+        browser.visibility().show_online().set(true);
+        turn.flush();
+        let heard = Rc::new(Cell::new(0));
+        let _heard = browser.view().get().entries().changed().subscribe({
+            let heard = heard.clone();
+            move |_| heard.set(heard.get() + 1)
+        });
+        // The metadata service changes these for every game it queues and fetches.
+        let games = library.games().snapshot();
+        for game in &games {
+            game.set_metadata_state(crate::MetadataState::Queued);
+            let cover = game.cover();
+            game.set_cover(Cover {
+                version: cover.version + 1,
+                ..cover
+            });
+        }
+        turn.flush();
+        assert_eq!(heard.get(), 0);
+        browser.view().get().assert_content();
+        // A new title moves the game.
+        games[0].set_sort_title("zzz".into());
+        turn.flush();
+        assert!(heard.get() > 0);
+        browser.view().get().assert_content();
     }
 
     #[test]

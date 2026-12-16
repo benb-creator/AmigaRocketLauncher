@@ -11,8 +11,8 @@ use arl_observable::{
 #[cfg(test)]
 use crate::SectionLabel;
 use crate::{
-    Category, CategoryTree, Entry, EntryId, Game, Placement, Section, SortOrder, Timestamp,
-    Visibility,
+    Category, CategoryTree, Entry, EntryId, Game, GameChange, Placement, Section, SortOrder,
+    Timestamp, Visibility,
 };
 
 /// What the grid shows for the current node: "All", the child categories, then the games.
@@ -179,8 +179,16 @@ impl LibraryView {
         }
     }
 
-    /// The game changed: its entries here find their place and visibility again.
-    pub(crate) fn refresh(&self, game: &Game) {
+    /// The game changed (`None`: its copies): its entries here find their place and visibility
+    /// again. No order and no filter follows the cover or the metadata state, which the metadata
+    /// service changes for thousands of games; each refresh searches the view's lists.
+    pub(crate) fn refresh(&self, game: &Game, change: Option<&GameChange>) {
+        if matches!(
+            change,
+            Some(GameChange::Cover | GameChange::MetadataState | GameChange::MatchState)
+        ) {
+            return;
+        }
         for (node, entry) in self.tree.places(game) {
             let here = if self.all {
                 node.is_within(&self.category)
