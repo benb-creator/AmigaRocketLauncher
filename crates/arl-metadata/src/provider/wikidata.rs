@@ -33,10 +33,11 @@ impl Wikidata {
     /// One row per value, as `?item ?field ?value`: grouping in the query runs into the
     /// service's 60 s limit, and each branch starts from the items so that it stays small.
     /// Labels come in English or "mul" (the default for all languages), dates with precision
-    /// and platform.
+    /// and platform. Only software (Q7397, games and the applications Hall of Light lists): a
+    /// wrong Hall of Light id on a locomotive gave a game the locomotive's article.
     const QUERY: &'static str = r#"
         SELECT ?item ?field ?value WITH {
-          SELECT DISTINCT ?item WHERE { ?item wdt:P4671 [] }
+          SELECT DISTINCT ?item WHERE { ?item wdt:P4671 [] . ?item wdt:P31/wdt:P279* wd:Q7397 }
         } AS %items WHERE {
           INCLUDE %items .
           { ?item rdfs:label ?value . FILTER(LANG(?value) IN ("en", "mul")) BIND("title" AS ?field) }
@@ -817,6 +818,10 @@ pub(crate) mod tests {
         );
         assert!(
             Wikidata::address().starts_with("https://query.wikidata.org/sparql?query=SELECT%20")
+        );
+        assert!(
+            Wikidata::QUERY.contains("?item wdt:P31/wdt:P279* wd:Q7397"),
+            "software only, no locomotives with a Hall of Light id"
         );
     }
 
