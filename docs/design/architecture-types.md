@@ -1002,3 +1002,14 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `LinuxPlatform` | – | Only block devices mounted below `/media`, `/run/media` or `/mnt`; loop devices and bind mounts (same device again, or a root other than `/`) left out. `removable` = on USB or MMC, or the disk's `removable` flag. `rom_folders`: `rom_path` of Amiberry's `amiberry.conf`, `~/Amiberry/ROMs` and `roms`, those that exist. `capabilities`: only `open_web_address` (`xdg-open`, `http`/`https` only), and only with `DISPLAY` or `WAYLAND_DISPLAY` set; `eject` and `power` give `NotSupported` until T58 | A fixed disk mounted elsewhere (`/data`, `/srv`) must not get a stick marker in its root; eject, power and mounting are T58's |
 | `WindowsPlatform`, `MacPlatform` | – | Stubs: real `paths`; no volumes, no ROM folders, no capabilities, `memory_mb` 0, all actions `NotSupported` | T56, T57 |
 | `FakePlatform` | `new(home)`, `set_volumes`, `set_rom_folders` | Also `stick(mount, label) -> VolumeInfo` (writable FAT32 stick, serial from the label), `set_capabilities`, `set_memory_mb` (default 4096), records `ejected()`, `web_addresses()`, `power_actions()`; `eject` removes the volume; actions fail with `NotSupported` without their capability (default: all but `kiosk`) | Test double for core and UI tests |
+
+### K.4 T01: observable core
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `Notifier` | 2.4: a listener added during a delivery is called from the next event on | Events are numbered; a listener hears the events emitted after it subscribed, also when earlier ones are still queued | What it read when subscribing includes them already; a view built inside a listener would apply them twice |
+| `Notifier` | – | `emit_reset(event)`: as `emit`, and each listener skips the events queued before it hears this one. `ObservableVec::replace_all` and `ObservableMap::replace_all` send `Reset` with it; views (T10) must do the same | A listener reads the whole state on `Reset`, which already includes those queued changes |
+| `ObservableMap` | `new, get, set, remove, len, keys, values, changed` | `replace_all(entries)` added, emits `Reset` (of a key given twice the later value counts); a replaced key keeps its place | Nothing emitted `MapChange::Reset`; `Grouped` needs it to rebuild |
+| `ObservableVec` | – | `replace_all` emits nothing when the items equal the current ones; `move_to(from, to)`: `to` is the item's place afterwards, `from == to` emits nothing, out of bounds panics before anything moves | Fewer rebuilds of views |
+| `Turn` | – | A replaced `defer` keeps the place of the first one; work deferred during `flush()` runs in the same flush | The turn ends with all derived data up to date, also when the main loop then waits for input |
+| `Notifier` | – | A listener that panics ends the delivery; the remaining queued events go out with the next `emit` | A caught panic does not leave the notifier stuck |

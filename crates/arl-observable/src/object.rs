@@ -27,11 +27,11 @@ impl<T: Clone> Prop<T> {
     where
         T: PartialEq,
     {
-        let mut current = self.0.borrow_mut();
-        if *current == value {
+        if *self.0.borrow() == value {
             return false;
         }
-        *current = value;
+        // The old value is dropped after the borrow has ended.
+        drop(self.0.replace(value));
         true
     }
 }
@@ -176,4 +176,111 @@ macro_rules! __observable_accessors {
             }
         }
     };
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+    use std::sync::Arc;
+
+    use crate::notifier::tests::record;
+    use crate::{Notifier, Observable, Prop, Subscription};
+
+    observable! {
+        /// An object for tests.
+        pub(crate) struct Thing: ThingChange {
+            id: u32,
+            name / set_name: Arc<str> => Name,
+            count / set_count: u32 => Count,
+        }
+    }
+
+    impl Thing {
+        pub(crate) fn new(id: u32) -> Rc<Thing> {
+            Rc::new(Thing {
+                id,
+                name: Prop::new(Arc::from("")),
+                count: Prop::new(0),
+                changed: Notifier::new(),
+            })
+        }
+    }
+
+    #[test]
+    fn a_setter_notifies_only_a_different_value() {
+        let thing = Thing::new(1);
+        let (log, _subscription) = record(thing.changed());
+        thing.set_count(0);
+        thing.set_count(3);
+        thing.set_count(3);
+        thing.set_name(Arc::from("Lemmings"));
+        thing.set_name(Arc::from("Lemmings"));
+        assert_eq!(*log.borrow(), [ThingChange::Count, ThingChange::Name]);
+        assert_eq!(
+            (*thing.id(), thing.count(), &*thing.name()),
+            (1, 3, "Lemmings")
+        );
+    }
+
+    #[test]
+    fn a_listener_reads_the_new_value_and_may_set_the_sender_again() {
+        let thing = Thing::new(1);
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let _subscription = thing.changed().subscribe_weak(&thing, {
+            let seen = seen.clone();
+            move |thing: &Thing, _| {
+                seen.borrow_mut().push(thing.count());
+                if thing.count() > 10 {
+                    thing.set_count(10);
+                }
+            }
+        });
+        thing.set_count(12);
+        assert_eq!(*seen.borrow(), [12, 10]);
+    }
+
+    #[test]
+    fn objects_are_equal_only_to_themselves() {
+        let (first, second) = (Thing::new(1), Thing::new(1));
+        assert_eq!(first, first.clone());
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn no_leak_in_a_subject_observer_pair() {
+        struct Observer {
+            subject: Rc<Thing>,
+            heard: Cell<u32>,
+            subscriptions: RefCell<Vec<Subscription>>,
+        }
+        let subject = Thing::new(1);
+        let observer = Rc::new(Observer {
+            subject: subject.clone(),
+            heard: Cell::new(0),
+            subscriptions: RefCell::new(Vec::new()),
+        });
+        // Both ways of reaching the observer from a listener, and one listener holding the subject.
+        let by_owner = subject.changed().subscribe_weak(&observer, |observer, _| {
+            observer.heard.set(observer.heard.get() + 1)
+        });
+        let by_weak = subject.changed().subscribe({
+            let (observer, subject) = (Rc::downgrade(&observer), subject.clone());
+            move |_| {
+                let observer = observer.upgrade().unwrap();
+                observer.heard.set(observer.heard.get() + subject.count());
+            }
+        });
+        observer
+            .subscriptions
+            .borrow_mut()
+            .extend([by_owner, by_weak]);
+        observer.subject.set_count(2);
+        assert_eq!(observer.heard.get(), 3);
+
+        let (subject_left, observer_left) = (Rc::downgrade(&subject), Rc::downgrade(&observer));
+        drop((subject, observer));
+        assert!(subject_left.upgrade().is_none());
+        assert!(observer_left.upgrade().is_none());
+    }
 }
