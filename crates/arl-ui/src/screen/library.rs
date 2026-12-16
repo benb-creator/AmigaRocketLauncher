@@ -17,6 +17,7 @@ use arl_model::{
 use arl_observable::{List, Observable, ObservableVec, Subscriptions};
 
 use super::details::{DetailsScreen, canvas_area};
+use super::panels::{ActivityPanel, BrowsePanel, Filtering, MenuPanel, ViewPanel};
 use super::search::SearchScreen;
 use super::{Hint, Screen, Transition};
 use crate::anim::{Animation, Target, Timeline};
@@ -27,6 +28,7 @@ use crate::widget::backdrop::Backdrop;
 use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
 use crate::widget::dialog::Dialog;
 use crate::widget::grid::{Faces, Grid};
+use crate::widget::index_bar::{IndexBar, JumpRequest};
 use crate::widget::marquee::Marquee;
 use crate::widget::tile::{Face, TileLook};
 use crate::widget::topbar::{TopBar, TopItem};
@@ -46,6 +48,12 @@ pub struct LibraryScreen {
     grids: NodeId,
     top_bar: TopBar,
     marquee: Marquee,
+    /// The index for L and R; the View panel's "Jump to…" asks through `jump`.
+    index: IndexBar,
+    jump: JumpRequest,
+    filtering: Filtering,
+    /// The number of active filters on the View button.
+    active: u32,
     view: Rc<LibraryView>,
     grid: Grid<Entry>,
     /// Grids of earlier views while they play their way out.
@@ -123,6 +131,7 @@ impl LibraryScreen {
             scene.node(node).opacity = (n + 1) as f32 / (BANDS + 1) as f32;
         }
         let marquee = Marquee::new(scene, content, width);
+        let index = IndexBar::new(scene, content, Texts::new(captions.texts.language()));
         let top_bar = TopBar::new(ui, content);
         let view = browser.view().get();
         let grid = Grid::new(
@@ -141,6 +150,8 @@ impl LibraryScreen {
         subscriptions.add(changed.on(app.startup().changed()));
         // Tracking: also the sources' states.
         subscriptions.add(changed.on(app.library().sources().changed()));
+        let filtering = Filtering::new(&app);
+        filtering.watch(&changed, &mut subscriptions);
         changed.mark();
         let mut screen = LibraryScreen {
             wanted: app.session().focused(),
@@ -153,6 +164,10 @@ impl LibraryScreen {
             grids,
             top_bar,
             marquee,
+            index,
+            jump: JumpRequest::new(),
+            filtering,
+            active: 0,
             view,
             grid,
             leaving: Vec::new(),
@@ -181,6 +196,7 @@ impl LibraryScreen {
         set_area(ui.scene(), self.content, [0.0, 0.0, width, theme::HEIGHT]);
         self.grid.set_width(ui, width);
         self.marquee.set_width(ui, width);
+        self.index.lay_out(ui);
         self.show_path(ui);
         if let Some(empty) = self.empty.take() {
             ui.scene().remove(empty.root);
@@ -288,6 +304,10 @@ impl LibraryScreen {
     fn empty_case(&self) -> Option<Case> {
         if !self.view.entries().is_empty() || self.app.startup().get() != Startup::Ready {
             return None;
+        }
+        let active = self.filtering.active();
+        if active > 0 {
+            return Some(Case::Filtered { active });
         }
         let online = self.browser.visibility().show_online().get();
         let tree = self.browser.path()[0].name();
@@ -472,16 +492,24 @@ impl LibraryScreen {
                 Transition::Stay
             }
             _ if self.top_bar.act(action, ui) == Handled::Yes => {
-                if matches!(action, Action::Accept | Action::Click)
-                    && self.top_bar.focused() == Some(TopItem::Switch)
-                {
-                    let online = self.browser.visibility().show_online();
-                    online.set(!online.get());
+                if !matches!(action, Action::Accept | Action::Click) {
+                    return Transition::Stay;
                 }
-                if matches!(action, Action::Accept | Action::Click)
-                    && self.top_bar.focused() == Some(TopItem::Search)
-                {
-                    return Transition::Push(Box::new(SearchScreen::new(ui, "")));
+                match self.top_bar.focused() {
+                    Some(TopItem::Switch) => {
+                        let online = self.browser.visibility().show_online();
+                        online.set(!online.get());
+                    }
+                    Some(TopItem::BrowseBy) => return self.act_on_rest(&Action::Home, ui),
+                    Some(TopItem::View) => return self.act_on_rest(&Action::View, ui),
+                    Some(TopItem::Menu) => return self.act_on_rest(&Action::Menu, ui),
+                    Some(TopItem::Activity) => {
+                        return Transition::Open(Box::new(ActivityPanel::new(ui)));
+                    }
+                    Some(TopItem::Search) => {
+                        return Transition::Push(Box::new(SearchScreen::new(ui, "")));
+                    }
+                    None => {}
                 }
                 Transition::Stay
             }
@@ -527,6 +555,7 @@ impl LibraryScreen {
         let texts = &self.captions.texts;
         match choice {
             Choice::ShowOnline => self.browser.visibility().show_online().set(true),
+            Choice::ResetFilters => self.filtering.reset(),
             Choice::Rescan => {
                 if let Some(Case::Stick(id, _)) = self.empty.as_ref().map(|empty| &empty.case) {
                     let sources = self.app.library().sources().snapshot();
@@ -571,6 +600,10 @@ impl LibraryScreen {
     /// The pointer focuses what is under it: an item of the top bar, a tile or a button.
     fn point(&mut self, ui: &mut Ui, x: f32, y: f32) -> Transition {
         let action = Action::Point(x, y);
+        let sections = self.view.sections().get();
+        if self.index.point(ui, &sections, x, y) {
+            return Transition::Stay;
+        }
         if self.top_bar.act(&action, ui) == Handled::Yes {
             self.set_part(ui, Part::TopBar);
         } else if self.grid.act(&action, ui) == Handled::Yes {
@@ -585,6 +618,33 @@ impl LibraryScreen {
             }
         }
         Transition::Stay
+    }
+
+    /// What the parts of the screen leave to the panels: X opens the View panel; HOME, Left at the
+    /// first column and B at the top of a tree the Browse-by panel; MENU the menu with the focused
+    /// game. L and R jump to the previous or next section of the index.
+    fn act_on_rest(&mut self, action: &Action, ui: &mut Ui) -> Transition {
+        match action {
+            Action::View => Transition::Open(Box::new(ViewPanel::new(ui, self.jump.clone()))),
+            Action::Home | Action::Left | Action::Back => {
+                Transition::Open(Box::new(BrowsePanel::new(ui)))
+            }
+            Action::Menu => {
+                let entry = self.grid.focused().filter(|_| self.focus == Part::Grid);
+                let game = entry.and_then(|entry| entry.game().cloned());
+                Transition::Open(Box::new(MenuPanel::new(ui, game)))
+            }
+            Action::PreviousSection | Action::NextSection if self.focus == Part::Grid => {
+                let sections = self.view.sections().get();
+                let forward = *action == Action::NextSection;
+                let focused = self.grid.focused_index();
+                if let Some(at) = self.index.jump(ui, &sections, focused, forward) {
+                    self.grid.set_focus(ui, at, true);
+                }
+                Transition::Stay
+            }
+            _ => Transition::Pass,
+        }
     }
 }
 
@@ -677,7 +737,18 @@ impl Screen for LibraryScreen {
                 self.marquee.set_count(ui, &count);
                 self.count = count;
             }
+            let active = self.filtering.active();
+            if active != self.active {
+                self.top_bar.set_filters(ui, active as usize);
+                self.active = active;
+            }
             self.set_empty(ui);
+        }
+        let sections = self.view.sections().get();
+        if let Some(at) = self.jump.take().filter(|&at| at < sections.len()) {
+            self.index.show(ui, &sections, at);
+            self.set_part(ui, Part::Grid);
+            self.grid.set_focus(ui, sections[at].first, true);
         }
         if self.grid.focused_id() != self.shown {
             self.follow_focus(ui);
@@ -687,6 +758,7 @@ impl Screen for LibraryScreen {
         }
         self.top_bar.update(ui);
         self.marquee.update(ui);
+        self.index.update(ui);
         self.backdrop.update(ui);
         if let Some(empty) = &mut self.empty {
             empty.update(ui);
@@ -709,10 +781,21 @@ impl Screen for LibraryScreen {
         if let Some(typed) = typed {
             return Transition::Push(Box::new(SearchScreen::new(ui, &typed)));
         }
-        match self.focus {
+        if *action == Action::Click
+            && let Some(at) = self.index.click(ui)
+        {
+            self.set_part(ui, Part::Grid);
+            self.grid.set_focus(ui, at, true);
+            return Transition::Stay;
+        }
+        let transition = match self.focus {
             Part::Grid => self.act_on_grid(action, ui),
             Part::TopBar => self.act_on_top_bar(action, ui),
             Part::Empty => self.act_on_empty(action, ui),
+        };
+        match transition {
+            Transition::Pass => self.act_on_rest(action, ui),
+            transition => transition,
         }
     }
 
@@ -739,14 +822,21 @@ impl Screen for LibraryScreen {
                     hints.push(hint(Action::Accept, Word::Switch));
                 }
                 hints.push(hint(Action::Back, Word::ToGrid));
-                return hints;
             }
         }
         let below_top =
             self.view.is_all() || !matches!(self.view.category().name(), CategoryName::Tree(_));
-        if below_top {
+        if below_top && self.focus != Part::TopBar {
             hints.push(hint(Action::Back, Word::UpOneLevel));
         }
+        hints.push(hint(Action::View, Word::View));
+        hints.push(hint(Action::Search, Word::Search));
+        if self.focus == Part::Grid && !self.view.sections().get().is_empty() {
+            hints.push(hint(Action::PreviousSection, Word::Jump));
+            hints.push(hint(Action::NextSection, Word::Jump));
+        }
+        hints.push(hint(Action::Home, Word::BrowseBy));
+        hints.push(hint(Action::Menu, Word::Menu));
         hints
     }
 }
@@ -760,6 +850,8 @@ enum Case {
     Stick(SourceId, Arc<str>),
     /// No game is marked as a favourite.
     Favourites,
+    /// Filters and source ticks leave no game; how many are active.
+    Filtered { active: u32 },
 }
 
 /// A button of the empty state.
@@ -769,6 +861,7 @@ enum Choice {
     WhereGamesGo,
     Rescan,
     Help,
+    ResetFilters,
 }
 
 /// The empty state: headline, one sentence and buttons, centred in the grid area.
@@ -792,7 +885,7 @@ impl Empty {
         let (headline, sentence, choices) = match &case {
             Case::Library { online } => (
                 texts.get(Word::NoGamesYet).to_string(),
-                texts.get(Word::NoGamesYetText),
+                texts.get(Word::NoGamesYetText).to_string(),
                 if *online {
                     vec![Choice::WhereGamesGo]
                 } else {
@@ -801,13 +894,21 @@ impl Empty {
             ),
             Case::Stick(_, name) => (
                 texts.fill(Word::NoGamesOn, &[name.as_ref()]),
-                texts.get(Word::LookedFor),
+                texts.get(Word::LookedFor).to_string(),
                 vec![Choice::Rescan, Choice::Help],
             ),
             Case::Favourites => (
                 texts.get(Word::NoFavourites).to_string(),
-                texts.get(Word::NoFavouritesText),
+                texts.get(Word::NoFavouritesText).to_string(),
                 Vec::new(),
+            ),
+            Case::Filtered { active } => (
+                texts.get(Word::NoMatches).to_string(),
+                match active {
+                    1 => texts.get(Word::OneFilterActive).to_string(),
+                    _ => texts.fill(Word::FiltersActive, &[&active.to_string()]),
+                },
+                vec![Choice::ResetFilters],
             ),
         };
         let width = super::canvas_width(ui.scene());
@@ -821,7 +922,7 @@ impl Empty {
         let mut y = Self::TOP;
         let labels = [
             (headline.as_str(), theme::DISPLAY_L, theme::TEXT),
-            (sentence, theme::BODY, theme::TEXT_DIM),
+            (sentence.as_str(), theme::BODY, theme::TEXT_DIM),
         ]
         .map(|(text, style, colour)| {
             let scene = ui.scene();
@@ -841,6 +942,7 @@ impl Empty {
                     Choice::WhereGamesGo => Word::WhereGamesGo,
                     Choice::Rescan => Word::Rescan,
                     Choice::Help => Word::Help,
+                    Choice::ResetFilters => Word::ResetFilters,
                 };
                 (Button::new(ui, root, texts.get(word), Look::RAISED), choice)
             })
@@ -938,8 +1040,13 @@ impl Captions {
 
     /// The name of a category: words, a year, or a text of the data such as a publisher or folder.
     pub fn category(&self, category: &Category) -> String {
+        self.name(category.name())
+    }
+
+    /// The words for a category name; also for the values of the View panel's filters.
+    pub fn name(&self, name: CategoryName) -> String {
         let texts = &self.texts;
-        let word = match category.name() {
+        let word = match name {
             CategoryName::Tree(tree) => return self.tree(tree).into(),
             CategoryName::Genre(genre) => return self.genre(&genre),
             CategoryName::Decade(year) => return texts.fill(Word::Decade, &[&year.to_string()]),
@@ -1451,8 +1558,8 @@ mod tests {
         bench.act(Action::Back);
         assert!(!bench.screen.view.is_all());
         assert_eq!(bench.focused(), all);
-        // At the top of the tree, B is the Browse-by panel's.
-        assert!(matches!(bench.act(Action::Back), Transition::Pass));
+        // At the top of the tree, B opens the Browse-by panel.
+        assert!(matches!(bench.act(Action::Back), Transition::Open(_)));
         assert_eq!(bench.focused(), all);
         // The old grids are gone once they have played their way out.
         let mut scene = mem::take(bench.ui.scene());
@@ -1557,8 +1664,8 @@ mod tests {
             }
         });
         assert_eq!(bench.screen.grid.columns(), 7);
-        // Left at the first column is the Browse-by panel's, Up goes to the top bar.
-        assert!(matches!(bench.act(Action::Left), Transition::Pass));
+        // Left at the first column opens the Browse-by panel, Up goes to the top bar.
+        assert!(matches!(bench.act(Action::Left), Transition::Open(_)));
         bench.act(Action::Up);
         assert_eq!(bench.screen.focus, Part::TopBar);
         assert_eq!(bench.screen.top_bar.focused(), Some(TopItem::BrowseBy));

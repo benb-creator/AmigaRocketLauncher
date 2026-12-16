@@ -235,6 +235,15 @@ impl<U: Host + 'static> Navigator<U> {
         if let Transition::Pass = transition {
             transition = (self.global)(action, ui);
         }
+        // A screen that closes on HOME passes it on to the one below: HOME on Search and Details is
+        // Library + Browse by (`ux.md` 5).
+        while *action == Action::Home
+            && matches!(transition, Transition::Pop)
+            && self.screens.len() > 1
+        {
+            self.apply(ui, transition);
+            transition = self.top().act(action, ui);
+        }
         self.apply(ui, transition);
     }
 

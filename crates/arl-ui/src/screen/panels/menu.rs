@@ -1,0 +1,429 @@
+//! `MenuPanel` (`ux.md` 2.8): the focused game, the library and the app. Rows that do not apply are
+//! left out; rows of actions that are not built yet show disabled.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use arl_core::{App, EjectRefusal, JobKind, PrepObstacle, PrepPlan};
+use arl_model::{Game, Source, SourceId, SourceKind};
+use arl_observable::{List, Observable, Subscriptions};
+
+use super::{ActivityPanel, Event, Item, Line, Sheet};
+use crate::bind::Watch;
+use crate::screen::library::Captions;
+use crate::screen::{Hint, Overlay, Transition};
+use crate::texts::{Texts, Word};
+use crate::widget::dialog::Dialog;
+use crate::widget::panel::Side;
+use crate::{Action, NodeId, Ui};
+
+/// The Menu panel; right, 520 wide, opened with MENU.
+pub struct MenuPanel {
+    app: Rc<App>,
+    /// The game focused in the grid, for the rows of the first group.
+    game: Option<Rc<Game>>,
+    texts: Texts,
+    captions: Captions,
+    sheet: Sheet<Level, Key>,
+    /// The plan of "Prepare stick for THEA1200" once it is made.
+    plan: Rc<RefCell<Option<PrepPlan>>>,
+    changed: Watch,
+    _subscriptions: Subscriptions,
+}
+
+/// A list of the panel.
+#[derive(Clone, Debug, PartialEq)]
+enum Level {
+    Top,
+    /// The sticks to prepare.
+    Prepare,
+    /// What preparing this stick does.
+    Plan(SourceId),
+    /// The games that cannot be put on the stick.
+    Impossible,
+    /// The sticks to eject.
+    Eject,
+}
+
+/// What a row stands for.
+#[derive(Clone, Debug, PartialEq)]
+enum Key {
+    Favourite,
+    RefetchGame,
+    EmulatorSettings,
+    ChangeMatch,
+    Refetch,
+    Identify,
+    Rescan,
+    UpdateLists,
+    Prepare,
+    Activity,
+    Settings,
+    Eject,
+    Help,
+    Quit,
+    ShutDown,
+    Restart,
+    Stick(SourceId),
+    Impossible,
+    Start,
+    /// A game that cannot be converted, by its place in the plan.
+    Obstacle(usize),
+}
+
+impl MenuPanel {
+    pub const WIDTH: f32 = 520.0;
+
+    /// A closed menu; `game` is the game focused in the grid, if any.
+    pub fn new(ui: &mut Ui, game: Option<Rc<Game>>) -> MenuPanel {
+        let app = ui.app().clone();
+        let language = ui.texts().language();
+        let texts = Texts::new(language);
+        let title = texts.get(Word::Menu);
+        let sheet = Sheet::new(
+            ui,
+            Side::Right,
+            Self::WIDTH,
+            title,
+            Some(Action::Menu),
+            Level::Top,
+        );
+        let changed = Watch::new(ui.frames());
+        let mut subscriptions = Subscriptions::default();
+        // Tracking: also each source's state, name and writability.
+        subscriptions.add(changed.on(app.library().sources().changed()));
+        if let Some(game) = &game {
+            subscriptions.add(changed.on(game.changed()));
+        }
+        let mut panel = MenuPanel {
+            captions: Captions::new(language, app.library().sources()),
+            app,
+            game,
+            texts,
+            sheet,
+            plan: Rc::default(),
+            changed,
+            _subscriptions: subscriptions,
+        };
+        panel.refresh(ui);
+        panel
+    }
+
+    /// The rows of the current list: text, value and whether it is enabled.
+    #[cfg(test)]
+    pub(crate) fn rows(&self) -> Vec<(String, String, bool)> {
+        self.sheet.lines()
+    }
+
+    /// Focuses the row with this text in the current list.
+    #[cfg(test)]
+    pub(crate) fn focus_row(&mut self, ui: &mut Ui, text: &str) {
+        self.sheet.focus_text(ui, text);
+    }
+
+    fn refresh(&mut self, ui: &mut Ui) {
+        let items = self.items(&self.sheet.level().clone());
+        self.sheet.show(ui, items);
+    }
+
+    fn items(&self, level: &Level) -> Vec<Item<Key>> {
+        let texts = &self.texts;
+        let word = |word| texts.get(word).to_string();
+        let sources = self.app.library().sources().snapshot();
+        let sticks = |keep: fn(&Source) -> bool| -> Vec<Item<Key>> {
+            (sources.iter())
+                .filter(|source| keep(source))
+                .map(|source| {
+                    let line = Line::new(Key::Stick(source.id().clone()), source.name().as_ref());
+                    let free = source.free_space().map(|free| self.size(free));
+                    line.value(free.unwrap_or_default(), false).row()
+                })
+                .collect()
+        };
+        match level {
+            Level::Top => self.top(&sources),
+            Level::Prepare => {
+                sticks(|source| *source.kind() == SourceKind::Stick && source.writable())
+            }
+            Level::Eject => sticks(Source::can_eject),
+            Level::Plan(_) => {
+                let plan = self.plan.borrow();
+                let Some(plan) = plan.as_ref() else {
+                    return vec![Item::Note(word(Word::Planning))];
+                };
+                let (copy, convert, impossible) =
+                    (plan.copy.len(), plan.convert.len(), plan.impossible.len());
+                let numbers = [
+                    self.captions.games(copy as u32),
+                    self.captions.number(convert as u32),
+                    self.captions.number(impossible as u32),
+                ];
+                let numbers: Vec<&str> = numbers.iter().map(String::as_str).collect();
+                let mut items = vec![
+                    Item::Note(texts.fill(Word::PrepSummary, &numbers)),
+                    Item::Note(texts.fill(
+                        Word::PrepSpace,
+                        &[&self.size(plan.needed), &self.size(plan.free)],
+                    )),
+                ];
+                let full = plan.needed > plan.free;
+                let done = copy + convert == 0;
+                for (shown, note) in [
+                    (!plan.package, Word::PrepNoPackage),
+                    (full, Word::PrepNoSpace),
+                    (done, Word::PrepUpToDate),
+                ] {
+                    if shown {
+                        items.push(Item::Note(word(note)));
+                    }
+                }
+                if impossible > 0 {
+                    let line = Line::new(Key::Impossible, word(Word::CannotConvert))
+                        .value(self.captions.number(impossible as u32), false);
+                    items.push(line.more().row());
+                }
+                let start = Line::new(Key::Start, word(Word::Start)).enabled(!full && !done);
+                items.push(start.row());
+                items
+            }
+            Level::Impossible => {
+                let plan = self.plan.borrow();
+                let impossible = plan.iter().flat_map(|plan| plan.impossible.iter());
+                impossible
+                    .enumerate()
+                    .map(|(at, (game, obstacle))| {
+                        let reason = texts.get(match obstacle {
+                            PrepObstacle::OnlineOnly => Word::ObstacleOnline,
+                            PrepObstacle::UnsupportedImage => Word::ObstacleImage,
+                            PrepObstacle::UnsupportedWhdload => Word::ObstacleWhdload,
+                            PrepObstacle::EncryptedDms => Word::ObstacleEncrypted,
+                            PrepObstacle::TooLarge => Word::ObstacleTooLarge,
+                            PrepObstacle::Unreadable => Word::ObstacleUnreadable,
+                        });
+                        Line::new(Key::Obstacle(at), game.title().as_ref())
+                            .value(reason, false)
+                            .row()
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    /// The top level: the focused game, the library, the app.
+    fn top(&self, sources: &[Rc<Source>]) -> Vec<Item<Key>> {
+        let texts = &self.texts;
+        let line = |key, word| Line::new(key, texts.get(word));
+        let capabilities = self.app.capabilities();
+        let mut items = Vec::new();
+        if let Some(game) = &self.game {
+            let favourite = match game.favourite() {
+                true => Word::RemoveFavourite,
+                false => Word::AddFavourite,
+            };
+            items.extend([
+                Item::Heading(game.title().to_string(), String::new()),
+                line(Key::Favourite, favourite).row(),
+                line(Key::RefetchGame, Word::RefetchGame)
+                    .enabled(false)
+                    .row(),
+                line(Key::EmulatorSettings, Word::EmulatorSettings)
+                    .enabled(false)
+                    .row(),
+                line(Key::ChangeMatch, Word::ChangeMatch)
+                    .enabled(false)
+                    .row(),
+                Item::Divider,
+            ]);
+        }
+        items.push(line(Key::Refetch, Word::RefetchInfo).enabled(false).row());
+        items.push(
+            line(Key::Identify, Word::GamesToIdentify)
+                .enabled(false)
+                .row(),
+        );
+        let has = |kind: SourceKind| sources.iter().any(|source| *source.kind() == kind);
+        if has(SourceKind::Device) || has(SourceKind::Stick) {
+            items.push(line(Key::Rescan, Word::RescanDrives).row());
+        }
+        if has(SourceKind::Online) {
+            items.push(line(Key::UpdateLists, Word::UpdateOnlineLists).row());
+        }
+        if (sources.iter()).any(|source| *source.kind() == SourceKind::Stick && source.writable()) {
+            items.push(line(Key::Prepare, Word::PrepareStick).more().row());
+        }
+        items.push(Item::Divider);
+        items.push(line(Key::Activity, Word::Activity).row());
+        items.push(line(Key::Settings, Word::Settings).enabled(false).row());
+        if capabilities.eject && sources.iter().any(|source| source.can_eject()) {
+            items.push(line(Key::Eject, Word::EjectDrive).more().row());
+        }
+        items.push(line(Key::Help, Word::Help).enabled(false).row());
+        items.push(line(Key::Quit, Word::Quit).enabled(false).row());
+        if capabilities.power {
+            items.push(line(Key::ShutDown, Word::ShutDown).enabled(false).row());
+            items.push(line(Key::Restart, Word::Restart).enabled(false).row());
+        }
+        items
+    }
+
+    /// Does what a chosen row stands for.
+    fn choose(&mut self, ui: &mut Ui, key: Key) -> Transition {
+        let app = self.app.clone();
+        let source = |id: &SourceId| {
+            (app.library().sources().snapshot().into_iter()).find(|source| source.id() == id)
+        };
+        match key {
+            Key::Favourite => {
+                if let Some(game) = &self.game {
+                    game.set_favourite(!game.favourite());
+                }
+            }
+            Key::Rescan => {
+                for source in app.library().sources().snapshot() {
+                    if *source.kind() != SourceKind::Online {
+                        app.sources().rescan(&source);
+                    }
+                }
+                return Transition::Close;
+            }
+            Key::UpdateLists => {
+                app.online().update_lists();
+                return Transition::Close;
+            }
+            Key::Prepare => self.open(ui, Level::Prepare, Word::PrepareTitle),
+            Key::Eject => self.open(ui, Level::Eject, Word::EjectDrive),
+            Key::Impossible => self.open(ui, Level::Impossible, Word::CannotConvert),
+            Key::Activity => return Transition::Open(Box::new(ActivityPanel::new(ui))),
+            Key::Stick(id) => {
+                let Some(source) = source(&id) else {
+                    return Transition::Stay;
+                };
+                if *self.sheet.level() == Level::Eject {
+                    // A notice brings the toast when it went; a refusal is told here.
+                    return match app.sources().eject(&source) {
+                        Ok(()) => Transition::Close,
+                        Err(refusal) => Transition::Open(Box::new(self.refused(&source, refusal))),
+                    };
+                }
+                *self.plan.borrow_mut() = None;
+                let (plan, changed) = (self.plan.clone(), self.changed.clone());
+                app.stick_prep().plan(&source, move |made| {
+                    *plan.borrow_mut() = Some(made);
+                    changed.mark();
+                });
+                let title = self.texts.get(Word::PrepareTitle);
+                let items = self.items(&Level::Plan(id.clone()));
+                self.sheet.push(ui, Level::Plan(id), title, items);
+            }
+            Key::Start => {
+                if let Some(plan) = self.plan.borrow_mut().take() {
+                    app.stick_prep().start(plan);
+                }
+                while self.sheet.pop(ui) {}
+                return Transition::Open(Box::new(ActivityPanel::new(ui)));
+            }
+            Key::RefetchGame
+            | Key::EmulatorSettings
+            | Key::ChangeMatch
+            | Key::Refetch
+            | Key::Identify
+            | Key::Settings
+            | Key::Help
+            | Key::Quit
+            | Key::ShutDown
+            | Key::Restart
+            | Key::Obstacle(_) => {}
+        }
+        Transition::Stay
+    }
+
+    /// The dialog of a stick that cannot be ejected now (`ux.md` 2.12).
+    fn refused(&self, source: &Source, refusal: EjectRefusal) -> Dialog {
+        let texts = &self.texts;
+        let name = source.name();
+        let (title, text, technical) = match refusal {
+            EjectRefusal::Busy(kind) => {
+                let reason = match kind {
+                    JobKind::Scan | JobKind::Hash => Word::BusyScanning,
+                    JobKind::Download => Word::BusyDownloading,
+                    JobKind::StickPrep => Word::BusyPreparing,
+                    _ => Word::BusyWriting,
+                };
+                (Word::EjectBusy, reason, None)
+            }
+            EjectRefusal::NotEjectable => (Word::EjectFailed, Word::EjectFailedText, None),
+            EjectRefusal::Failed(technical) => {
+                (Word::EjectFailed, Word::EjectFailedText, Some(technical))
+            }
+        };
+        let dialog = Dialog::new(texts.fill(title, &[&name]), texts.get(text));
+        let dialog = match technical {
+            Some(technical) => dialog.details(technical),
+            None => dialog,
+        };
+        let button = match title {
+            Word::EjectBusy => Word::Wait,
+            _ => Word::Ok,
+        };
+        dialog
+            .button(texts.get(button), |_| Transition::Close)
+            .safe()
+            .cancel()
+    }
+
+    fn open(&mut self, ui: &mut Ui, level: Level, title: Word) {
+        let items = self.items(&level);
+        self.sheet.push(ui, level, self.texts.get(title), items);
+    }
+
+    /// A size in decimal units, as sticks are sold: "350 MB", "14.2 GB".
+    fn size(&self, bytes: u64) -> String {
+        const GIGA: f64 = 1e9;
+        const MEGA: f64 = 1e6;
+        let bytes = bytes as f64;
+        match bytes >= GIGA {
+            true => self
+                .texts
+                .fill(Word::Gigabytes, &[&format!("{:.1}", bytes / GIGA)]),
+            false => self
+                .texts
+                .fill(Word::Megabytes, &[&format!("{:.0}", (bytes / MEGA).ceil())]),
+        }
+    }
+}
+
+impl Overlay for MenuPanel {
+    fn root(&self) -> NodeId {
+        self.sheet.panel().root()
+    }
+
+    fn enter(&mut self, ui: &mut Ui) {
+        self.sheet.panel().open(ui);
+    }
+
+    fn leave(&mut self, ui: &mut Ui) {
+        self.sheet.panel().close(ui);
+    }
+
+    fn update(&mut self, ui: &mut Ui) {
+        if self.changed.take() {
+            self.refresh(ui);
+        }
+        self.sheet.update(ui);
+    }
+
+    fn act(&mut self, action: &Action, ui: &mut Ui) -> Transition {
+        let transition = match self.sheet.act(action, ui) {
+            Event::Chosen(key) => self.choose(ui, key),
+            Event::Used => Transition::Stay,
+            Event::Close => Transition::Close,
+            Event::Pass => Transition::Pass,
+        };
+        self.refresh(ui);
+        transition
+    }
+
+    fn hints(&self) -> Vec<Hint> {
+        self.sheet.hints(&self.texts, Word::Choose)
+    }
+}

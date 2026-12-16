@@ -1,0 +1,588 @@
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use arl_core::{
+    App, Environment, JobKind, JobSpec, JobSubject, Lane, Priority, Startup, Task, TaskContext,
+};
+use arl_model::{
+    ControlDevice, Cover, Entry, EntryId, FileRef, Game, GameId, GameKey, GameRow, GenreId,
+    HardFile, Kind, Library, MatchState, Media, MetadataState, ParsedName, RelPath, SortOrder,
+    Source, SourceId, SourceKind, StickId, Timestamp, TitleKey, TreeId, VariantId, VariantRow,
+    Year,
+};
+
+use arl_observable::List;
+
+use super::*;
+use crate::screen::library::LibraryScreen;
+use crate::screen::{Navigator, Overlay, Transition};
+use crate::texture::tests::Folder;
+use crate::widget::index_bar::{IndexBar, JumpRequest};
+use crate::{HeadlessDisplay, Ui};
+
+fn stick() -> SourceId {
+    SourceId::Stick(StickId([1; 16]))
+}
+
+/// A game on the stick with one copy; `set` fills in what the test needs.
+fn add(library: &Library, id: u32, title: &str, set: impl FnOnce(&mut GameRow)) -> Rc<Game> {
+    let file = FileRef {
+        source: stick(),
+        path: RelPath::new(&format!("Games/{title}.hdf")),
+        inner: Vec::new(),
+        size: 1 << 20,
+        mtime: Timestamp(1_700_000_000),
+    };
+    let variant = VariantRow {
+        id: VariantId(id),
+        source: stick(),
+        folder: file.path.parent(),
+        media: Media::HardFile(HardFile {
+            file,
+            partitioned: false,
+        }),
+        name: ParsedName::default(),
+        languages: Arc::from([]),
+        licence: None,
+        hashes_known: false,
+        embedded_ids: Vec::new(),
+        settings: Vec::new(),
+    };
+    let mut game = GameRow {
+        id: GameId(id),
+        key: GameKey::Title {
+            key: TitleKey::of(title),
+            year: None,
+            kind: Kind::Game,
+        },
+        title: title.into(),
+        sort_title: title.to_lowercase().into(),
+        kind: Kind::Game,
+        year: None,
+        genre: None,
+        genres: Arc::from([]),
+        publisher: None,
+        developer: None,
+        players: None,
+        models: Arc::from([]),
+        controls: Arc::from([]),
+        languages: Arc::from([]),
+        formats: Arc::from([]),
+        rating: None,
+        has_manual: false,
+        cover: Cover::default(),
+        favourite: false,
+        last_played: None,
+        play_count: 0,
+        added: Timestamp(1_700_000_000),
+        metadata_state: MetadataState::Never,
+        match_state: MatchState::Unknown,
+        chosen: None,
+    };
+    set(&mut game);
+    library.add(variant, game).0
+}
+
+/// The entry id of a game: the kind (1) in the top bits, then the game id (K.28).
+fn game_entry(id: u32) -> EntryId {
+    EntryId(1 << 60 | u64::from(id))
+}
+
+/// Six games in four sections of the titles, two with years and genres, one with a joystick.
+fn six_games(app: &App) {
+    let library = app.library();
+    add(library, 1, "Alien Breed", |game| {
+        game.year = Some(Year(1991));
+        game.genre = Some(GenreId("shooter/top-down".into()));
+        game.controls = Arc::from([ControlDevice::Joystick]);
+    });
+    add(library, 2, "Another World", |game| {
+        game.year = Some(Year(1989));
+    });
+    add(library, 3, "Barbarian", |_| {});
+    add(library, 4, "Cannon Fodder", |game| {
+        game.year = Some(Year(1993));
+        game.genre = Some(GenreId("strategy/tactics".into()));
+    });
+    add(library, 5, "Chaos Engine", |game| {
+        game.year = Some(Year(1993));
+    });
+    add(library, 6, "Zool", |game| {
+        game.year = Some(Year(1992));
+    });
+}
+
+/// The library on a headless display with the navigator, driven like the main loop drives it.
+struct Bench {
+    ui: Ui,
+    navigator: Navigator,
+    _folder: Folder,
+}
+
+impl Bench {
+    /// Waits for the database; `prepare` runs before the library screen is made.
+    fn new(name: &str, prepare: impl FnOnce(&App)) -> Bench {
+        let folder = Folder::new(name);
+        let environment = Environment::for_tests(&folder.0);
+        let app = App::new(environment.clone());
+        let display = Box::new(HeadlessDisplay::new(1920, 1080));
+        let mut ui = Ui::new(app.clone(), display, &environment).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.startup().get() != Startup::Ready {
+            assert!(Instant::now() < deadline, "the database did not open");
+            app.wait(Some(Duration::from_millis(10)));
+            app.pump(Duration::from_millis(50));
+        }
+        prepare(&app);
+        app.pump(Duration::from_millis(50));
+        let library = LibraryScreen::new(&mut ui);
+        let navigator = Navigator::new(&mut ui, Box::new(library), |_, _| Transition::Pass);
+        let mut bench = Bench {
+            ui,
+            navigator,
+            _folder: folder,
+        };
+        bench.pass();
+        bench
+    }
+
+    /// One pass of the loop: worker results and the end of the turn, then screens and overlays
+    /// apply them.
+    fn pass(&mut self) {
+        self.ui.app().pump(Duration::from_millis(50));
+        self.navigator.update(&mut self.ui, Instant::now());
+    }
+
+    fn act(&mut self, action: Action) {
+        self.navigator.act(&action, &mut self.ui);
+        self.pass();
+    }
+
+    fn app(&self) -> Rc<App> {
+        self.ui.app().clone()
+    }
+
+    /// The entry the library has focused, as it tells the session once the focus rests.
+    fn focused(&self) -> Option<EntryId> {
+        self.ui.app().session().focused().map(|(id, _)| id)
+    }
+
+    /// The titles of the games in the grid.
+    fn titles(&self) -> Vec<String> {
+        let view = self.ui.app().browser().view().get();
+        (view.entries().snapshot().iter())
+            .filter_map(|entry| match entry {
+                Entry::Game(game) => Some(game.title().to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn hint(&self, action: Action) -> Option<&str> {
+        (self.navigator.hints().iter())
+            .find(|hint| hint.action == action)
+            .map(|hint| hint.label)
+    }
+
+    /// Lets a panel used outside the navigator apply what it recorded.
+    fn update(&mut self, overlay: &mut dyn Overlay) {
+        self.pass();
+        overlay.update(&mut self.ui);
+    }
+
+    /// Focuses the row with `text` and presses A.
+    fn choose(&mut self, overlay: &mut impl Chooses, text: &str) -> Transition {
+        overlay.focus_row(&mut self.ui, text);
+        let transition = overlay.act(&Action::Accept, &mut self.ui);
+        self.update(overlay);
+        transition
+    }
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        self.ui.app().shutdown();
+    }
+}
+
+/// A panel whose rows a test can focus by their text.
+trait Chooses: Overlay {
+    fn focus_row(&mut self, ui: &mut Ui, text: &str);
+    fn rows(&self) -> Vec<(String, String, bool)>;
+
+    fn texts(&self) -> Vec<String> {
+        self.rows().into_iter().map(|(text, ..)| text).collect()
+    }
+
+    fn row(&self, text: &str) -> Option<(String, String, bool)> {
+        (self.rows().into_iter()).find(|(row, ..)| row.trim_start_matches('\u{2007}') == text)
+    }
+}
+
+macro_rules! chooses {
+    ($($panel:ty),*) => {$(
+        impl Chooses for $panel {
+            fn focus_row(&mut self, ui: &mut Ui, text: &str) {
+                <$panel>::focus_row(self, ui, text)
+            }
+
+            fn rows(&self) -> Vec<(String, String, bool)> {
+                <$panel>::rows(self)
+            }
+        }
+    )*};
+}
+
+chooses!(ViewPanel, BrowsePanel, MenuPanel, ActivityPanel);
+
+#[test]
+fn l_and_r_jump_to_the_sections_of_the_index() {
+    let mut bench = Bench::new("panels-jump", six_games);
+    assert_eq!(bench.hint(Action::NextSection), Some("Jump"));
+    // A, B, C, Z: from the first game to Barbarian, Cannon Fodder, Zool, and no further.
+    assert_eq!(bench.focused(), Some(game_entry(1)));
+    bench.act(Action::NextSection);
+    assert_eq!(bench.focused(), Some(game_entry(3)));
+    bench.act(Action::NextSection);
+    assert_eq!(bench.focused(), Some(game_entry(4)));
+    bench.act(Action::NextSection);
+    assert_eq!(bench.focused(), Some(game_entry(6)));
+    bench.act(Action::NextSection);
+    assert_eq!(bench.focused(), Some(game_entry(6)));
+    // L from the middle of a section goes to the section before.
+    bench.act(Action::PreviousSection);
+    bench.act(Action::Right);
+    assert_eq!(bench.focused(), Some(game_entry(5)));
+    bench.act(Action::PreviousSection);
+    assert_eq!(bench.focused(), Some(game_entry(3)));
+    // Without an index for the order, L and R do nothing and have no hint.
+    bench.app().browser().set_sort(SortOrder::MostPlayed);
+    bench.pass();
+    assert_eq!(bench.hint(Action::NextSection), None);
+    let focused = bench.focused();
+    bench.act(Action::NextSection);
+    assert_eq!(bench.focused(), focused);
+}
+
+#[test]
+fn the_index_finds_the_next_and_the_previous_section() {
+    use arl_model::{Section, SectionLabel};
+    let sections = [0, 3, 7].map(|first| Section {
+        label: SectionLabel::Letter('A'),
+        first,
+    });
+    // Before the first section (category tiles), R goes to the first; L stays.
+    assert_eq!(IndexBar::target(&sections, Some(0), true), Some(1));
+    assert_eq!(IndexBar::target(&sections[1..], Some(1), true), Some(0));
+    assert_eq!(IndexBar::target(&sections[1..], Some(1), false), None);
+    assert_eq!(IndexBar::target(&sections, Some(5), false), Some(0));
+    assert_eq!(IndexBar::target(&sections, Some(9), true), None);
+    assert_eq!(IndexBar::target(&[], Some(0), true), None);
+    assert_eq!(IndexBar::target(&sections, None, true), Some(0));
+}
+
+#[test]
+fn x_home_and_menu_open_their_panels_and_close_them_again() {
+    let mut bench = Bench::new("panels-open", six_games);
+    for (action, hint) in [
+        (Action::View, "View"),
+        (Action::Home, "Browse by"),
+        (Action::Menu, "Menu"),
+    ] {
+        assert_eq!(bench.hint(action), Some(hint));
+        bench.act(action);
+        assert_eq!(bench.navigator.overlays(), 1, "{action:?} opens a panel");
+        bench.act(action);
+        assert_eq!(bench.navigator.overlays(), 0, "{action:?} closes it");
+    }
+    // Left at the first column opens Browse by; Right closes it.
+    bench.act(Action::Left);
+    assert_eq!(bench.navigator.overlays(), 1);
+    bench.act(Action::Right);
+    assert_eq!(bench.navigator.overlays(), 0);
+    // B at the top of a tree opens it too; there A on a tree shows that tree and closes the panel.
+    bench.act(Action::Back);
+    assert_eq!(bench.navigator.overlays(), 1);
+    bench.act(Action::Down);
+    bench.act(Action::Accept);
+    assert_eq!(bench.navigator.overlays(), 0);
+    let path = bench.app().browser().path();
+    assert_ne!(path[0].name(), arl_model::CategoryName::Tree(TreeId::All));
+}
+
+#[test]
+fn a_tick_changes_the_view() {
+    let mut bench = Bench::new("panels-tick", six_games);
+    let mut panel = ViewPanel::new(&mut bench.ui, JumpRequest::new());
+    panel.enter(&mut bench.ui);
+    assert_eq!(panel.row("Controls").unwrap().1, "Any");
+    bench.choose(&mut panel, "Controls");
+    assert_eq!(panel.texts(), ["Joystick"]);
+    assert_eq!(panel.row("Joystick").unwrap().1, "1");
+    bench.choose(&mut panel, "Joystick");
+    assert_eq!(bench.titles(), ["Alien Breed"]);
+    // Back at the top level, the filter shows its value and counts as active.
+    panel.act(&Action::Back, &mut bench.ui);
+    bench.update(&mut panel);
+    assert_eq!(panel.row("Controls").unwrap().1, "Joystick");
+    assert!(panel.row("Reset all filters").is_some());
+    assert_eq!(Filtering::new(&bench.app()).active(), 1);
+    bench.choose(&mut panel, "Reset all filters");
+    assert_eq!(bench.titles().len(), 6);
+    assert!(panel.row("Reset all filters").is_none());
+    // A sort chosen applies at once and goes back to the top level.
+    bench.choose(&mut panel, "Sort by");
+    assert!(matches!(
+        bench.choose(&mut panel, "Title Z–A"),
+        Transition::Stay
+    ));
+    assert_eq!(bench.titles()[0], "Zool");
+    assert_eq!(panel.row("Sort by").unwrap().1, "Title Z–A");
+}
+
+#[test]
+fn the_year_filter_has_decades_and_a_range() {
+    let mut bench = Bench::new("panels-years", six_games);
+    let mut panel = ViewPanel::new(&mut bench.ui, JumpRequest::new());
+    panel.enter(&mut bench.ui);
+    bench.choose(&mut panel, "Year");
+    assert_eq!(panel.texts(), ["1980s", "1990s", "From", "To"]);
+    bench.choose(&mut panel, "From");
+    assert_eq!(panel.texts(), ["Any", "1989", "1991", "1992", "1993"]);
+    bench.choose(&mut panel, "1991");
+    assert_eq!(panel.row("From").unwrap().1, "1991");
+    bench.choose(&mut panel, "To");
+    bench.choose(&mut panel, "1992");
+    assert_eq!(bench.titles(), ["Alien Breed", "Zool"]);
+    // A decade is an alternative to the range.
+    bench.choose(&mut panel, "1980s");
+    assert_eq!(bench.titles(), ["Alien Breed", "Another World", "Zool"]);
+    panel.act(&Action::Back, &mut bench.ui);
+    bench.update(&mut panel);
+    assert_eq!(panel.row("Year").unwrap().1, "1980s +1");
+}
+
+#[test]
+fn unticked_sources_hide_their_games_and_count_as_a_filter() {
+    let mut bench = Bench::new("panels-sources", |app| {
+        six_games(app);
+        let source = Source::new(
+            stick(),
+            SourceKind::Stick,
+            "GAMES-1".into(),
+            Some(Path::new("/media/games").into()),
+            None,
+        );
+        app.library().sources().push(source);
+    });
+    let mut panel = ViewPanel::new(&mut bench.ui, JumpRequest::new());
+    panel.enter(&mut bench.ui);
+    assert_eq!(panel.row("Sources").unwrap().1, "All");
+    bench.choose(&mut panel, "Sources");
+    assert!(panel.row("USB · GAMES-1").is_some());
+    bench.choose(&mut panel, "USB · GAMES-1");
+    assert!(bench.titles().is_empty());
+    // The library shows why: the source ticks are one active filter, which its button resets.
+    assert_eq!(Filtering::new(&bench.app()).active(), 1);
+    assert_eq!(bench.hint(Action::Accept), Some("Choose"));
+    bench.act(Action::Accept);
+    assert_eq!(bench.titles().len(), 6);
+}
+
+#[test]
+fn rows_that_do_not_apply_are_absent() {
+    let mut bench = Bench::new("panels-absent", six_games);
+    // View: no game has players, a model, a rating; the order "Most played" has no index.
+    let mut view = ViewPanel::new(&mut bench.ui, JumpRequest::new());
+    for row in ["Genre", "Year", "Controls", "Jump to…"] {
+        assert!(view.row(row).is_some(), "{row} in {:?}", view.texts());
+    }
+    for row in ["Players", "Amiga model", "Rating", "Reset all filters"] {
+        assert!(view.row(row).is_none(), "{row} in {:?}", view.texts());
+    }
+    bench.app().browser().set_sort(SortOrder::MostPlayed);
+    bench.update(&mut view);
+    assert!(view.row("Jump to…").is_none());
+    // Browse by: trees with games only.
+    let browse = BrowsePanel::new(&mut bench.ui);
+    let trees = browse.texts();
+    for tree in ["All games", "Recently added", "Genres", "Years"] {
+        assert!(trees.iter().any(|row| row == tree), "{tree} in {trees:?}");
+    }
+    for tree in ["Favourites", "Recently played", "Players", "Publishers"] {
+        assert!(!trees.iter().any(|row| row == tree), "{tree} in {trees:?}");
+    }
+    // Menu: without a focused game no game rows; without sticks or online sources none of theirs;
+    // what is not built yet is there but disabled.
+    let menu = MenuPanel::new(&mut bench.ui, None);
+    for row in [
+        "Add to favourites",
+        "Update online lists",
+        "Prepare stick for THEA1200…",
+        "Eject drive",
+    ] {
+        assert!(menu.row(row).is_none(), "{row} in {:?}", menu.texts());
+    }
+    assert_eq!(menu.row("Refetch info…").map(|row| row.2), Some(false));
+    assert_eq!(menu.row("Activity").map(|row| row.2), Some(true));
+}
+
+#[test]
+fn the_menu_marks_the_focused_game_as_a_favourite() {
+    let mut bench = Bench::new("panels-menu", six_games);
+    let game = bench.app().library().game(GameId(1)).unwrap();
+    let mut menu = MenuPanel::new(&mut bench.ui, Some(game.clone()));
+    menu.enter(&mut bench.ui);
+    bench.choose(&mut menu, "Add to favourites");
+    assert!(game.favourite());
+    assert!(menu.row("Remove from favourites").is_some());
+    // The menu opens the Activity panel over itself.
+    assert!(matches!(
+        bench.choose(&mut menu, "Activity"),
+        Transition::Open(_)
+    ));
+}
+
+#[test]
+fn the_menu_prepares_a_stick_for_thea1200() {
+    let folder = Folder::new("panels-prepare-stick");
+    let root: Arc<Path> = folder.0.join("stick").into();
+    std::fs::create_dir_all(&root).unwrap();
+    let mut bench = Bench::new("panels-prepare", |app| {
+        let source = Source::new(
+            stick(),
+            SourceKind::Stick,
+            "GAMES-1".into(),
+            Some(root),
+            None,
+        );
+        source.set_writable(true);
+        app.library().sources().push(source);
+    });
+    let mut menu = MenuPanel::new(&mut bench.ui, None);
+    menu.enter(&mut bench.ui);
+    bench.choose(&mut menu, "Prepare stick for THEA1200…");
+    assert_eq!(menu.texts(), ["GAMES-1"]);
+    bench.choose(&mut menu, "GAMES-1");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while menu.row("Start").is_none() {
+        assert!(Instant::now() < deadline, "no plan");
+        bench.ui.app().wait(Some(Duration::from_millis(10)));
+        bench.update(&mut menu);
+    }
+    // Nothing to put on an empty library's stick.
+    assert_eq!(menu.row("Start").map(|row| row.2), Some(false));
+}
+
+/// A job that counts up until it is cancelled.
+struct Counting;
+
+impl Task for Counting {
+    type Update = ();
+    type Done = ();
+
+    fn run(self: Box<Self>, ctx: &TaskContext<()>) {
+        let mut done = 0;
+        while ctx.checkpoint().is_ok() {
+            done = (done + 1).min(99);
+            ctx.progress(done, Some(100));
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+#[test]
+fn the_activity_panel_shows_jobs_with_progress_and_cancels_them() {
+    let mut bench = Bench::new("panels-activity", |_| {});
+    let spec = JobSpec {
+        kind: JobKind::Scan,
+        subject: JobSubject::Source(SourceId::Device),
+        lane: Lane::Cpu,
+        priority: Priority::Normal,
+        visible: true,
+        can_pause: true,
+        can_cancel: true,
+    };
+    let job = bench.app().jobs().start(spec, Counting, |()| {}, |_| {});
+    let mut panel = ActivityPanel::new(&mut bench.ui);
+    panel.enter(&mut bench.ui);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !panel
+        .row("Scanning This device")
+        .is_some_and(|row| row.1.ends_with('%'))
+    {
+        assert!(Instant::now() < deadline, "no progress: {:?}", panel.rows());
+        thread::sleep(Duration::from_millis(20));
+        bench.update(&mut panel);
+    }
+    bench.choose(&mut panel, "Scanning This device");
+    assert_eq!(panel.texts(), ["Pause", "Cancel"]);
+    bench.choose(&mut panel, "Cancel");
+    while job.state() != arl_core::JobState::Cancelled {
+        assert!(Instant::now() < deadline, "not cancelled");
+        bench.ui.app().wait(Some(Duration::from_millis(10)));
+        bench.update(&mut panel);
+    }
+    bench.update(&mut panel);
+    assert_eq!(
+        panel.row("Scanning This device").map(|row| row.1),
+        Some("cancelled".to_string())
+    );
+}
+
+#[test]
+fn home_on_the_search_goes_back_to_the_library_and_opens_browse_by() {
+    let mut bench = Bench::new("panels-home", six_games);
+    bench.act(Action::Search);
+    assert_eq!(bench.navigator.screens(), 2);
+    bench.act(Action::Home);
+    assert_eq!(bench.navigator.screens(), 1);
+    assert_eq!(bench.navigator.overlays(), 1);
+    // B on the search only goes back.
+    bench.act(Action::Home);
+    bench.act(Action::Search);
+    bench.act(Action::Back);
+    assert_eq!(
+        (bench.navigator.screens(), bench.navigator.overlays()),
+        (1, 0)
+    );
+}
+
+#[test]
+fn a_busy_stick_is_not_ejected_and_the_menu_says_why() {
+    let mut bench = Bench::new("panels-eject", |app| {
+        let root = Path::new("/media/games").into();
+        let source = Source::new(
+            stick(),
+            SourceKind::Stick,
+            "GAMES-1".into(),
+            Some(root),
+            None,
+        );
+        app.library().sources().push(source);
+    });
+    let spec = JobSpec {
+        kind: JobKind::Scan,
+        subject: JobSubject::Source(stick()),
+        lane: Lane::Cpu,
+        priority: Priority::Normal,
+        visible: true,
+        can_pause: false,
+        can_cancel: true,
+    };
+    let job = bench.app().jobs().start(spec, Counting, |()| {}, |_| {});
+    let mut menu = MenuPanel::new(&mut bench.ui, None);
+    menu.enter(&mut bench.ui);
+    bench.choose(&mut menu, "Eject drive");
+    assert_eq!(menu.texts(), ["GAMES-1"]);
+    assert!(matches!(
+        bench.choose(&mut menu, "GAMES-1"),
+        Transition::Open(_)
+    ));
+    let sources = bench.app().library().sources().snapshot();
+    assert!(sources.iter().any(|source| *source.id() == stick()));
+    job.cancel();
+}
