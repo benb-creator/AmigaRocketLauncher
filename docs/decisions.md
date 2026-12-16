@@ -1,0 +1,26 @@
+# Decisions
+
+Decisions by the user, and defaults that the user has not objected to. Design and coding follow these.
+
+## Installation and dependencies
+
+- **One install.** The user installs only the Amiga Rocket Launcher (ARL) build for their platform. Besides that, they only need their Amiga ROMs, and games from online sources or on their USB stick.
+- **Open-source dependencies ship with the ARL build**, e.g. Amiberry (GPL-3: include its license and a source link), SDL, fonts, archive tools.
+- **Dependencies that are free but not open source and not redistributable** (e.g. WHDLoad: free since 18.2, "all rights reserved") are downloaded automatically from their official source on first use, without user action (Amiberry has `--download-whdboot` for WHDLoad). Never bundle them.
+
+## Platforms
+
+- **THEA1200: ARL must run on the device itself (MUST requirement).** No official way to run native code is known yet (device shipped 2026-12-15); the route is being researched (e.g. Amiberry's native-code feature, as on THEA500 Mini with Pandory500). ARL must therefore build for a small ARM Linux device: armhf or aarch64, old kernel and glibc, SDL2 on Mali fbdev (no KMSDRM), 512 MB–1 GB RAM, 1280×720. Preparing sticks for THEA1200's own loader is an additional feature, not a replacement.
+- **"Started from Amiga Workbench"** (default): a Workbench icon inside the emulated Amiga that quits the emulator and returns to ARL on the host (Amiberry's `host-quit`). ARL itself is a host program, not an Amiga program.
+
+## Sources
+
+- **archive.org**: only clearly legal collections (rights-holder releases, freeware, public domain), never TOSEC or other unlicensed sets.
+- **Amigaland** is amigaland.de. It is both a download source and a metadata source (genre, year, config, cover, screenshots, manuals, video links).
+- **No user registration, ever.** API keys and permissions are obtained once by the developer and ship with the app (where the service's terms allow it).
+
+## Language
+
+- **Rust** (decided 2026-12-16): it is clearly the better choice for THEA1200 and THEA500 Mini (32-bit ARM, old kernel/glibc, little RAM), where Node.js can't run. See `docs/research/rust-option.md`.
+
+- The code-design rules (OOP, Gang-of-Four patterns, observables, UI/logic separation) adapt to the chosen language's idioms; they don't decide the language.

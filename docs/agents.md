@@ -21,11 +21,19 @@ Every agent working on this project reads this file first.
 - Tests must be fast (unit tests in seconds). End-to-end tests only when the task asks for them.
 - Keep large downloads out of the repo. Put caches and temporary files under `/workspace/arl-cache/` (shared, gitignored, not in the repo).
 - Be gentle with web servers: no parallel crawling, at most about 1 request per second per host, cache what you fetched.
-- Note: archive.org may not be reachable from this machine (connection timeout seen). Use another route if needed, and say in your result what you could not verify.
+- archive.org's search API can be slow (use `curl --max-time 60`). lemonamiga.com answers 403 to curl. If a site is unreachable, say in your result what you could not verify.
+- Web search: load the WebSearch tool with ToolSearch (`select:WebSearch`). Fetch pages with `curl -sL` (or the web-fetch agent, if available to you).
+
+## Rust toolchain
+
+- The project is written in Rust (see `docs/decisions.md`). Before using cargo: `. /workspace/arl-cache/rust/env.sh` (toolchain in `/workspace/arl-cache/rust`, shared target dir `/workspace/arl-cache/target`, 6 jobs).
+- All agents share the target dir, so cargo builds wait for each other. Use `nice -n 10 cargo check` for routine work, `cargo test` for the crate you changed (`-p <crate>`), and full builds only when needed.
+- Don't install other toolchains or system packages without the orchestrator's OK. Prefer pure-Rust crates; keep heavy dependencies out.
 
 ## Legal
 
 - Only legal sources. Never download Kickstart ROMs, commercial games or other copyrighted software from unofficial sources, also not for tests. Test fixtures are synthetic (generated ADF/DMS/ZIP files etc.) or freely distributable files with a clear license.
+- The user's own Amiga Forever ROM files are in `/workspace/arl-roms/` (encrypted `AMIROMTYPE1`, with `rom.key`): Kickstart 1.1 NTSC/PAL, 1.3, 3.0 (A1200, A4000), 3.1 (A600, A1200, A4000, CD32), and some boot/CD32 FMV ROMs. Use them only locally for tests; never commit, copy into the repo, upload or publish them.
 - Open-source code (e.g. Amiberry) may be read. Don't copy GPL code into this project's source.
 
 ## Results
