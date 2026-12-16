@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<title>First start</title>
+<desc>Shown once, and whenever ROMs or games are missing at start. Two things the user brings: Amiga ROMs and games.</desc>
+<defs><radialGradient id="rg1" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#27407A" stop-opacity="0.4"/><stop offset="1" stop-color="#27407A" stop-opacity="0.0"/></radialGradient></defs>
+<rect x="0.0" y="0.0" width="1920.0" height="1080.0" fill="#111218"/>
+<ellipse cx="960.0" cy="300.0" rx="1100.0" ry="620.0" fill="url(#rg1)"/>
+<text x="420.0" y="190.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="52.0" font-weight="600" fill="#EBEBEB">Welcome to Amiga Rocket Launcher</text>
+<text x="420.0" y="240.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="28.0" font-weight="400" fill="#A9ADBA">Two things are needed: Amiga ROMs and games.</text>
+<rect x="420.0" y="290.0" width="1080.0" height="136.0" rx="12" fill="#1C1E28"/>
+<circle cx="480.0" cy="358.0" r="24.0" fill="#EB8A1E"/>
+<rect x="477.0" y="345.0" width="6.0" height="16.0" rx="2" fill="#111218"/>
+<circle cx="480.0" cy="369.0" r="3.5" fill="#111218"/>
+<text x="532.0" y="348.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="32.0" font-weight="600" fill="#EBEBEB">Amiga ROMs</text>
+<text x="532.0" y="390.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">No Kickstart ROM found on this device or on a USB stick.</text>
+<rect x="1272.0" y="326.0" width="200.0" height="64.0" rx="12" fill="#2A2D3A"/>
+<text x="1372.0" y="368.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="28.0" font-weight="600" fill="#EBEBEB" text-anchor="middle">Get ROMs</text>
+<rect x="420.0" y="442.0" width="1080.0" height="136.0" rx="12" fill="#1C1E28"/>
+<circle cx="480.0" cy="510.0" r="21.0" fill="none" stroke="#3A3E4E" stroke-width="5"/>
+<path d="M480.0 489.0 A21 21 0 1 1 465.6 525.3" fill="none" stroke="#EB8A1E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="532.0" y="500.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="32.0" font-weight="600" fill="#EBEBEB">Games on your drives</text>
+<text x="532.0" y="542.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">USB · GAMES-1: 1,204 games so far, still scanning …</text>
+<rect x="420.0" y="572.0" width="1080.0" height="6.0" rx="3" fill="#3A3E4E"/>
+<rect x="420.0" y="572.0" width="669.6" height="6.0" rx="3" fill="#EB8A1E"/>
+<rect x="420.0" y="594.0" width="1080.0" height="136.0" rx="12" fill="#1C1E28"/>
+<circle cx="480.0" cy="662.0" r="24.0" fill="#2A2D3A"/>
+<circle cx="471.8" cy="663.4" r="7.2" fill="#EBEBEB"/>
+<circle cx="480.2" cy="657.4" r="9.6" fill="#EBEBEB"/>
+<circle cx="488.6" cy="664.0" r="6.6" fill="#EBEBEB"/>
+<rect x="471.8" y="659.8" width="16.8" height="10.8" fill="#EBEBEB"/>
+<text x="532.0" y="652.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="32.0" font-weight="600" fill="#EBEBEB">Online games</text>
+<text x="532.0" y="694.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">Free and licensed games from Amigaland, archive.org, Aminet …</text>
+<rect x="1376.0" y="638.0" width="96.0" height="48.0" rx="24" fill="#2A2D3A"/>
+<circle cx="1400.0" cy="662.0" r="18.0" fill="#A9ADBA"/>
+<rect x="419.0" y="761.0" width="302.0" height="66.0" rx="14" fill="#EBEBEB"/>
+<text x="570.0" y="804.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="28.0" font-weight="600" fill="#111218" text-anchor="middle">Start browsing</text>
+<text x="752.0" y="804.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">You can browse now. ROMs are needed to play.</text>
+<circle cx="112.0" cy="1018.0" r="15.0" fill="none" stroke="#A9ADBA" stroke-width="2.5"/>
+<text x="112.0" y="1025.5" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="21.0" font-weight="600" fill="#A9ADBA" text-anchor="middle">A</text>
+<text x="138.0" y="1026.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">Select</text>
+<circle cx="276.4" cy="1018.0" r="15.0" fill="none" stroke="#A9ADBA" stroke-width="2.5"/>
+<text x="276.4" y="1025.5" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="21.0" font-weight="600" fill="#A9ADBA" text-anchor="middle">B</text>
+<text x="302.4" y="1026.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">Back</text>
+</svg>

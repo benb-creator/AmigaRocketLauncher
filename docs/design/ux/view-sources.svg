@@ -1,0 +1,281 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<title>View panel: sources</title>
+<desc>Source selection: this device, each USB stick, each online source. Online sources are disabled while the switch is on Local.</desc>
+<defs><radialGradient id="rg1" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#993D6A" stop-opacity="0.42"/><stop offset="1" stop-color="#993D6A" stop-opacity="0.0"/></radialGradient><radialGradient id="rg2" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#3A1430" stop-opacity="0.55"/><stop offset="1" stop-color="#3A1430" stop-opacity="0.0"/></radialGradient><radialGradient id="rg3" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#9FD8E8" stop-opacity="0.1"/><stop offset="1" stop-color="#9FD8E8" stop-opacity="0.0"/></radialGradient><linearGradient id="lg4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111218" stop-opacity="0.75"/><stop offset="1" stop-color="#111218" stop-opacity="0.0"/></linearGradient><linearGradient id="lg5" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F6E5A" stop-opacity="1"/><stop offset="1" stop-color="#0E3028" stop-opacity="1"/></linearGradient><linearGradient id="lg6" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#993D6A" stop-opacity="1"/><stop offset="1" stop-color="#3A1430" stop-opacity="1"/></linearGradient><linearGradient id="lg7" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A3D8F" stop-opacity="1"/><stop offset="1" stop-color="#24133D" stop-opacity="1"/></linearGradient><linearGradient id="lg8" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A4A5E" stop-opacity="1"/><stop offset="1" stop-color="#161E2A" stop-opacity="1"/></linearGradient><linearGradient id="lg9" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#343848" stop-opacity="1"/><stop offset="1" stop-color="#1C1E28" stop-opacity="1"/></linearGradient><linearGradient id="lg10" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27407A" stop-opacity="1"/><stop offset="1" stop-color="#101C3D" stop-opacity="1"/></linearGradient><linearGradient id="lg11" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B6C99" stop-opacity="1"/><stop offset="1" stop-color="#0F2B45" stop-opacity="1"/></linearGradient><linearGradient id="lg12" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8A2F3B" stop-opacity="1"/><stop offset="1" stop-color="#3A1220" stop-opacity="1"/></linearGradient><linearGradient id="lg13" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4D5A2A" stop-opacity="1"/><stop offset="1" stop-color="#1E2610" stop-opacity="1"/></linearGradient><linearGradient id="lg14" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F6E5A" stop-opacity="1"/><stop offset="1" stop-color="#0E3028" stop-opacity="1"/></linearGradient><linearGradient id="lg15" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#993D6A" stop-opacity="1"/><stop offset="1" stop-color="#3A1430" stop-opacity="1"/></linearGradient><linearGradient id="lg16" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A3D8F" stop-opacity="1"/><stop offset="1" stop-color="#24133D" stop-opacity="1"/></linearGradient><linearGradient id="lg17" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A4A5E" stop-opacity="1"/><stop offset="1" stop-color="#161E2A" stop-opacity="1"/></linearGradient><linearGradient id="lg18" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B5632A" stop-opacity="1"/><stop offset="1" stop-color="#4A2110" stop-opacity="1"/></linearGradient><linearGradient id="lg19" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27407A" stop-opacity="1"/><stop offset="1" stop-color="#101C3D" stop-opacity="1"/></linearGradient><linearGradient id="lg20" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B6C99" stop-opacity="1"/><stop offset="1" stop-color="#0F2B45" stop-opacity="1"/></linearGradient><linearGradient id="lg21" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8A2F3B" stop-opacity="1"/><stop offset="1" stop-color="#3A1220" stop-opacity="1"/></linearGradient><linearGradient id="lg22" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4D5A2A" stop-opacity="1"/><stop offset="1" stop-color="#1E2610" stop-opacity="1"/></linearGradient><linearGradient id="lg23" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F6E5A" stop-opacity="1"/><stop offset="1" stop-color="#0E3028" stop-opacity="1"/></linearGradient><linearGradient id="lg24" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#993D6A" stop-opacity="1"/><stop offset="1" stop-color="#3A1430" stop-opacity="1"/></linearGradient><linearGradient id="lg25" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A3D8F" stop-opacity="1"/><stop offset="1" stop-color="#24133D" stop-opacity="1"/></linearGradient><linearGradient id="lg26" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111218" stop-opacity="0.0"/><stop offset="0.45" stop-color="#111218" stop-opacity="0.9"/><stop offset="1" stop-color="#111218" stop-opacity="0.96"/></linearGradient></defs>
+<rect x="0.0" y="0.0" width="1920.0" height="1080.0" fill="#111218"/>
+<ellipse cx="520.0" cy="330.0" rx="900.0" ry="620.0" fill="url(#rg1)"/>
+<ellipse cx="1500.0" cy="760.0" rx="820.0" ry="600.0" fill="url(#rg2)"/>
+<ellipse cx="1250.0" cy="210.0" rx="620.0" ry="420.0" fill="url(#rg3)"/>
+<rect x="0.0" y="0.0" width="1920.0" height="260.0" fill="url(#lg4)"/>
+<rect x="96.0" y="250.0" width="216.0" height="270.0" rx="6" fill="url(#lg5)"/>
+<circle cx="225.6" cy="417.4" r="58.3" fill="#E9D36A" opacity="0.92"/>
+<circle cx="208.3" cy="401.2" r="58.3" fill="#1F6E5A" opacity="0.35"/>
+<circle cx="143.5" cy="374.2" r="7.6" fill="#FFFFFF" opacity="0.85"/>
+<circle cx="273.1" cy="347.2" r="4.3" fill="#FFFFFF" opacity="0.70"/>
+<text x="112.0" y="296.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">NEBULA</text>
+<text x="112.0" y="330.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">RUN</text>
+<rect x="96.5" y="250.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<rect x="348.0" y="250.0" width="216.0" height="270.0" rx="6" fill="url(#lg6)"/>
+<rect x="386.9" y="401.2" width="138.2" height="91.8" fill="#000000" opacity="0.45"/>
+<rect x="386.9" y="374.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="438.7" y="374.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="490.6" y="374.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="438.7" y="439.0" width="34.6" height="54.0" fill="#9FD8E8" opacity="0.90"/>
+<text x="364.0" y="296.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">CASTLE</text>
+<text x="364.0" y="330.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">GRIM</text>
+<rect x="348.5" y="250.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<circle cx="536.0" cy="278.0" r="20.0" fill="#111218" opacity="0.88"/>
+<circle cx="529.3" cy="278.9" r="5.7" fill="#EBEBEB"/>
+<circle cx="536.0" cy="274.1" r="7.6" fill="#EBEBEB"/>
+<circle cx="542.6" cy="279.4" r="5.2" fill="#EBEBEB"/>
+<rect x="529.3" y="276.1" width="13.3" height="8.5" fill="#EBEBEB"/>
+<rect x="600.0" y="250.0" width="216.0" height="270.0" rx="6" fill="url(#lg7)"/>
+<polygon points="617.3,493.0 682.1,363.4 712.3,363.4 647.5,493.0" fill="#F08A5D" opacity="0.90"/>
+<polygon points="664.8,493.0 729.6,363.4 759.8,363.4 695.0,493.0" fill="#F08A5D" opacity="0.60"/>
+<polygon points="712.3,493.0 777.1,363.4 807.4,363.4 742.6,493.0" fill="#F08A5D" opacity="0.35"/>
+<text x="616.0" y="296.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">TURBO</text>
+<text x="616.0" y="330.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">DELTA</text>
+<rect x="600.5" y="250.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<rect x="852.0" y="250.0" width="216.0" height="270.0" rx="6" fill="url(#lg8)"/>
+<circle cx="1007.5" cy="368.8" r="21.6" fill="#E57C4A" opacity="0.95"/>
+<polygon points="860.6,493.0 929.8,385.0 994.6,493.0" fill="#E57C4A" opacity="0.55"/>
+<polygon points="929.8,493.0 998.9,412.0 1059.4,493.0" fill="#000000" opacity="0.45"/>
+<text x="868.0" y="296.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">PIXEL</text>
+<text x="868.0" y="330.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">PIRATES</text>
+<rect x="852.5" y="250.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<rect x="1104.0" y="250.0" width="216.0" height="270.0" rx="6" fill="url(#lg9)"/>
+<rect x="1114.0" y="260.0" width="196.0" height="250.0" rx="3" fill="none" opacity="0.60" stroke="#70758A" stroke-width="1.5"/>
+<text x="1212.0" y="376.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="36.0" font-weight="600" fill="#EBEBEB" text-anchor="middle">Orbit</text>
+<text x="1212.0" y="418.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="36.0" font-weight="600" fill="#EBEBEB" text-anchor="middle">Kings</text>
+<rect x="1356.0" y="250.0" width="216.0" height="270.0" rx="6" fill="url(#lg10)"/>
+<circle cx="1485.6" cy="417.4" r="58.3" fill="#F0B24A" opacity="0.92"/>
+<circle cx="1468.3" cy="401.2" r="58.3" fill="#27407A" opacity="0.35"/>
+<circle cx="1403.5" cy="374.2" r="7.6" fill="#FFFFFF" opacity="0.85"/>
+<circle cx="1533.1" cy="347.2" r="4.3" fill="#FFFFFF" opacity="0.70"/>
+<text x="1372.0" y="296.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">DEEP</text>
+<text x="1372.0" y="330.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">TRENCH</text>
+<rect x="1356.5" y="250.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<circle cx="1544.0" cy="278.0" r="20.0" fill="#111218" opacity="0.88"/>
+<circle cx="1537.3" cy="278.9" r="5.7" fill="#EBEBEB"/>
+<circle cx="1544.0" cy="274.1" r="7.6" fill="#EBEBEB"/>
+<circle cx="1550.6" cy="279.4" r="5.2" fill="#EBEBEB"/>
+<rect x="1537.3" y="276.1" width="13.3" height="8.5" fill="#EBEBEB"/>
+<rect x="1608.0" y="250.0" width="216.0" height="270.0" rx="6" fill="url(#lg11)"/>
+<rect x="1646.9" y="401.2" width="138.2" height="91.8" fill="#000000" opacity="0.45"/>
+<rect x="1646.9" y="374.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="1698.7" y="374.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="1750.6" y="374.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="1698.7" y="439.0" width="34.6" height="54.0" fill="#E8E8E8" opacity="0.90"/>
+<text x="1624.0" y="296.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">ROCKET</text>
+<text x="1624.0" y="330.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">RANCH</text>
+<rect x="1608.5" y="250.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<rect x="96.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg12)"/>
+<polygon points="113.3,807.0 178.1,677.4 208.3,677.4 143.5,807.0" fill="#F2D9A0" opacity="0.90"/>
+<polygon points="160.8,807.0 225.6,677.4 255.8,677.4 191.0,807.0" fill="#F2D9A0" opacity="0.60"/>
+<polygon points="208.3,807.0 273.1,677.4 303.4,677.4 238.6,807.0" fill="#F2D9A0" opacity="0.35"/>
+<text x="112.0" y="610.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">IRON</text>
+<text x="112.0" y="644.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">COMET</text>
+<rect x="96.5" y="564.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<circle cx="284.0" cy="592.0" r="20.0" fill="#111218" opacity="0.88"/>
+<circle cx="277.3" cy="592.9" r="5.7" fill="#EBEBEB"/>
+<circle cx="283.9" cy="588.1" r="7.6" fill="#EBEBEB"/>
+<circle cx="290.6" cy="593.4" r="5.2" fill="#EBEBEB"/>
+<rect x="277.3" y="590.0" width="13.3" height="8.5" fill="#EBEBEB"/>
+<rect x="348.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg13)"/>
+<polygon points="365.3,807.0 430.1,677.4 460.3,677.4 395.5,807.0" fill="#E0C060" opacity="0.90"/>
+<polygon points="412.8,807.0 477.6,677.4 507.8,677.4 443.0,807.0" fill="#E0C060" opacity="0.60"/>
+<polygon points="460.3,807.0 525.1,677.4 555.4,677.4 490.6,807.0" fill="#E0C060" opacity="0.35"/>
+<text x="364.0" y="610.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">LOST</text>
+<text x="364.0" y="644.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">LAGOON</text>
+<rect x="348.5" y="564.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<rect x="600.0" y="564.0" width="216.0" height="270.0" rx="6" fill="#0E3028"/>
+<rect x="600.0" y="564.0" width="216.0" height="270.0" rx="6" fill="#000000" opacity="0.35"/>
+<rect x="600.0" y="591.0" width="216.0" height="216.0" fill="url(#lg14)"/>
+<circle cx="755.5" cy="686.0" r="21.6" fill="#E9D36A" opacity="0.95"/>
+<polygon points="608.6,785.4 677.8,699.0 742.6,785.4" fill="#E9D36A" opacity="0.55"/>
+<polygon points="677.8,785.4 746.9,720.6 807.4,785.4" fill="#000000" opacity="0.45"/>
+<text x="616.0" y="637.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">NIGHT</text>
+<text x="616.0" y="671.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">CIRCUIT</text>
+<rect x="852.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg15)"/>
+<circle cx="981.6" cy="731.4" r="58.3" fill="#9FD8E8" opacity="0.92"/>
+<circle cx="964.3" cy="715.2" r="58.3" fill="#993D6A" opacity="0.35"/>
+<circle cx="899.5" cy="688.2" r="7.6" fill="#FFFFFF" opacity="0.85"/>
+<circle cx="1029.1" cy="661.2" r="4.3" fill="#FFFFFF" opacity="0.70"/>
+<text x="868.0" y="610.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">SOLAR</text>
+<text x="868.0" y="644.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">SAILS</text>
+<rect x="852.5" y="564.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<rect x="1104.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg16)"/>
+<rect x="1142.9" y="715.2" width="138.2" height="91.8" fill="#000000" opacity="0.45"/>
+<rect x="1142.9" y="688.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="1194.7" y="688.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="1246.6" y="688.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="1194.7" y="753.0" width="34.6" height="54.0" fill="#F08A5D" opacity="0.90"/>
+<text x="1120.0" y="610.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">MEGA</text>
+<text x="1120.0" y="644.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">MARBLE</text>
+<rect x="1104.5" y="564.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<circle cx="1292.0" cy="592.0" r="20.0" fill="#111218" opacity="0.92"/>
+<circle cx="1292.0" cy="592.0" r="15.0" fill="none" stroke="#3A3E4E" stroke-width="4"/>
+<path d="M1292.0 577.0 A15 15 0 0 1 1299.2 605.1" fill="none" stroke="#EB8A1E" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1292.0 585.7 L1292.0 597.4" fill="none" stroke="#EBEBEB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1287.5 592.9 L1292.0 597.9 L1296.5 592.9" fill="none" stroke="#EBEBEB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1356.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg17)"/>
+<rect x="1394.9" y="715.2" width="138.2" height="91.8" fill="#000000" opacity="0.45"/>
+<rect x="1394.9" y="688.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="1446.7" y="688.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="1498.6" y="688.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="1446.7" y="753.0" width="34.6" height="54.0" fill="#E57C4A" opacity="0.90"/>
+<text x="1372.0" y="610.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">DUNE</text>
+<text x="1372.0" y="644.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">RALLY</text>
+<rect x="1356.5" y="564.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<rect x="1608.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg18)"/>
+<polygon points="1625.3,807.0 1690.1,677.4 1720.3,677.4 1655.5,807.0" fill="#F6E3B4" opacity="0.90"/>
+<polygon points="1672.8,807.0 1737.6,677.4 1767.8,677.4 1703.0,807.0" fill="#F6E3B4" opacity="0.60"/>
+<polygon points="1720.3,807.0 1785.1,677.4 1815.4,677.4 1750.6,807.0" fill="#F6E3B4" opacity="0.35"/>
+<text x="1624.0" y="610.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">ROBO</text>
+<text x="1624.0" y="644.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">RESCUE</text>
+<rect x="1608.5" y="564.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<circle cx="1796.0" cy="592.0" r="20.0" fill="#111218" opacity="0.88"/>
+<circle cx="1789.3" cy="592.9" r="5.7" fill="#EBEBEB"/>
+<circle cx="1796.0" cy="588.1" r="7.6" fill="#EBEBEB"/>
+<circle cx="1802.6" cy="593.4" r="5.2" fill="#EBEBEB"/>
+<rect x="1789.3" y="590.0" width="13.3" height="8.5" fill="#EBEBEB"/>
+<rect x="96.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg19)"/>
+<circle cx="251.5" cy="996.8" r="21.6" fill="#F0B24A" opacity="0.95"/>
+<polygon points="104.6,1121.0 173.8,1013.0 238.6,1121.0" fill="#F0B24A" opacity="0.55"/>
+<polygon points="173.8,1121.0 242.9,1040.0 303.4,1121.0" fill="#000000" opacity="0.45"/>
+<text x="112.0" y="924.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">GHOST</text>
+<text x="112.0" y="958.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">HARBOR</text>
+<rect x="96.5" y="878.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<rect x="348.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg20)"/>
+<circle cx="477.6" cy="1045.4" r="58.3" fill="#E8E8E8" opacity="0.92"/>
+<circle cx="460.3" cy="1029.2" r="58.3" fill="#2B6C99" opacity="0.35"/>
+<circle cx="395.5" cy="1002.2" r="7.6" fill="#FFFFFF" opacity="0.85"/>
+<circle cx="525.1" cy="975.2" r="4.3" fill="#FFFFFF" opacity="0.70"/>
+<text x="364.0" y="924.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">SKY</text>
+<text x="364.0" y="958.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">BARONS</text>
+<rect x="348.5" y="878.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<rect x="600.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg21)"/>
+<circle cx="729.6" cy="1045.4" r="58.3" fill="#F2D9A0" opacity="0.92"/>
+<circle cx="712.3" cy="1029.2" r="58.3" fill="#8A2F3B" opacity="0.35"/>
+<circle cx="647.5" cy="1002.2" r="7.6" fill="#FFFFFF" opacity="0.85"/>
+<circle cx="777.1" cy="975.2" r="4.3" fill="#FFFFFF" opacity="0.70"/>
+<text x="616.0" y="924.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">FROST</text>
+<text x="616.0" y="958.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">KEEP</text>
+<rect x="600.5" y="878.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<circle cx="788.0" cy="906.0" r="20.0" fill="#111218" opacity="0.88"/>
+<circle cx="781.3" cy="906.9" r="5.7" fill="#EBEBEB"/>
+<circle cx="788.0" cy="902.1" r="7.6" fill="#EBEBEB"/>
+<circle cx="794.6" cy="907.4" r="5.2" fill="#EBEBEB"/>
+<rect x="781.3" y="904.0" width="13.3" height="8.5" fill="#EBEBEB"/>
+<rect x="852.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg22)"/>
+<rect x="890.9" y="1029.2" width="138.2" height="91.8" fill="#000000" opacity="0.45"/>
+<rect x="890.9" y="1002.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="942.7" y="1002.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="994.6" y="1002.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
+<rect x="942.7" y="1067.0" width="34.6" height="54.0" fill="#E0C060" opacity="0.90"/>
+<text x="868.0" y="924.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">JUNGLE</text>
+<text x="868.0" y="958.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">JOLT</text>
+<rect x="852.5" y="878.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<circle cx="1040.0" cy="906.0" r="20.0" fill="#111218" opacity="0.88"/>
+<circle cx="1033.3" cy="906.9" r="5.7" fill="#EBEBEB"/>
+<circle cx="1040.0" cy="902.1" r="7.6" fill="#EBEBEB"/>
+<circle cx="1046.6" cy="907.4" r="5.2" fill="#EBEBEB"/>
+<rect x="1033.3" y="904.0" width="13.3" height="8.5" fill="#EBEBEB"/>
+<rect x="1104.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg23)"/>
+<polygon points="1121.3,1121.0 1186.1,991.4 1216.3,991.4 1151.5,1121.0" fill="#E9D36A" opacity="0.90"/>
+<polygon points="1168.8,1121.0 1233.6,991.4 1263.8,991.4 1199.0,1121.0" fill="#E9D36A" opacity="0.60"/>
+<polygon points="1216.3,1121.0 1281.1,991.4 1311.4,991.4 1246.6,1121.0" fill="#E9D36A" opacity="0.35"/>
+<text x="1120.0" y="924.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">QUASAR</text>
+<text x="1120.0" y="958.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">QUEST</text>
+<rect x="1104.5" y="878.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<rect x="1356.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg24)"/>
+<circle cx="1511.5" cy="996.8" r="21.6" fill="#9FD8E8" opacity="0.95"/>
+<polygon points="1364.6,1121.0 1433.8,1013.0 1498.6,1121.0" fill="#9FD8E8" opacity="0.55"/>
+<polygon points="1433.8,1121.0 1502.9,1040.0 1563.4,1121.0" fill="#000000" opacity="0.45"/>
+<text x="1372.0" y="924.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">TINY</text>
+<text x="1372.0" y="958.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">TANKS</text>
+<rect x="1356.5" y="878.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<rect x="1608.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg25)"/>
+<circle cx="1763.5" cy="996.8" r="21.6" fill="#F08A5D" opacity="0.95"/>
+<polygon points="1616.6,1121.0 1685.8,1013.0 1750.6,1121.0" fill="#F08A5D" opacity="0.55"/>
+<polygon points="1685.8,1121.0 1754.9,1040.0 1815.4,1121.0" fill="#000000" opacity="0.45"/>
+<text x="1624.0" y="924.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">VECTOR</text>
+<text x="1624.0" y="958.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">VALLEY</text>
+<rect x="1608.5" y="878.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<rect x="0.0" y="930.0" width="1920.0" height="150.0" fill="url(#lg26)"/>
+<path d="M96.0 77.0 L124.0 77.0" fill="none" stroke="#EBEBEB" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M96.0 86.0 L124.0 86.0" fill="none" stroke="#EBEBEB" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M96.0 95.0 L124.0 95.0" fill="none" stroke="#EBEBEB" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="144.0" y="95.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="600" fill="#EBEBEB">All games</text>
+<circle cx="1792.0" cy="75.0" r="3.6" fill="#EBEBEB"/>
+<circle cx="1792.0" cy="86.0" r="3.6" fill="#EBEBEB"/>
+<circle cx="1792.0" cy="97.0" r="3.6" fill="#EBEBEB"/>
+<circle cx="1713.0" cy="83.0" r="10.0" fill="none" stroke="#EBEBEB" stroke-width="3.5"/>
+<path d="M1721.0 91.0 L1729.0 99.0" fill="none" stroke="#EBEBEB" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1504.0 77.0 L1532.0 77.0" fill="none" stroke="#EBEBEB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="1524.0" cy="77.0" r="5.0" fill="#111218" stroke="#EBEBEB" stroke-width="3"/>
+<path d="M1504.0 86.0 L1532.0 86.0" fill="none" stroke="#EBEBEB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="1512.0" cy="86.0" r="5.0" fill="#111218" stroke="#EBEBEB" stroke-width="3"/>
+<path d="M1504.0 95.0 L1532.0 95.0" fill="none" stroke="#EBEBEB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="1520.0" cy="95.0" r="5.0" fill="#111218" stroke="#EBEBEB" stroke-width="3"/>
+<text x="1548.0" y="95.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="600" fill="#EBEBEB">View</text>
+<circle cx="1642.0" cy="86.0" r="16.0" fill="#EB8A1E"/>
+<text x="1642.0" y="94.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="22.0" font-weight="600" fill="#111218" text-anchor="middle">3</text>
+<rect x="1066.0" y="58.0" width="400.0" height="56.0" rx="28.0" fill="#2A2D3A"/>
+<rect x="1202.0" y="62.0" width="260.0" height="48.0" rx="24.0" fill="#EB8A1E"/>
+<text x="1136.0" y="95.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="600" fill="#A9ADBA" text-anchor="middle">Local</text>
+<text x="1332.0" y="95.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="600" fill="#111218" text-anchor="middle">Local + Online</text>
+<text x="96.0" y="182.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="52.0" font-weight="600" fill="#EBEBEB">Solar Sails</text>
+<text x="96.0" y="222.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA">1991 · Action › Platform · Orbit Works</text>
+<text x="1824.0" y="222.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA" text-anchor="end">2,431 games</text>
+<rect x="0.0" y="0.0" width="1920.0" height="1080.0" fill="#000000" opacity="0.60"/>
+<rect x="1320.0" y="0.0" width="600.0" height="1080.0" fill="#1C1E28"/>
+<text x="1360.0" y="100.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">View  ›</text>
+<text x="1360.0" y="142.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="32.0" font-weight="600" fill="#EBEBEB">Sources</text>
+<text x="1360.0" y="190.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="22.0" font-weight="600" fill="#70758A" letter-spacing="2">ON YOUR DRIVES</text>
+<rect x="1360.0" y="218.0" width="28.0" height="28.0" rx="7" fill="#EB8A1E"/>
+<path d="M1367.6 232.0 L1372.4 236.8 L1381.2 226.4" fill="none" stroke="#111218" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1408.0" y="242.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="28.0" font-weight="400" fill="#EBEBEB">This device</text>
+<text x="1824.0" y="241.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA" text-anchor="end">38</text>
+<rect x="1344.0" y="260.0" width="496.0" height="56.0" rx="12" fill="#EBEBEB"/>
+<rect x="1360.0" y="274.0" width="28.0" height="28.0" rx="7" fill="#EB8A1E"/>
+<path d="M1367.6 288.0 L1372.4 292.8 L1381.2 282.4" fill="none" stroke="#111218" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1408.0" y="298.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="28.0" font-weight="400" fill="#111218">USB · GAMES-1</text>
+<text x="1824.0" y="297.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#111218" text-anchor="end">1,204</text>
+<rect x="1360.0" y="330.0" width="28.0" height="28.0" rx="7" fill="#EB8A1E"/>
+<path d="M1367.6 344.0 L1372.4 348.8 L1381.2 338.4" fill="none" stroke="#111218" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1408.0" y="354.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="28.0" font-weight="400" fill="#EBEBEB">USB · GAMES-2</text>
+<text x="1824.0" y="353.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA" text-anchor="end">scanning…</text>
+<rect x="1361.0" y="387.0" width="26.0" height="26.0" rx="7" fill="none" stroke="#70758A" stroke-width="2.5"/>
+<text x="1408.0" y="410.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="28.0" font-weight="400" fill="#EBEBEB">USB · SANDISK</text>
+<text x="1824.0" y="409.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA" text-anchor="end">412</text>
+<text x="1360.0" y="462.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="22.0" font-weight="600" fill="#70758A" letter-spacing="2">ONLINE</text>
+<text x="1824.0" y="462.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA" text-anchor="end">shown with Local + Online</text>
+<rect x="1360.0" y="490.0" width="28.0" height="28.0" rx="7" fill="#EB8A1E"/>
+<path d="M1367.6 504.0 L1372.4 508.8 L1381.2 498.4" fill="none" stroke="#111218" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1408.0" y="514.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="28.0" font-weight="400" fill="#EBEBEB">Amigaland</text>
+<text x="1824.0" y="513.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA" text-anchor="end">650</text>
+<rect x="1360.0" y="546.0" width="28.0" height="28.0" rx="7" fill="#EB8A1E"/>
+<path d="M1367.6 560.0 L1372.4 564.8 L1381.2 554.4" fill="none" stroke="#111218" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1408.0" y="570.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="28.0" font-weight="400" fill="#EBEBEB">archive.org</text>
+<text x="1824.0" y="569.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA" text-anchor="end">1,225</text>
+<rect x="1361.0" y="603.0" width="26.0" height="26.0" rx="7" fill="none" stroke="#70758A" stroke-width="2.5"/>
+<text x="1408.0" y="626.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="28.0" font-weight="400" fill="#EBEBEB">Aminet</text>
+<text x="1824.0" y="625.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA" text-anchor="end">5,870</text>
+<rect x="1360.0" y="658.0" width="28.0" height="28.0" rx="7" fill="#EB8A1E"/>
+<path d="M1367.6 672.0 L1372.4 676.8 L1381.2 666.4" fill="none" stroke="#111218" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1408.0" y="682.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="28.0" font-weight="400" fill="#EBEBEB">Dream17</text>
+<text x="1824.0" y="681.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA" text-anchor="end">35</text>
+<rect x="1360.0" y="714.0" width="28.0" height="28.0" rx="7" fill="#EB8A1E"/>
+<path d="M1367.6 728.0 L1372.4 732.8 L1381.2 722.4" fill="none" stroke="#111218" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1408.0" y="738.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="28.0" font-weight="400" fill="#EBEBEB">itch.io</text>
+<text x="1824.0" y="737.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA" text-anchor="end">offline</text>
+<text x="1360.0" y="796.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">Unticked sources are hidden,</text>
+<text x="1360.0" y="828.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">except under Folders.</text>
+<circle cx="112.0" cy="1018.0" r="15.0" fill="none" stroke="#A9ADBA" stroke-width="2.5"/>
+<text x="112.0" y="1025.5" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="21.0" font-weight="600" fill="#A9ADBA" text-anchor="middle">A</text>
+<text x="138.0" y="1026.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">Tick</text>
+<circle cx="247.6" cy="1018.0" r="15.0" fill="none" stroke="#A9ADBA" stroke-width="2.5"/>
+<text x="247.6" y="1025.5" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="21.0" font-weight="600" fill="#A9ADBA" text-anchor="middle">B</text>
+<text x="273.6" y="1026.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">Back</text>
+</svg>

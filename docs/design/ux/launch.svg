@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+<title>Launching a game</title>
+<desc>Lights down: the cover moves to the centre, everything else fades to black. Shows what is being prepared and how to get back.</desc>
+<defs><radialGradient id="rg1" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#1F6E5A" stop-opacity="0.45"/><stop offset="1" stop-color="#1F6E5A" stop-opacity="0.0"/></radialGradient><linearGradient id="lg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F6E5A" stop-opacity="1"/><stop offset="1" stop-color="#0E3028" stop-opacity="1"/></linearGradient></defs>
+<rect x="0.0" y="0.0" width="1920.0" height="1080.0" fill="#111218"/>
+<ellipse cx="960.0" cy="400.0" rx="560.0" ry="480.0" fill="url(#rg1)"/>
+<rect x="768.0" y="150.0" width="384.0" height="480.0" rx="6" fill="url(#lg2)"/>
+<circle cx="998.4" cy="447.6" r="103.7" fill="#E9D36A" opacity="0.92"/>
+<circle cx="967.7" cy="418.8" r="103.7" fill="#1F6E5A" opacity="0.35"/>
+<circle cx="852.5" cy="370.8" r="13.4" fill="#FFFFFF" opacity="0.85"/>
+<circle cx="1082.9" cy="322.8" r="7.7" fill="#FFFFFF" opacity="0.70"/>
+<text x="796.4" y="231.8" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="60.4" font-weight="700" fill="#FFFFFF">NEBULA</text>
+<text x="796.4" y="292.2" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="60.4" font-weight="700" fill="#FFFFFF">RUN</text>
+<rect x="768.5" y="150.5" width="383.0" height="479.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
+<text x="960.0" y="716.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="52.0" font-weight="600" fill="#EBEBEB" text-anchor="middle">Nebula Run</text>
+<text x="960.0" y="768.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA" text-anchor="middle">Getting WHDLoad (once only) · 64 %</text>
+<rect x="768.0" y="792.0" width="384.0" height="6.0" rx="3" fill="#3A3E4E"/>
+<rect x="768.0" y="792.0" width="245.8" height="6.0" rx="3" fill="#EB8A1E"/>
+<text x="560.0" y="918.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">Back to the launcher:</text>
+<rect x="876.4" y="895.0" width="69.4" height="30.0" rx="8" fill="none" stroke="#A9ADBA" stroke-width="2.5"/>
+<text x="911.1" y="917.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="19.0" font-weight="600" fill="#A9ADBA" text-anchor="middle">HOME</text>
+<text x="953.8" y="918.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">+</text>
+<rect x="977.8" y="895.0" width="69.4" height="30.0" rx="8" fill="none" stroke="#A9ADBA" stroke-width="2.5"/>
+<text x="1012.5" y="917.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="19.0" font-weight="600" fill="#A9ADBA" text-anchor="middle">MENU</text>
+<text x="1075.2" y="918.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">Keyboard:</text>
+<rect x="1218.8" y="895.0" width="57.6" height="30.0" rx="8" fill="none" stroke="#A9ADBA" stroke-width="2.5"/>
+<text x="1247.6" y="917.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="19.0" font-weight="600" fill="#A9ADBA" text-anchor="middle">F12</text>
+<text x="1288.4" y="918.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">then Quit</text>
+<text x="810.0" y="970.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">Next disk:</text>
+<rect x="968.0" y="947.0" width="69.4" height="30.0" rx="8" fill="none" stroke="#A9ADBA" stroke-width="2.5"/>
+<text x="1002.7" y="969.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="19.0" font-weight="600" fill="#A9ADBA" text-anchor="middle">HOME</text>
+<text x="1045.4" y="970.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">+</text>
+<circle cx="1085.4" cy="962.0" r="15.0" fill="none" stroke="#A9ADBA" stroke-width="2.5"/>
+<text x="1085.4" y="969.5" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="21.0" font-weight="600" fill="#A9ADBA" text-anchor="middle">R</text>
+</svg>
