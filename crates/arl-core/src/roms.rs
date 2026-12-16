@@ -1,11 +1,12 @@
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::{self, File};
 use std::io::Read;
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use arl_formats::{RomImage, RomTable};
 use arl_model::{KickstartRom, RomRole, RomSet, Source, SourceId, SourceKind};
@@ -26,6 +27,8 @@ pub struct Roms {
     /// The searches whose result is not in the set yet, by source: a number that tells the latest
     /// search of a source from earlier ones, and its job.
     searches: RefCell<HashMap<SourceId, (u64, Rc<Job>)>>,
+    /// The quick look for ROMs below the game folders (`RomWalk`) while it runs, with its number.
+    walk: RefCell<Option<(u64, Rc<Job>)>>,
     next: Cell<u64>,
     /// `check_again` waits for its searches, to point to the shop when nothing was found.
     asked: Cell<bool>,
@@ -48,6 +51,8 @@ impl Roms {
 
     /// Searches this device at once, each stick when it joins `Library::sources()`, this device
     /// again when the ROM folder of the settings changes; a stick that leaves takes its ROMs along.
+    /// Without a ROM folder, the game folders are looked through for one, at once and when they
+    /// change.
     pub fn with_table(ctx: &Context, table: RomTable) -> Rc<Roms> {
         let roms = Rc::new_cyclic(|this: &Weak<Roms>| {
             let mut subscriptions = Subscriptions::default();
@@ -74,11 +79,22 @@ impl Roms {
                         }
                     }),
             );
+            subscriptions.add(
+                (ctx.settings.library.device_folders.value().changed()).subscribe({
+                    let this = this.clone();
+                    move |_| {
+                        if let Some(roms) = this.upgrade() {
+                            roms.walk();
+                        }
+                    }
+                }),
+            );
             Roms {
                 ctx: ctx.clone(),
                 table,
                 scanning: Value::new(false),
                 searches: RefCell::new(HashMap::new()),
+                walk: RefCell::new(None),
                 next: Cell::new(0),
                 asked: Cell::new(false),
                 thea1200_told: Cell::new(false),
@@ -87,6 +103,7 @@ impl Roms {
             }
         });
         roms.search_all();
+        roms.walk();
         roms
     }
 
@@ -110,6 +127,58 @@ impl Roms {
         for source in self.ctx.library.sources().snapshot() {
             self.search_stick(&source);
         }
+    }
+
+    /// Looks through the game folders for one with Kickstarts, shallow folders first; the first
+    /// becomes the ROM folder, unless the user has chosen one meanwhile. Nothing to do with a ROM
+    /// folder.
+    fn walk(&self) {
+        let settings = &self.ctx.settings;
+        let roots = settings.library.device_folders.value().get().to_vec();
+        if roots.is_empty() || settings.emulation.rom_folder.value().get().is_some() {
+            return;
+        }
+        let spec = JobSpec {
+            kind: JobKind::RomSearch,
+            subject: JobSubject::Source(SourceId::Device),
+            lane: Lane::Cpu,
+            priority: Priority::Interactive,
+            visible: false,
+            can_pause: false,
+            can_cancel: true,
+        };
+        let task = RomWalk {
+            roots,
+            table: self.table.clone(),
+        };
+        let number = self.next.get();
+        self.next.set(number + 1);
+        let this = self.this.clone();
+        let job = self.ctx.jobs.start(
+            spec,
+            task,
+            |()| {},
+            move |end| {
+                let Some(roms) = this.upgrade() else {
+                    return;
+                };
+                let chosen = &roms.ctx.settings.emulation.rom_folder;
+                if let (JobEnd::Done(Some(folder)), None) = (end, chosen.value().get()) {
+                    log::info!("Kickstart ROMs in {}", folder.display());
+                    chosen.set(Some(folder));
+                }
+                let mut walk = roms.walk.borrow_mut();
+                if walk.as_ref().is_some_and(|(latest, _)| *latest == number) {
+                    *walk = None;
+                    drop(walk);
+                    roms.update_scanning();
+                }
+            },
+        );
+        if let Some((_, earlier)) = self.walk.borrow_mut().replace((number, job)) {
+            earlier.cancel();
+        }
+        self.scanning.set(true);
     }
 
     fn search_device(&self) {
@@ -336,7 +405,7 @@ impl Roms {
     /// `scanning` follows the searches; when those of `check_again` end without any ROM, a notice
     /// offers to get ROMs (the dialog with the shop).
     fn update_scanning(&self) {
-        let scanning = !self.searches.borrow().is_empty();
+        let scanning = !self.searches.borrow().is_empty() || self.walk.borrow().is_some();
         self.scanning.set(scanning);
         if !scanning && self.asked.replace(false) && self.ctx.roms.list().is_empty() {
             self.ctx.notices.emit(Notice {
@@ -426,6 +495,63 @@ impl RomSearch {
     }
 }
 
+impl RomSearch {
+    /// The Kickstart ROMs among the files of one folder; those found so far when the task is
+    /// cancelled.
+    fn identify(
+        table: &RomTable,
+        source: &SourceId,
+        mut files: Vec<PathBuf>,
+        from_thea1200: bool,
+        ctx: &TaskContext<()>,
+    ) -> Vec<KickstartRom> {
+        files.sort();
+        // Amiga Forever's key for encoded ROMs lies beside them.
+        let key = files
+            .iter()
+            .find(|file| {
+                file.file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("rom.key"))
+            })
+            .and_then(|file| fs::read(file).ok());
+        let mut roms = Vec::new();
+        for path in files {
+            if ctx.checkpoint().is_err() {
+                break;
+            }
+            let Ok(mut file) = File::open(&path) else {
+                continue;
+            };
+            let size = match file.metadata() {
+                Ok(metadata) if metadata.is_file() => metadata.len(),
+                _ => continue,
+            };
+            // The head tells a ROM; only ROMs are read whole.
+            let mut content = Vec::new();
+            if (&mut file).take(16).read_to_end(&mut content).is_err()
+                || !RomImage::fits(&content, size)
+                || file.read_to_end(&mut content).is_err()
+            {
+                continue;
+            }
+            match RomImage::new(&content, key.as_deref()) {
+                Ok(image) => match table.identify(&image) {
+                    Some(identity) => roms.push(KickstartRom {
+                        identity: identity.clone(),
+                        source: source.clone(),
+                        path: path.into(),
+                        encoded: image.encoded,
+                        from_thea1200,
+                    }),
+                    None => log::info!("{}: not a known Kickstart ROM", path.display()),
+                },
+                Err(error) => log::info!("{}: {error}", path.display()),
+            }
+        }
+        roms
+    }
+}
+
 impl Task for RomSearch {
     type Update = ();
     type Done = Vec<KickstartRom>;
@@ -433,54 +559,71 @@ impl Task for RomSearch {
     fn run(self: Box<Self>, ctx: &TaskContext<()>) -> Vec<KickstartRom> {
         let mut roms = Vec::new();
         for (folder, from_thea1200) in self.folders() {
+            if ctx.checkpoint().is_err() {
+                break;
+            }
             let Ok(entries) = fs::read_dir(&folder) else {
                 continue;
             };
-            let mut files: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
-            files.sort();
-            // Amiga Forever's key for encoded ROMs lies beside them.
-            let key = files
-                .iter()
-                .find(|file| {
-                    file.file_name()
-                        .is_some_and(|name| name.eq_ignore_ascii_case("rom.key"))
-                })
-                .and_then(|file| fs::read(file).ok());
-            for path in files {
-                if ctx.checkpoint().is_err() {
-                    return roms;
-                }
-                let Ok(mut file) = File::open(&path) else {
-                    continue;
-                };
-                let size = match file.metadata() {
-                    Ok(metadata) if metadata.is_file() => metadata.len(),
-                    _ => continue,
-                };
-                // The head tells a ROM; only ROMs are read whole.
-                let mut content = Vec::new();
-                if (&mut file).take(16).read_to_end(&mut content).is_err()
-                    || !RomImage::fits(&content, size)
-                    || file.read_to_end(&mut content).is_err()
-                {
-                    continue;
-                }
-                match RomImage::new(&content, key.as_deref()) {
-                    Ok(image) => match self.table.identify(&image) {
-                        Some(identity) => roms.push(KickstartRom {
-                            identity: identity.clone(),
-                            source: self.source.clone(),
-                            path: path.into(),
-                            encoded: image.encoded,
-                            from_thea1200,
-                        }),
-                        None => log::info!("{}: not a known Kickstart ROM", path.display()),
-                    },
-                    Err(error) => log::info!("{}: {error}", path.display()),
-                }
-            }
+            let files = entries.flatten().map(|entry| entry.path()).collect();
+            let found = Self::identify(&self.table, &self.source, files, from_thea1200, ctx);
+            roms.extend(found);
         }
         roms
+    }
+}
+
+/// A quick look for the folder of the user's Kickstarts below the game folders, which often hold
+/// them: breadth first, so shallow folders come first; within a few levels, folders and seconds.
+/// Hidden folders, links to folders and archives are left out.
+struct RomWalk {
+    roots: Vec<PathBuf>,
+    table: RomTable,
+}
+
+impl Task for RomWalk {
+    type Update = ();
+    type Done = Option<PathBuf>;
+
+    fn run(self: Box<Self>, ctx: &TaskContext<()>) -> Option<PathBuf> {
+        const DEPTH: usize = 4;
+        const FOLDERS: usize = 2000;
+        const TIME: Duration = Duration::from_millis(1500);
+        let start = Instant::now();
+        let mut queue: VecDeque<(PathBuf, usize)> =
+            self.roots.into_iter().map(|root| (root, 0)).collect();
+        let mut seen = 0;
+        while let Some((folder, depth)) = queue.pop_front() {
+            if seen == FOLDERS || start.elapsed() > TIME || ctx.checkpoint().is_err() {
+                break;
+            }
+            seen += 1;
+            let Ok(entries) = fs::read_dir(&folder) else {
+                continue;
+            };
+            let (mut folders, mut files) = (Vec::new(), Vec::new());
+            for entry in entries.flatten() {
+                let hidden = entry.file_name().to_string_lossy().starts_with('.');
+                match entry.file_type() {
+                    Ok(kind) if kind.is_dir() => {
+                        if !hidden && depth < DEPTH {
+                            folders.push(entry.path());
+                        }
+                    }
+                    _ => files.push(entry.path()),
+                }
+            }
+            let roms = RomSearch::identify(&self.table, &SourceId::Device, files, false, ctx);
+            if roms
+                .iter()
+                .any(|rom| rom.identity.role == RomRole::Kickstart)
+            {
+                return Some(folder);
+            }
+            folders.sort();
+            queue.extend(folders.into_iter().map(|folder| (folder, depth + 1)));
+        }
+        None
     }
 }
 
@@ -601,6 +744,50 @@ mod tests {
             move |notice: &Notice| notices.borrow_mut().push(notice.clone())
         });
         (notices, subscription)
+    }
+
+    #[test]
+    fn the_game_folders_are_looked_through_for_kickstarts_shallow_first() {
+        let [_, ks13, _, _, _, _, ks31] = test_roms();
+        let home = TestHome::new("roms-walk");
+        let files = StickTree::at(home.path());
+        files.add_file("Amiga/Games/Agony.adf", &[0; 1024]);
+        // A hidden folder and a deeper one come later, though they sort first.
+        files.add_file("Amiga/.cache/kick34005.A500", &ks13.file);
+        files.add_file("Amiga/Games/A/Old/kick34005.A500", &ks13.file);
+        files.add_file("Amiga/ROMs/kick40068.A1200", &ks31.file);
+        let ctx = context(&home, &[]);
+        let roms = Roms::with_table(&ctx, table(&test_roms()));
+        settle(&ctx, &roms);
+        assert!(ctx.roms.list().is_empty());
+        ctx.settings
+            .library
+            .add_folders([home.path().join("Amiga")]);
+        assert!(roms.scanning().get(), "looking");
+        settle(&ctx, &roms);
+        let folder = ctx.settings.emulation.rom_folder.value().get();
+        assert_eq!(folder, Some(home.path().join("Amiga/ROMs")));
+        assert_eq!(paths(&ctx), [files.path("Amiga/ROMs/kick40068.A1200")]);
+    }
+
+    #[test]
+    fn a_rom_folder_the_user_chose_is_kept() {
+        let [.., ks31] = test_roms();
+        let home = TestHome::new("roms-walk-chosen");
+        let files = StickTree::at(home.path());
+        files.add_file("Amiga/ROMs/kick40068.A1200", &ks31.file);
+        let ctx = context(&home, &[]);
+        let roms = Roms::with_table(&ctx, table(&test_roms()));
+        settle(&ctx, &roms);
+        // Chosen while the look through the game folders runs.
+        ctx.settings
+            .library
+            .add_folders([home.path().join("Amiga")]);
+        let mine = Some(home.path().join("mine"));
+        ctx.settings.emulation.rom_folder.set(mine.clone());
+        settle(&ctx, &roms);
+        assert_eq!(ctx.settings.emulation.rom_folder.value().get(), mine);
+        assert!(ctx.roms.list().is_empty());
     }
 
     #[test]

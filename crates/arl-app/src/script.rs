@@ -1,7 +1,7 @@
 //! `ARL_SCRIPT=<file>`: a run without a person, to try the program and take screenshots. One step
 //! per line: `size <width> <height>` (the window at the start), `wait <ms>`, `key <name>` (pressed
 //! and released: up, down, left, right, return, escape, space, backspace, tab, f1 to f12, or one
-//! character), `shot <name>` (the next frame as `<name>.png` beside the file), `quit`. `#` starts a
+//! character), `text <words>` (typed, as a keyboard's text input), `shot <name>` (the next frame as `<name>.png` beside the file), `quit`. `#` starts a
 //! comment.
 
 use std::cell::RefCell;
@@ -23,6 +23,7 @@ use arl_ui::{
 enum Step {
     Wait(Duration),
     Key(Key),
+    Text(String),
     Shot(PathBuf),
     Quit,
 }
@@ -61,6 +62,7 @@ impl Script {
                 }
                 ["wait", time] => count(time).map(|time| Step::Wait(Duration::from_millis(time))),
                 ["key", name] => Self::key(name).map(Step::Key),
+                ["text", words @ ..] if !words.is_empty() => Some(Step::Text(words.join(" "))),
                 ["shot", name] => Some(Step::Shot(folder.join(format!("{name}.png")))),
                 ["quit"] => Some(Step::Quit),
                 _ => None,
@@ -115,6 +117,7 @@ impl Script {
                     down,
                     repeat: false,
                 })),
+                Some(Step::Text(text)) => events.push(InputEvent::Text(text)),
                 Some(Step::Shot(file)) => {
                     self.shot = Some(file);
                     // The loop fits the screen again, which draws a frame.
@@ -276,7 +279,7 @@ mod tests {
         let file = folder.join("run.txt");
         fs::write(
             &file,
-            "size 1920 1080\n# the library\nkey Right\nshot library\nkey f10\nquit\n",
+            "size 1920 1080\n# the library\nkey Right\nshot library\nkey f10\ntext Games/Amiga x\nquit\n",
         )
         .unwrap();
         let mut script = Script::read(&file).unwrap();
@@ -296,8 +299,9 @@ mod tests {
         assert!(folder.join("library.png").is_file());
         events.clear();
         script.play(&mut events);
-        assert_eq!(events.len(), 3);
-        assert_eq!(events[2], InputEvent::Quit);
+        assert_eq!(events.len(), 4);
+        assert_eq!(events[2], InputEvent::Text("Games/Amiga x".into()));
+        assert_eq!(events[3], InputEvent::Quit);
 
         fs::write(&file, "jump 3\n").unwrap();
         assert!(Script::read(&file).is_err());

@@ -207,6 +207,7 @@ dependencies = [
  "arl-media",
  "arl-model",
  "arl-observable",
+ "arl-platform",
  "log",
  "serde_json",
  "slotmap",

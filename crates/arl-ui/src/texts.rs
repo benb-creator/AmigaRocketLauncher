@@ -576,11 +576,19 @@ words! {
     GameFoldersCard => "Game folders",
     NoGameFolder => "No folder chosen yet",
     WhereRoms => "Where are your Kickstart ROMs?",
-    /// The ROM folder may be left out.
-    RomFolderOptional => "Optional: a folder with Kickstart ROM files",
     ChooseFolder => "Choose folder …",
     AddFolder => "Add folder",
-    Continue => "Continue",
+    /// The ROM folder, once ROMs were found.
+    ChangeFolder => "Change …",
+    /// The look for ROMs below the game folders.
+    LookingInFolders => "Looking for ROMs in your game folders …",
+    OneFolder => "1 folder",
+    FolderCount => "{} folders",
+    OneStick => "1 stick",
+    Sticks => "{} sticks",
+    /// Games in folders and sticks: "176 games in 2 folders and 1 stick".
+    FoundIn => "{} in {}",
+    FoundInSoFar => "{} in {} so far · scanning",
     /// The path entry when the system has no folder dialog.
     TypeFolder => "The folder's path, typed on the keyboard; ~ is your home folder.",
     /// A typed path.

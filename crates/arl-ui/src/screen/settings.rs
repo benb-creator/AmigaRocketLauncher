@@ -1057,6 +1057,7 @@ pub(crate) mod tests {
 
     use arl_core::{Environment, Motion, Startup};
     use arl_model::{OnlineKey, StickId};
+    use arl_platform::{Capabilities, FakePlatform, Platform};
 
     use super::*;
     use crate::texture::tests::Folder;
@@ -1074,10 +1075,28 @@ pub(crate) mod tests {
             Bench::with_pads(name, &[])
         }
 
+        /// On a kiosk device (`ARL_KIOSK`).
+        pub(crate) fn kiosk(name: &str) -> Bench {
+            Bench::with(name, &[], true)
+        }
+
         /// With these pads connected.
         pub(crate) fn with_pads(name: &str, pads: &[GamepadInfo]) -> Bench {
+            Bench::with(name, pads, false)
+        }
+
+        fn with(name: &str, pads: &[GamepadInfo], kiosk: bool) -> Bench {
             let folder = Folder::new(name);
-            let environment = Environment::for_tests(&folder.0);
+            let platform = Arc::new(FakePlatform::new(&folder.0));
+            let capabilities = platform.capabilities();
+            platform.set_capabilities(Capabilities {
+                kiosk,
+                ..capabilities
+            });
+            let environment = Environment {
+                platform,
+                ..Environment::for_tests(&folder.0)
+            };
             let app = App::new(environment.clone());
             // The tests add the online sources they need.
             app.online().set_clients(Vec::new());

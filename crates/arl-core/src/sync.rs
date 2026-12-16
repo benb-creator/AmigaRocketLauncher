@@ -11,8 +11,9 @@ use std::time::Duration;
 
 use arl_model::{
     EmulatorSettingsChange, Game, GameChange, GameId, GameKey, GameRow, KnownId, Media, RelPath,
-    ScanUpdate, ScannedGame, SettingKey, SettingOrigin, SettingValue, Source, SourceFailure,
-    SourceId, SourceKind, SourceState, Timestamp, TitleKey, Variant, VariantId, VariantRow,
+    RomRole, ScanUpdate, ScannedGame, SettingKey, SettingOrigin, SettingValue, Source,
+    SourceFailure, SourceId, SourceKind, SourceState, Timestamp, TitleKey, Variant, VariantId,
+    VariantRow,
 };
 use arl_observable::{List, ListChange, Observable, TurnKey};
 use arl_store::db::Fingerprints;
@@ -396,8 +397,20 @@ impl LibrarySync {
                     }
                 },
             ),
-            // The ROMs service (task T23) takes ROM files.
-            ScanUpdate::Roms(_) => {}
+            // Kickstarts in the user's game folders: their folder becomes the ROM folder, which the
+            // ROMs service searches, unless the user has one. Sticks' ROMs come from that service.
+            ScanUpdate::Roms(roms) => {
+                let chosen = &self.ctx.settings.emulation.rom_folder;
+                let kickstart = roms
+                    .iter()
+                    .find(|rom| rom.identity.role == RomRole::Kickstart)
+                    .and_then(|rom| rom.path.parent());
+                if let (SourceId::Device, Some(folder), None) =
+                    (&id, kickstart, chosen.value().get())
+                {
+                    chosen.set(Some(folder.to_path_buf()));
+                }
+            }
         }
     }
 

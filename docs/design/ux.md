@@ -283,7 +283,19 @@ Full screen: sections left (rows 56), options right. No accounts, logins or keys
 
 **Splash:** word mark on `bg`, at least 600 ms, until the database is open.
 
-**First start** appears once, and again at any start while ROMs or games are missing. On a desktop (not a kiosk) it first asks "Where are your Amiga games?": a card "Game folders" with [Choose folder …] (the system's folder dialog, several folders; without one, a line to type the path in) and a card "Where are your Kickstart ROMs?" (optional; it shows the ROMs found, if any) with [Choose folder …], then [Continue]. It asks again while no game folder is chosen. Then three cards, each with a state icon (tick `ok`, warning `accent`, progress ring):
+**First start** appears once, and again at any start while ROMs or games are missing. Cards have a state icon (tick `ok`, warning `accent`, progress ring) and are as high as their text; [Start browsing] is always enabled: "You can browse now. ROMs are needed to play."
+
+On a desktop (not a kiosk) it is one page, "Where are your Amiga games?":
+
+| Card | States |
+|---|---|
+| Game folders | The folders' names, or "No folder chosen yet"; [Choose folder …] (the system's folder dialog, several folders; without one, a line to type the path in). Below, live while the page shows: "176 games in 2 folders and 1 stick so far · scanning" with the scan bar (sticks in use count too) |
+| Kickstart ROMs | Looking: "Looking for ROMs in your game folders …" · Found: tick, "Kickstart 1.3 and 3.1 found in ~/Games/Amiga/ROMs", [Change …] · None: warning, "No Kickstart ROM found", [Choose folder …] [Get ROMs] |
+| Online games | Toggle, as below |
+
+Right after a game folder is chosen (and at the start while there is no ROM folder), a quick look through the game folders for Kickstarts: breadth first, at most 4 levels, 2000 folders and 1.5 s, no hidden folders, no archives, Amiga Forever's encoded ROMs with `rom.key`. The first folder with a Kickstart becomes the ROM folder, unless the user has chosen one: a choice always wins. Kickstarts the game scan finds in the game folders do the same later. Nothing waits for the look.
+
+On a kiosk, three cards:
 
 | Card | States |
 |---|---|

@@ -623,8 +623,9 @@ mod tests {
     use std::time::Instant;
 
     use arl_model::{
-        Disk, DiskImage, FileRef, FloppySet, Game, Hashes, Kind, Media, ParsedName, RelPath,
-        ScanUpdate, ScannedGame, SettingKey, SettingValue, SourceState, VariantId,
+        AmigaModel, Disk, DiskImage, FileRef, FloppySet, Game, Hashes, Kickstart, KickstartVersion,
+        Kind, Media, ParsedName, RelPath, RomFound, RomIdentity, RomRole, ScanUpdate, ScannedGame,
+        SettingKey, SettingValue, SourceState, VariantId,
     };
     use arl_platform::{Capabilities, FakePlatform, Platform};
     use arl_store::CacheDb;
@@ -668,6 +669,7 @@ mod tests {
     struct Script {
         found: Vec<(&'static str, &'static str)>,
         gone: Vec<&'static str>,
+        roms: Vec<RomFound>,
     }
 
     /// A scan that reports its script for the stick at `root` once the gate is open.
@@ -705,6 +707,9 @@ mod tests {
             ctx.send(ScanUpdate::Found(found));
             let gone = self.script.gone.iter().map(|path| RelPath::new(path));
             ctx.send(ScanUpdate::Gone(gone.collect()));
+            if !self.script.roms.is_empty() {
+                ctx.send(ScanUpdate::Roms(self.script.roms.clone()));
+            }
             Ok(())
         }
     }
@@ -865,7 +870,7 @@ mod tests {
     fn found() -> Script {
         Script {
             found: GAMES.to_vec(),
-            gone: Vec::new(),
+            ..Script::default()
         }
     }
 
@@ -926,7 +931,7 @@ mod tests {
                 ("Games/Pack.zip|Alpha.adf", "Alpha"),
                 ("Games/Pack.zip|Beta.adf", "Beta"),
             ],
-            gone: Vec::new(),
+            ..Script::default()
         };
         let (app, _) = world.start(vec![world.volume()], script, &Gate::opened());
         pump_until_written(&app);
@@ -1088,8 +1093,8 @@ mod tests {
         drop(app);
 
         let script = Script {
-            found: Vec::new(),
             gone: vec!["Games/Beta.adf"],
+            ..Script::default()
         };
         let (app, _) = world.start(vec![world.volume()], script, &Gate::opened());
         pump_until(&app, || is_ready(&app, SourceKind::Stick));
@@ -1203,6 +1208,54 @@ mod tests {
         };
         assert_eq!(id_at(&world.stick), original);
         assert_ne!(id_at(&copy), original);
+        app.shutdown();
+    }
+
+    #[test]
+    fn kickstarts_the_scan_finds_in_the_game_folders_give_the_rom_folder() {
+        let home = TestHome::new("sources-scan-roms");
+        let app = App::new(Environment::for_tests(home.path()));
+        let folder = home.path().join("Amiga");
+        let rom = |role, name: &str| RomFound {
+            path: folder.join("ROMs").join(name),
+            identity: RomIdentity {
+                kickstart: Kickstart {
+                    version: KickstartVersion::V3_1,
+                    revision: (40, 68),
+                },
+                models: vec![AmigaModel::A1200],
+                role,
+                crc32: 0,
+                sha1: [0; 20],
+            },
+            encoded: false,
+        };
+        let roms = vec![rom(RomRole::Kickstart, "kick40068.A1200")];
+        app.sources().set_scanner(move |order: ScanOrder| {
+            let root = order.root.clone();
+            let script = Script {
+                roms: roms.clone(),
+                ..Script::default()
+            };
+            Scan::new(Scripted {
+                order,
+                root,
+                script,
+                gate: Gate::opened(),
+            })
+        });
+        pump_until(&app, || is_ready(&app, SourceKind::Device));
+        // No folder with a ROM chosen yet: the scan's gives it. The user's choice stays.
+        let chosen = &app.settings().emulation.rom_folder;
+        app.settings().library.add_folders([folder.clone()]);
+        pump_until(&app, || chosen.value().get().is_some());
+        assert_eq!(chosen.value().get(), Some(folder.join("ROMs")));
+        let mine = Some(home.path().join("mine"));
+        chosen.set(mine.clone());
+        app.sources()
+            .rescan(&source(&app, SourceKind::Device).unwrap());
+        pump_until(&app, || is_ready(&app, SourceKind::Device));
+        assert_eq!(chosen.value().get(), mine);
         app.shutdown();
     }
 
