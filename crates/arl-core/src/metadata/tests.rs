@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use arl_model::{
-    CoverKind, DetailsState, GameChange, GameKey, KnownId, MatchMethod, MatchState, MetadataState,
-    SourceKind, SourceState,
+    CoverKind, DetailsState, GameChange, GameKey, HardFile, Kind, KnownId, MatchMethod, MatchState,
+    MetadataState, ParsedName, RelPath, SourceKind, SourceState, TitleKey, VariantRow,
 };
 use arl_net::{Http, HttpError, Proceed, ReplayHttp, Request, Response};
 use arl_observable::{List, Observable};
@@ -533,4 +533,56 @@ fn without_fetching_what_lies_beside_a_game_still_shows() {
     assert!(game(&app, ZETA).cover().image.is_some());
     assert_eq!(world.requests(), 0);
     app.shutdown();
+}
+
+#[test]
+fn the_games_there_at_the_start_are_queued_in_parts() {
+    let home = TestHome::new("metadata-parts");
+    let ctx = Context::new(Environment::for_tests(home.path()));
+    for id in 1..=250 {
+        let file = FileRef {
+            source: SourceId::Device,
+            path: RelPath::new(&format!("Games/Game {id}.hdf")),
+            inner: Vec::new(),
+            size: 1 << 20,
+            mtime: Timestamp(1_700_000_000),
+        };
+        let variant = VariantRow {
+            id: VariantId(id),
+            source: SourceId::Device,
+            folder: file.path.parent(),
+            media: Media::HardFile(HardFile {
+                file,
+                partitioned: false,
+            }),
+            name: ParsedName::default(),
+            languages: Arc::from([]),
+            licence: None,
+            hashes_known: false,
+            embedded_ids: Vec::new(),
+            settings: Vec::new(),
+        };
+        let title = format!("Game {id}");
+        let key = GameKey::Title {
+            key: TitleKey::of(&title),
+            year: None,
+            kind: Kind::Game,
+        };
+        let row = GameRow::new(GameId(id), key, &title, Kind::Game, Timestamp(0));
+        ctx.library.add(variant, row);
+    }
+    let metadata = Metadata::new(&ctx);
+    metadata.load(|| {});
+    // The queue after each message, as the main loop applies them between frames.
+    let mut counts = vec![metadata.queue.borrow().len()];
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while counts.last() != Some(&250) {
+        assert!(Instant::now() < deadline, "timed out: {counts:?}");
+        ctx.jobs.wait(Some(Duration::from_millis(10)));
+        ctx.jobs.pump(Duration::ZERO);
+        ctx.turn.flush();
+        counts.push(metadata.queue.borrow().len());
+    }
+    let most = counts.windows(2).map(|pair| pair[1] - pair[0]).max();
+    assert_eq!((counts[0], most), (100, Some(100)), "{counts:?}");
 }

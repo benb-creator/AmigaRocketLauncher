@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
+use std::vec;
 
 use arl_metadata::{Clues, GenreMapper, Mapping, MergePolicy};
 use arl_model::{
@@ -396,9 +397,7 @@ impl Metadata {
                 metadata.arrived(item);
             }
         });
-        for game in library.games().snapshot() {
-            self.arrived(&game);
-        }
+        self.arrive_part(library.games().snapshot().into_iter());
         let this = self.this.clone();
         library.sources().changed().attach(move |change| {
             if let (ListChange::Inserted { item, .. }, Some(metadata)) = (change, this.upgrade()) {
@@ -407,6 +406,31 @@ impl Metadata {
         });
         for source in library.sources().snapshot() {
             self.follow(&source);
+        }
+    }
+
+    /// The games that were in the library at the start, as many as one pass of the main loop takes
+    /// and the rest in later passes: thousands with the online lists.
+    fn arrive_part(&self, mut games: vec::IntoIter<Rc<Game>>) {
+        // Each costs about 15 µs on a desktop: queued, its state and cover change in 13 trees.
+        const PART: usize = 100;
+        let library = &self.ctx.library;
+        for game in games.by_ref().take(PART) {
+            // One that left meanwhile is not followed; one that came back arrived on its own.
+            if library
+                .game(*game.id())
+                .is_some_and(|current| Rc::ptr_eq(&current, &game))
+            {
+                self.arrived(&game);
+            }
+        }
+        if games.len() > 0 {
+            let this = self.this.clone();
+            self.ctx.jobs.later(move || {
+                if let Some(metadata) = this.upgrade() {
+                    metadata.arrive_part(games);
+                }
+            });
         }
     }
 
@@ -815,8 +839,8 @@ impl Metadata {
             return;
         };
         let read = key.clone();
-        let library = self.ctx.library.clone();
-        let db = self.ctx.db.clone();
+        let this = self.this.clone();
+        // Indexed and mapped on the database's thread: thousands of entries.
         self.ctx.db.read(
             move |db| {
                 let entries = db.online_entries(&read)?;
@@ -829,33 +853,46 @@ impl Metadata {
                         (stored.variant, genres.map(&labels))
                     })
                     .collect();
-                Ok((entries, mapped))
+                let entries: Vec<_> = entries.into_iter().map(|stored| stored.entry).collect();
+                catalog.update(&read, &entries, true);
+                Ok(mapped)
             },
-            move |read| match read {
-                Ok((entries, mapped)) => {
-                    let entries: Vec<_> = entries.into_iter().map(|stored| stored.entry).collect();
-                    catalog.update(&key, &entries, true);
-                    let mut rows = Vec::new();
-                    for (variant, mapping) in mapped {
-                        let Some((game, _)) = library.variant(variant) else {
-                            continue;
-                        };
-                        if mapping.primary.is_some()
-                            && game.genre().is_none()
-                            && game.kind() == Kind::Game
-                        {
-                            game.set_genre(mapping.primary);
-                            game.set_genres(mapping.secondary.into());
-                            rows.push(game.row());
-                        }
-                    }
-                    if !rows.is_empty() {
-                        db.write(move |db| db.set_games(&rows));
-                    }
-                }
-                Err(error) => log::warn!("the entries of {} are not read: {error}", key.0),
+            move |read| match (read, this.upgrade()) {
+                (Ok(mapped), Some(metadata)) => metadata.set_genres_part(mapped.into_iter()),
+                (Ok(_), None) => {}
+                (Err(error), _) => log::warn!("the entries of {} are not read: {error}", key.0),
             },
         );
+    }
+
+    /// Gives the games of catalog entries the genre their entry names, if they have none, as many
+    /// as one pass of the main loop takes and the rest in later passes.
+    fn set_genres_part(&self, mut mapped: vec::IntoIter<(VariantId, Mapping)>) {
+        // A genre moves the game in the Genres tree; a list brings thousands.
+        const PART: usize = 100;
+        let library = &self.ctx.library;
+        let mut rows = Vec::new();
+        for (variant, mapping) in mapped.by_ref().take(PART) {
+            let Some((game, _)) = library.variant(variant) else {
+                continue;
+            };
+            if mapping.primary.is_some() && game.genre().is_none() && game.kind() == Kind::Game {
+                game.set_genre(mapping.primary);
+                game.set_genres(mapping.secondary.into());
+                rows.push(game.row());
+            }
+        }
+        if !rows.is_empty() {
+            self.ctx.db.write(move |db| db.set_games(&rows));
+        }
+        if mapped.len() > 0 {
+            let this = self.this.clone();
+            self.ctx.jobs.later(move || {
+                if let Some(metadata) = this.upgrade() {
+                    metadata.set_genres_part(mapped);
+                }
+            });
+        }
     }
 
     /// Applies what the worker found: key, properties, cover, settings, details; stores them in

@@ -1,7 +1,9 @@
 //! Covers and other pictures of games: which game's are fetched next (the visible rows first), and
 //! where they are kept (beside a copy on a writable stick, else in the device cache).
 
+use std::collections::HashMap;
 use std::fs;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -25,7 +27,9 @@ pub(crate) enum Mode {
 /// The games waiting for their metadata, in order; the visible rows go first.
 #[derive(Default)]
 pub(crate) struct Queue {
-    waiting: Vec<(GameId, Mode)>,
+    waiting: Vec<GameId>,
+    /// The mode of each waiting game; a whole library is queued at the start.
+    modes: HashMap<GameId, Mode>,
     /// The games the UI shows now, in the order it gave.
     wanted: Vec<GameId>,
 }
@@ -33,19 +37,31 @@ pub(crate) struct Queue {
 impl Queue {
     /// Adds a game at the end; a game that waits keeps its place and the stronger mode.
     pub(crate) fn add(&mut self, game: GameId, mode: Mode) {
-        match self.waiting.iter_mut().find(|(id, _)| *id == game) {
-            Some((_, waiting)) => *waiting = mode.max(*waiting),
-            None => self.waiting.push((game, mode)),
+        match self.modes.get_mut(&game) {
+            Some(waiting) => *waiting = mode.max(*waiting),
+            None => {
+                self.modes.insert(game, mode);
+                self.waiting.push(game);
+            }
         }
     }
 
     pub(crate) fn remove(&mut self, game: GameId) {
-        self.waiting.retain(|(id, _)| *id != game);
+        if self.modes.remove(&game).is_some() {
+            self.waiting.retain(|id| *id != game);
+        }
     }
 
     /// Keeps the games for which `keep` holds.
     pub(crate) fn retain(&mut self, keep: impl Fn(GameId) -> bool) {
-        self.waiting.retain(|(id, _)| keep(*id));
+        let modes = &mut self.modes;
+        self.waiting.retain(|id| {
+            let kept = keep(*id);
+            if !kept {
+                modes.remove(id);
+            }
+            kept
+        });
     }
 
     /// Replaces the wanted games: those that left lose their place in front.
@@ -56,16 +72,14 @@ impl Queue {
     /// Takes the next game: the first wanted one that waits (none while it may not go yet), else
     /// the first that may go.
     pub(crate) fn next(&mut self, may_go: impl Fn(GameId) -> bool) -> Option<(GameId, Mode)> {
-        let wanted = self
-            .wanted
-            .iter()
-            .find_map(|game| self.waiting.iter().position(|(id, _)| id == game));
+        let wanted = (self.wanted.iter()).find(|game| self.modes.contains_key(game));
         let at = match wanted {
-            Some(at) if may_go(self.waiting[at].0) => at,
+            Some(&game) if may_go(game) => self.waiting.iter().position(|id| *id == game)?,
             Some(_) => return None,
-            None => self.waiting.iter().position(|(id, _)| may_go(*id))?,
+            None => self.waiting.iter().position(|id| may_go(*id))?,
         };
-        Some(self.waiting.remove(at))
+        let game = self.waiting.remove(at);
+        Some((game, self.modes.remove(&game)?))
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -74,7 +88,8 @@ impl Queue {
 
     /// Empties the queue; gives the games that waited.
     pub(crate) fn clear(&mut self) -> Vec<GameId> {
-        self.waiting.drain(..).map(|(id, _)| id).collect()
+        self.modes.clear();
+        mem::take(&mut self.waiting)
     }
 }
 
