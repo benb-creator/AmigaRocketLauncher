@@ -12,6 +12,8 @@ Decisions by the user, and defaults that the user has not objected to. Design an
 
 - **THEA1200: ARL must run on the device, started from the USB stick (MUST requirement).** Never write to the device's firmware or internal storage. Insert the stick and the device boots into ARL; remove it and no trace of ARL remains on the device. Candidate route: THEA1200 boots Workbench from the System image on the stick, whose startup starts ARL.
   Details: No official way to run native code is known yet (device shipped 2026-12-15); the route is being researched (e.g. Amiberry's native-code feature, as on THEA500 Mini with Pandory500). ARL must therefore build for a small ARM Linux device whose details are not verified: CPU is likely the Allwinner H6 (64-bit); userland armhf or aarch64, kernel and glibc versions unknown (the THEA500 Mini on the same chip has an armhf userland, Linux 3.10, SDL2 on Mali fbdev, 512 MB, with an Amiberry 3.3 fork; THEA1200 runs a "modified Amiberry" of unknown base version, and current upstream Amiberry is 64-bit only, which points to aarch64 if the base is recent); 512 MB–1 GB RAM; 1280×720. The user's probe test settles this. Preparing sticks for THEA1200's own loader is an additional feature, not a replacement.
+- **No online access on THEA1200** (no network): accepted by the user. Online games are downloaded with ARL on a Pi or PC onto the stick.
+- **Starting games from ADF is a hard requirement, also on THEA1200** (user, 2026-12-16).
 - **"Started from Amiga Workbench"** (default): a Workbench icon inside the emulated Amiga that quits the emulator and returns to ARL on the host (Amiberry's `host-quit`). ARL itself is a host program, not an Amiga program.
 
 ## Sources
