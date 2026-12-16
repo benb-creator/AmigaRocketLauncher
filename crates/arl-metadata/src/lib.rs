@@ -17,3 +17,6 @@ pub use provider::{
     catalog::OnlineCatalog,
     local::{LocalCopy, LocalFiles, PegasusBlock},
 };
+pub use provider::{
+    libretro::LibretroThumbnails, whdload_de::WhdloadDe, wikidata::Wikidata, wikipedia::Wikipedia,
+};

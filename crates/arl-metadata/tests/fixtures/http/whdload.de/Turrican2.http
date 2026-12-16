@@ -1,0 +1,136 @@
+HTTP/2 200
+content-type: text/html
+last-modified: Fri, 04 Dec 2026 21:46:51 GMT
+etag: "4560-661d5d04e88c0"
+
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+   "http://www.w3.org/TR/html4/loose.dtd">
+<HTML>
+<HEAD>
+<TITLE>WHDLoad Install for Turrican II: The Final Fight (Factor 5/Rainbow Arts)</TITLE>
+<style>#iconpic:hover { transform: scale(2,2); }</style>
+<meta name="DC.Language" content="en">
+<meta http-equiv="content-language" content="en">
+<meta http-equiv="content-type" content="text/html; charset=utf-8">
+<link rel="stylesheet" type="text/css" href="../basic.css" title="style1">
+<link rel="SHORTCUT ICON" href="/favicon.ico">
+</head>
+<BODY TEXT="#F0F000" BGCOLOR="#282810" LINK="#F0F0F0" VLINK="#F05050" BACKGROUND="../pic/wood_bark2.jpeg"><HR><CENTER>
+<A HREF="../index.html">[Main]</A>
+<A HREF="../docs/WHDLoad.html">[Docs]</A>
+<A HREF="../download.html">[Installs]</A>
+<A HREF="../mantis/index.php">[Issues]</A>
+<A HREF="../search.html">[Search]</A>
+<A HREF="../team.html">[Team]</A>
+<A HREF="../guestbook.html">[Guestbook]</A>
+<A HREF="../links.html">[Links]</A>
+</CENTER><HR>
+
+<center>
+<table cellpadding=2 cellspacing=2>
+<colgroup><col width="48%"><col width="4%"><col width="48%"></colgroup>
+<tr><td align=right><a href="../games/Turrican2Demo.html">Turrican II: The Final Fight (Demo)</a></td><td align=center>&lt; &gt;</td><td><a href="../games/Turrican3Demo.html">Turrican 3 (Demo)</a></td></tr>
+</table>
+<hr>
+<h3>Turrican II: The Final Fight (Factor 5/Rainbow Arts)</h3>
+<table cellpadding=2 cellspacing=2>
+<colgroup><col width="50%"><col width="50%"></colgroup>
+<tr><td align=right>download the install package</td><td><a href="Turrican2.lha">Turrican2.lha</a></td></tr>
+<tr><td align=right>created at</td><td>2024-10-23</td></tr>
+<tr><td align=right>size of install package</td><td>89082 Bytes</td></tr>
+<tr><td align=right>Author/Contact<br>(use it to report problems with that install)</td><td><A HREF="/cgi-bin/wbug.php?name=Turrican2">Kyzer &amp; Wepl &amp; JOTD</A></td></tr>
+<tr><td align=right>Mantis BugTracker</td><td><a href="/mantis/show_project_issues.php?project_id=75">75</a></td></tr>
+<tr><td align=right>Hall Of Light</td><td><A HREF="http://hol.abime.net/1535">1535</A> <A HREF="http://hol.abime.net/1536">1536</A></td></tr>
+<tr><td align=right>Lemon Amiga</td><td><A HREF="https://www.lemonamiga.com/games/details.php?id=1081">1081</A></td></tr>
+</table><p>
+<hr>
+<p><table><tr><td align=left><pre> This install is for "Turrican 2" © 1991 Factor 5 / Rainbow Arts.
+
+ Turrican 2 was written by Factor 5 and published by Rainbow Arts. Created
+ by Manfred Trenz, coded by Holger Schmidt, graphics by Andreas Escher &
+ Thomas Engel, music by Chris Hülsbeck.
+
+ Features:
+ - saves hiscores to disk
+ - press F10 to quit
+ - also supports the CDTV version of the game.
+ - skip the Rainbow Arts intro logo: hold down the fire button as you load
+   this game, you'll go straight to the titles. Or set <a href="/docs/en/opt.html#Custom">Custom1</a>=1 to skip it
+   always.
+ - cheat: press SPACE in the titles for the music menu, then press
+   1, 4, 2, ESC, ESC. You'll have infinite lives and no points.
+ - level select: press SPACE in the titles for the music level, then choose
+   the music of world 1 to 5. In this new menu, press TAB to start the game
+   at the beginning of that world.
+ - for the floppy version you can compress the file '60000' with ProPack or
+   FImp (no extension!) to save disk space, for the CDTV you can compress
+   all files in the <a href="/docs/en/opt.html#Data">data</a> directory
+
+ Note:
+ - the installation process will not work with adf image provided by the
+   factor5 website, because this image has incomplete last track, with
+   other words the adf itself is broken
+
+ The installed program requires 0.5 MB ChipMem and 0.5 MB OtherMem.
+ The CDTV version requires 1 MB ChipMem.
+ It can be quit by pressing F10 (key can be changed with Tooltype "<a href="/docs/en/opt.html#QuitKey">QuitKey</a>=").
+
+ version 2.0 (16.06.2020) done by JOTD:
+ - <a href="/docs/en/opt.html#Custom">CUSTOM2</a>=1: jump using second/blue button, smart bomb uses green CD32 button. Issue #0000412
+ - <a href="/docs/en/opt.html#Custom">CUSTOM2</a>=2 (or 3 combined with above option): super smart bomb uses yellow CD32 button instead of both buttons
+ - <a href="/docs/en/opt.html#Custom">CUSTOM1</a>: trainer: infinite lives, time, smart & super smart bombs (hiscores won't be saved). Issue #0000850
+ - adapted to whdload v17
+ - merged floppy & CDTV versions, lots of code in common
+ - level selection at startup
+ - CD32 joypad controls:
+   * play=pause
+   * reverse+forward=quit
+   * reverse+forward+yellow=quit to wb
+   * blue: jump (if <a href="/docs/en/opt.html#Custom">CUSTOM2</a> is set)
+   * green: flash (if <a href="/docs/en/opt.html#Custom">CUSTOM2</a> bit 0 is set, else it's blue)
+   * yellow: super smart bomb (if <a href="/docs/en/opt.html#Custom">CUSTOM2</a> bit 1 is set, else it's red+blue/red+space)
+</pre></td></tr></table>
+
+<hr><p><table cellspacing=5>
+<tr><th>Icons contained in install package</th></tr>
+<tr><td align=center><img id="iconpic" src="ico/Turrican2.png"></td></tr>
+</table>
+<hr><p><table cellspacing=5 class='TT'>
+<colgroup><col width="45%"><col width="45%"></colgroup>
+<tr><th colspan=2>WHDLoad Slave information</th></tr>
+<tr><td colspan=2 align=center><b>Turrican2CDTV.Slave</b> - 22.10.2024 19:09:14 - 3640 bytes</td></tr>
+<tr><td valign=top align=right>required WHDLoad version</td><td>19</td></tr>
+<tr><td valign=top align=right>flags</td><td>NoError ClearMem</td></tr>
+<tr><td valign=top align=right>required Chip Memory</td><td>512 KiB ($80000)</td></tr>
+<tr><td valign=top align=right>required Expansion Memory</td><td>80 KiB ($14000)</td></tr>
+<tr><td valign=top align=right>info name</td><td>Turrican 2</td></tr>
+<tr><td valign=top align=right>info copy</td><td>1991 Factor 5, Rainbow Arts</td></tr>
+<tr><td valign=top align=right>info install</td><td align=center>Installed by Wepl, Kyzer & JOTD<br>Version 2.3 (22-oct-2024  19:09:10)</td></tr>
+<tr><td valign=top align=right>Kickstart name</td><td>0</td></tr>
+<tr><td valign=top align=right>Kickstart size</td><td>0 KiB ($0)</td></tr>
+<tr><td valign=top align=right>Kickstart checksum</td><td>$0000</td></tr>
+<tr><td valign=top align=right>Configuration</td><td align=center>C1:X:trainer infinite lives:0<br>C1:X:trainer infinite smartbombs:1<br>C1:X:trainer infinite super smartbombs:2<br>C1:X:trainer infinite time:3<br>C2:X:second button for jump:0<br>C2:X:yellow button for super smartbomb:1<br>C4:L:start level:1,2,3,4,5<br></td></tr>
+<tr><td colspan=2 align=center><b>Turrican2.Slave</b> - 22.10.2024 19:09:14 - 3832 bytes</td></tr>
+<tr><td valign=top align=right>required WHDLoad version</td><td>19</td></tr>
+<tr><td valign=top align=right>flags</td><td>NoError ClearMem</td></tr>
+<tr><td valign=top align=right>required Chip Memory</td><td>512 KiB ($80000)</td></tr>
+<tr><td valign=top align=right>required Expansion Memory</td><td>80 KiB ($14000)</td></tr>
+<tr><td valign=top align=right>info name</td><td>Turrican 2</td></tr>
+<tr><td valign=top align=right>info copy</td><td>1991 Factor 5, Rainbow Arts</td></tr>
+<tr><td valign=top align=right>info install</td><td align=center>Installed by Wepl, Kyzer & JOTD<br>Version 2.3 (22-oct-2024  19:09:10)</td></tr>
+<tr><td valign=top align=right>Kickstart name</td><td>0</td></tr>
+<tr><td valign=top align=right>Kickstart size</td><td>0 KiB ($0)</td></tr>
+<tr><td valign=top align=right>Kickstart checksum</td><td>$0000</td></tr>
+<tr><td valign=top align=right>Configuration</td><td align=center>C1:X:trainer infinite lives:0<br>C1:X:trainer infinite smartbombs:1<br>C1:X:trainer infinite super smartbombs:2<br>C1:X:trainer infinite time:3<br>C2:X:second button for jump:0<br>C2:X:yellow button for super smartbomb:1<br>C3:B:skip introduction<br>C4:L:start level:1,2,3,4,5<br></td></tr>
+</table>
+<HR><CENTER>
+<A HREF="../index.html">[Main]</A>
+<A HREF="../docs/WHDLoad.html">[Docs]</A>
+<A HREF="../download.html">[Installs]</A>
+<A HREF="../mantis/index.php">[Issues]</A>
+<A HREF="../search.html">[Search]</A>
+<A HREF="../team.html">[Team]</A>
+<A HREF="../guestbook.html">[Guestbook]</A>
+<A HREF="../links.html">[Links]</A>
+</CENTER><HR><center><h6>last change : <!--CIS-->2026-12-04<!--CIE--><br>&copy; 1996-<!--CIS-->2026<!--CIE--> Bert Jahn, All Rights Reserved</h6></center>
+</BODY></HTML>
