@@ -1,1 +1,1669 @@
-//! `LibraryScreen`: top bar with path, marquee, grid of the browser view (task T30).
+//! `LibraryScreen` (`ux.md` 2.1): the top bar with the path, the marquee with the focused entry and
+//! the grid of the browser's view. A on a category goes in, B goes back to the tile it came from; the
+//! focus of the last session comes back when its entry arrives.
+
+use std::mem;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use arl_core::{App, Startup};
+use arl_media::text::{Align, Fit};
+use arl_model::{
+    AmigaModel, Browser, Category, CategoryName, ControlDevice, Entry, EntryId, GameChange,
+    GenreId, Kind, Language, LibraryView, Players, Source, SourceId, SourceKind, SourceState,
+    TitleKey, TreeId,
+};
+use arl_observable::{List, Observable, ObservableVec, Subscriptions};
+
+use super::{Hint, Screen, Transition};
+use crate::anim::{Animation, Target, Timeline};
+use crate::bind::Watch;
+use crate::text::Label;
+use crate::texts::{Texts, Word};
+use crate::widget::backdrop::Backdrop;
+use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
+use crate::widget::dialog::Dialog;
+use crate::widget::grid::{Faces, Grid};
+use crate::widget::marquee::Marquee;
+use crate::widget::tile::{Face, TileLook};
+use crate::widget::topbar::{TopBar, TopItem};
+use crate::widget::{Direction, Handled};
+use crate::{Action, NodeId, NodeKind, Ui, theme};
+
+/// The library: browsing the category trees in one grid.
+pub struct LibraryScreen {
+    app: Rc<App>,
+    browser: Rc<Browser>,
+    captions: Rc<Captions>,
+    root: NodeId,
+    backdrop: Backdrop,
+    /// Everything but the backdrop: it fades when another screen covers this one.
+    content: NodeId,
+    /// The grids; one of an earlier view stays below the current one while it leaves.
+    grids: NodeId,
+    top_bar: TopBar,
+    marquee: Marquee,
+    view: Rc<LibraryView>,
+    grid: Grid<Entry>,
+    /// Grids of earlier views while they play their way out.
+    leaving: Vec<Grid<Entry>>,
+    empty: Option<Empty>,
+    focus: Part,
+    width: f32,
+    look: TileLook,
+    /// The entry the last session had focused; it gets the focus when it arrives, unless the user
+    /// moved before.
+    wanted: Option<(EntryId, TitleKey)>,
+    /// The focused entry as marquee and backdrop show it.
+    shown: Option<EntryId>,
+    /// The focus moved: marquee and session follow once it rests.
+    moved: bool,
+    /// The number of games in the marquee.
+    count: String,
+    /// Something shown changed: the browser's view, the switch, the start-up, the sources, the
+    /// view's entries and count, the focused entry.
+    changed: Watch,
+    _subscriptions: Subscriptions,
+    /// Of the view's entries and count.
+    listed: Subscriptions,
+    /// Of the focused entry.
+    item: Subscriptions,
+    /// False until the screen first entered, at the start of the app.
+    entered: bool,
+}
+
+/// The part of the screen with the focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Grid,
+    TopBar,
+    Empty,
+}
+
+/// How a new view comes in (`ux.md` 4, rows 7 to 9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Enter,
+    /// To the parent, with the focus on the tile of the category left.
+    Back(EntryId),
+    /// Another tree or order, or the browser restoring the last session.
+    Switch,
+}
+
+impl LibraryScreen {
+    /// The fade to `bg` under the hint bar: from transparent at the top to solid at the bottom.
+    const FADE: (f32, f32) = (930.0, 1030.0);
+
+    pub fn new(ui: &mut Ui) -> LibraryScreen {
+        const BANDS: usize = 10;
+        let app = ui.app().clone();
+        let browser = app.browser().clone();
+        let captions = Rc::new(Captions::new(
+            ui.texts().language(),
+            app.library().sources(),
+        ));
+        let (width, look, frames) = (ui.width(), ui.tile_look(), ui.frames().clone());
+        let scene = ui.scene();
+        let parent = scene.root();
+        let root = scene.add(parent, NodeKind::Group);
+        let backdrop = Backdrop::new(scene, root, width, &frames);
+        let content = scene.add(root, NodeKind::Group);
+        let grids = scene.add(content, NodeKind::Group);
+        // Bands as wide as the widest canvas; the root clips them.
+        let fade = scene.add(content, NodeKind::Group);
+        let (top, solid) = Self::FADE;
+        let band = (solid - top) / BANDS as f32;
+        for n in 0..=BANDS {
+            let y = top + n as f32 * band;
+            let height = if n == BANDS { theme::HEIGHT - y } else { band };
+            let node = add_rect(scene, fade, theme::BG, [0.0, y, theme::MAX_WIDTH, height]);
+            scene.node(node).opacity = (n + 1) as f32 / (BANDS + 1) as f32;
+        }
+        let marquee = Marquee::new(scene, content, width);
+        let top_bar = TopBar::new(ui, content);
+        let view = browser.view().get();
+        let grid = Grid::new(
+            ui,
+            grids,
+            view.entries(),
+            captions.clone(),
+            &frames,
+            width,
+            look,
+        );
+        let changed = Watch::new(&frames);
+        let mut subscriptions = Subscriptions::default();
+        subscriptions.add(changed.on(browser.view().changed()));
+        subscriptions.add(changed.on(browser.visibility().show_online().changed()));
+        subscriptions.add(changed.on(app.startup().changed()));
+        // Tracking: also the sources' states.
+        subscriptions.add(changed.on(app.library().sources().changed()));
+        changed.mark();
+        let mut screen = LibraryScreen {
+            wanted: app.session().focused(),
+            app,
+            browser,
+            captions,
+            root,
+            backdrop,
+            content,
+            grids,
+            top_bar,
+            marquee,
+            view,
+            grid,
+            leaving: Vec::new(),
+            empty: None,
+            focus: Part::Grid,
+            width: 0.0,
+            look,
+            shown: None,
+            moved: false,
+            count: String::new(),
+            listed: Subscriptions::default(),
+            item: Subscriptions::default(),
+            changed,
+            _subscriptions: subscriptions,
+            entered: false,
+        };
+        screen.watch_view();
+        screen.set_width(ui, width);
+        screen
+    }
+
+    /// Lays the screen out for a canvas `width` units wide.
+    fn set_width(&mut self, ui: &mut Ui, width: f32) {
+        self.width = width;
+        self.backdrop.set_width(ui.scene(), width);
+        set_area(ui.scene(), self.content, [0.0, 0.0, width, theme::HEIGHT]);
+        self.grid.set_width(ui, width);
+        self.marquee.set_width(ui, width);
+        self.show_path(ui);
+        if let Some(empty) = self.empty.take() {
+            ui.scene().remove(empty.root);
+            self.set_empty(ui);
+        }
+    }
+
+    /// The path of the current node in the top bar, e.g. "Genres › Shooter".
+    fn show_path(&mut self, ui: &mut Ui) {
+        let mut parts: Vec<String> = self
+            .browser
+            .path()
+            .iter()
+            .map(|node| self.captions.category(node))
+            .collect();
+        if self.view.is_all() {
+            parts.push(self.captions.texts.get(Word::All).into());
+        }
+        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+        self.top_bar.set_path(ui, &parts);
+    }
+
+    /// Listens to the entries and the game count of the view.
+    fn watch_view(&mut self) {
+        self.listed = Subscriptions::default();
+        self.listed
+            .add(self.changed.on(self.view.entries().changed()));
+        self.listed
+            .add(self.changed.on(self.view.game_count().changed()));
+    }
+
+    /// Shows a new view of the browser in a new grid; the old one leaves as `step` says.
+    fn show_view(&mut self, ui: &mut Ui, view: Rc<LibraryView>, step: Step) {
+        // Scale of the old grid as it goes, and of the new one as it starts.
+        let (out, coming, scales) = match step {
+            Step::Enter => (Animation::CategoryOut, Animation::CategoryIn, (1.08, 0.94)),
+            Step::Back(_) => (Animation::ParentOut, Animation::ParentIn, (0.94, 1.08)),
+            Step::Switch => (Animation::SwitchOut, Animation::SwitchIn, (1.0, 1.0)),
+        };
+        let frames = ui.frames().clone();
+        let mut grid = Grid::new(
+            ui,
+            self.grids,
+            view.entries(),
+            self.captions.clone(),
+            &frames,
+            self.width,
+            self.look,
+        );
+        if let Step::Back(id) = step
+            && let Some(at) = view.position(id)
+        {
+            grid.set_focus(ui, at, false);
+        }
+        grid.set_active(ui, self.focus == Part::Grid);
+        let old = mem::replace(&mut self.grid, grid);
+        let (gone, new) = (old.root(), self.grid.root());
+        self.leaving.push(old);
+        let node = ui.scene().node(new);
+        (node.scale, node.opacity) = (scales.1, 0.0);
+        if step == Step::Switch {
+            node.y = 24.0;
+        }
+        ui.animator().play(
+            Timeline::new()
+                .tween(gone, Target::Opacity(0.0), out)
+                .tween(gone, Target::Scale(scales.0), out)
+                .on_end(move |scene| scene.remove(gone)),
+        );
+        ui.animator().play(
+            Timeline::new()
+                .tween(new, Target::Opacity(1.0), coming)
+                .tween(new, Target::Scale(1.0), coming)
+                .tween(new, Target::Y(0.0), coming),
+        );
+        self.view = view;
+        self.watch_view();
+        self.show_path(ui);
+    }
+
+    /// Shows the browser's view in a new grid if it is another one.
+    fn follow_browser(&mut self, ui: &mut Ui, step: Step) {
+        let view = self.browser.view().get();
+        if !Rc::ptr_eq(&view, &self.view) {
+            self.show_view(ui, view, step);
+        }
+    }
+
+    /// The index of the entry of the last session in the view, once it is there.
+    fn wanted_position(&self) -> Option<usize> {
+        let (id, key) = self.wanted.as_ref()?;
+        self.view.position(*id).or_else(|| {
+            // The database was made again: ids changed, the title did not.
+            if key.full.is_empty() {
+                return None;
+            }
+            let entries = self.view.entries().snapshot();
+            entries
+                .iter()
+                .position(|entry| entry.game().is_some_and(|game| game.title_key() == *key))
+        })
+    }
+
+    /// What the grid area shows when the view is empty; none while games may still come.
+    fn empty_case(&self) -> Option<Case> {
+        if !self.view.entries().is_empty() || self.app.startup().get() != Startup::Ready {
+            return None;
+        }
+        let online = self.browser.visibility().show_online().get();
+        let tree = self.browser.path()[0].name();
+        if tree == CategoryName::Tree(TreeId::Favourites) {
+            return Some(Case::Favourites);
+        }
+        // Games elsewhere: this node lost its games.
+        if !self.browser.trees().is_empty() {
+            return Some(Case::Library { online });
+        }
+        let sources = self.app.library().sources().snapshot();
+        let sticks: Vec<&Rc<Source>> = sources
+            .iter()
+            .filter(|source| source.kind() == &SourceKind::Stick)
+            .collect();
+        if sticks.iter().any(|stick| {
+            matches!(
+                stick.state(),
+                SourceState::Connected | SourceState::Scanning { .. }
+            )
+        }) {
+            return None;
+        }
+        Some(
+            match sticks
+                .iter()
+                .find(|stick| stick.state() == SourceState::Ready)
+            {
+                Some(stick) => Case::Stick(stick.id().clone(), stick.name()),
+                None => Case::Library { online },
+            },
+        )
+    }
+
+    /// Shows, changes or hides the empty state; the focus goes to its first button and back to the
+    /// grid when it goes.
+    fn set_empty(&mut self, ui: &mut Ui) {
+        let case = self.empty_case();
+        if self.empty.as_ref().map(|empty| &empty.case) == case.as_ref() {
+            return;
+        }
+        if let Some(empty) = self.empty.take() {
+            ui.scene().remove(empty.root);
+        }
+        self.empty = case.map(|case| Empty::new(ui, self.content, case, &self.captions.texts));
+        match (&mut self.empty, self.focus) {
+            (Some(empty), Part::Grid | Part::Empty) => {
+                self.grid.set_active(ui, false);
+                empty.set_focus(ui, Some(0));
+                self.focus = Part::Empty;
+            }
+            (None, Part::Empty) => {
+                self.grid.set_active(ui, true);
+                self.focus = Part::Grid;
+            }
+            _ => {}
+        }
+    }
+
+    /// A new focused entry: the backdrop follows when the focus rests, and its changes are watched.
+    fn follow_focus(&mut self, ui: &mut Ui) {
+        self.shown = self.grid.focused_id();
+        self.moved = true;
+        self.item = Subscriptions::default();
+        let Some(entry) = self.grid.focused() else {
+            return;
+        };
+        let game = match &entry {
+            Entry::Game(game) | Entry::Copy(game, _) => {
+                self.item.add(self.changed.on(game.changed()));
+                Some(game.clone())
+            }
+            Entry::Category(category) | Entry::All(category) => {
+                self.item.add(self.changed.on(category.count().changed()));
+                category.mosaic().get().first().cloned()
+            }
+        };
+        if let Some(Face::Cover(source)) = game.as_deref().map(Face::game) {
+            self.backdrop.show_after_rest(ui, source);
+        }
+    }
+
+    /// The focus rests: the marquee shows the focused entry and the session keeps it.
+    fn rest(&mut self, ui: &mut Ui) {
+        self.moved = false;
+        let Some(entry) = self.grid.focused() else {
+            self.marquee.show(ui, "", "", theme::TEXT_DIM);
+            return;
+        };
+        let (title, facts) = self.captions.lines(&entry);
+        self.marquee.show(ui, &title, &facts, theme::TEXT_DIM);
+        // Until the last session's entry is found, the session keeps that one.
+        if self.wanted.is_none() {
+            let key = entry
+                .game()
+                .map_or_else(|| TitleKey::of(""), |game| game.title_key());
+            self.app.session().set_focused(Some((entry.id(), key)));
+        }
+    }
+
+    /// Moves the focus to another part of the screen; the caller focuses the item of the top bar.
+    fn set_part(&mut self, ui: &mut Ui, part: Part) {
+        if part == self.focus {
+            return;
+        }
+        match self.focus {
+            Part::Grid => self.grid.set_active(ui, false),
+            Part::TopBar => self.top_bar.set_focus(ui, None),
+            Part::Empty => {
+                if let Some(empty) = &mut self.empty {
+                    empty.set_focus(ui, None);
+                }
+            }
+        }
+        match part {
+            Part::Grid => self.grid.set_active(ui, true),
+            Part::Empty => {
+                if let Some(empty) = &mut self.empty {
+                    empty.set_focus(ui, Some(0));
+                }
+            }
+            Part::TopBar => {}
+        }
+        self.focus = part;
+    }
+
+    fn act_on_grid(&mut self, action: &Action, ui: &mut Ui) -> Transition {
+        match action {
+            Action::Accept | Action::Click => {
+                match self.grid.focused() {
+                    Some(Entry::Category(category)) => self.browser.enter(&category),
+                    Some(Entry::All(category)) => self.browser.enter_all(&category),
+                    Some(Entry::Game(_) | Entry::Copy(..)) | None => {}
+                }
+                self.follow_browser(ui, Step::Enter);
+                Transition::Stay
+            }
+            Action::Back => self.back(ui),
+            _ if self.grid.act(action, ui) == Handled::Yes => Transition::Stay,
+            Action::Up => {
+                let x = self.grid.focused_tile().map_or(0.0, |tile| {
+                    let (x, _) = tile.at();
+                    x + theme::TILE_WIDTH / 2.0
+                });
+                self.set_part(ui, Part::TopBar);
+                self.top_bar.set_focus_near(ui, x);
+                Transition::Stay
+            }
+            Action::Right => {
+                self.grid.nudge(ui, Direction::Right);
+                Transition::Stay
+            }
+            Action::Down => {
+                self.grid.nudge(ui, Direction::Down);
+                Transition::Stay
+            }
+            // Left at the first column opens the Browse-by panel, but not while it repeats.
+            Action::Left if ui.input().repeating().get() => Transition::Stay,
+            _ => Transition::Pass,
+        }
+    }
+
+    fn act_on_top_bar(&mut self, action: &Action, ui: &mut Ui) -> Transition {
+        match action {
+            Action::Down | Action::Back => {
+                // The empty state is in the grid's place.
+                let below = match self.empty {
+                    Some(_) => Part::Empty,
+                    None => Part::Grid,
+                };
+                self.set_part(ui, below);
+                Transition::Stay
+            }
+            _ if self.top_bar.act(action, ui) == Handled::Yes => {
+                if matches!(action, Action::Accept | Action::Click)
+                    && self.top_bar.focused() == Some(TopItem::Switch)
+                {
+                    let online = self.browser.visibility().show_online();
+                    online.set(!online.get());
+                }
+                Transition::Stay
+            }
+            Action::Left | Action::Right | Action::Up => Transition::Stay,
+            _ => Transition::Pass,
+        }
+    }
+
+    fn act_on_empty(&mut self, action: &Action, ui: &mut Ui) -> Transition {
+        let Some(empty) = &mut self.empty else {
+            return Transition::Pass;
+        };
+        match action {
+            Action::Left | Action::Right => {
+                empty.move_focus(ui, matches!(action, Action::Right));
+                Transition::Stay
+            }
+            Action::Up => {
+                let scene = ui.scene();
+                let x = empty
+                    .focus
+                    .and_then(|at| {
+                        let (button, _) = &empty.buttons[at];
+                        Some(scene.get(button.root())?.x + button.width() / 2.0)
+                    })
+                    .unwrap_or(super::canvas_width(scene) / 2.0);
+                self.set_part(ui, Part::TopBar);
+                self.top_bar.set_focus_near(ui, x);
+                Transition::Stay
+            }
+            Action::Accept | Action::Click => match empty.press(ui) {
+                Some(choice) => self.choose(choice),
+                None => Transition::Stay,
+            },
+            Action::Back => self.back(ui),
+            Action::Down => Transition::Stay,
+            _ => Transition::Pass,
+        }
+    }
+
+    /// Does what a button of the empty state stands for.
+    fn choose(&mut self, choice: Choice) -> Transition {
+        let texts = &self.captions.texts;
+        match choice {
+            Choice::ShowOnline => self.browser.visibility().show_online().set(true),
+            Choice::Rescan => {
+                if let Some(Case::Stick(id, _)) = self.empty.as_ref().map(|empty| &empty.case) {
+                    let sources = self.app.library().sources().snapshot();
+                    if let Some(source) = sources.iter().find(|source| source.id() == id) {
+                        self.app.sources().rescan(source);
+                    }
+                }
+            }
+            Choice::WhereGamesGo | Choice::Help => {
+                let dialog = Dialog::new(
+                    texts.get(Word::WhereGamesGo),
+                    texts.get(Word::WhereGamesGoText),
+                )
+                .button(texts.get(Word::Ok), |_| Transition::Close)
+                .safe()
+                .cancel();
+                return Transition::Open(Box::new(dialog));
+            }
+        }
+        Transition::Stay
+    }
+
+    /// B: one level up, with the focus on the tile it came from; at the top of a tree the Browse-by
+    /// panel opens.
+    fn back(&mut self, ui: &mut Ui) -> Transition {
+        let view = self.browser.view().get();
+        let from = if view.is_all() {
+            Entry::All(view.category())
+        } else {
+            Entry::Category(view.category())
+        };
+        if !self.browser.back() {
+            return Transition::Pass;
+        }
+        if self.focus != Part::Grid {
+            self.set_part(ui, Part::Grid);
+        }
+        self.follow_browser(ui, Step::Back(from.id()));
+        Transition::Stay
+    }
+
+    /// The pointer focuses what is under it: an item of the top bar, a tile or a button.
+    fn point(&mut self, ui: &mut Ui, x: f32, y: f32) -> Transition {
+        let action = Action::Point(x, y);
+        if self.top_bar.act(&action, ui) == Handled::Yes {
+            self.set_part(ui, Part::TopBar);
+        } else if self.grid.act(&action, ui) == Handled::Yes {
+            self.set_part(ui, Part::Grid);
+        } else if let Some(at) = self.empty.as_ref().and_then(|empty| {
+            let scene = ui.scene();
+            (empty.buttons.iter()).position(|(button, _)| button.contains(scene, (x, y)))
+        }) {
+            self.set_part(ui, Part::Empty);
+            if let Some(empty) = &mut self.empty {
+                empty.set_focus(ui, Some(at));
+            }
+        }
+        Transition::Stay
+    }
+}
+
+impl Screen for LibraryScreen {
+    fn root(&self) -> NodeId {
+        self.root
+    }
+
+    /// The first time the app starts: the library fades in and its rows rise (`ux.md` 4, row 28).
+    /// Later, when the screen above closes, the grid comes back (row 11).
+    fn enter(&mut self, ui: &mut Ui) {
+        if self.entered {
+            ui.animator().play(
+                Timeline::new()
+                    .tween(self.content, Target::Opacity(1.0), Animation::DetailsGridIn)
+                    .tween(self.content, Target::Scale(1.0), Animation::DetailsGridIn),
+            );
+            return;
+        }
+        const RISE: f32 = 24.0;
+        const ROW_DELAY: u64 = 40;
+        self.entered = true;
+        ui.scene().node(self.root).opacity = 0.0;
+        ui.animator()
+            .animate(self.root, Target::Opacity(1.0), Animation::StartFade);
+        let (top, columns) = (self.grid.top(), self.grid.columns());
+        let rows: Vec<(NodeId, f32, u64)> = self
+            .grid
+            .tiles()
+            .filter_map(|(at, tile)| {
+                let row = (at / columns).checked_sub(top)?;
+                Some((tile.root(), tile.at().1, row as u64))
+            })
+            .collect();
+        for (node, y, row) in rows {
+            ui.scene().node(node).y = y + RISE;
+            ui.animator().play(
+                Timeline::new()
+                    .pause(Duration::from_millis(ROW_DELAY * row))
+                    .tween(node, Target::Y(y), Animation::RowRise),
+            );
+        }
+    }
+
+    /// Another screen covers this one: the grid fades and grows a little (`ux.md` 4, row 11).
+    fn leave(&mut self, ui: &mut Ui) {
+        const GROWN: f32 = 1.04;
+        ui.animator().play(
+            Timeline::new()
+                .tween(
+                    self.content,
+                    Target::Opacity(0.0),
+                    Animation::DetailsGridOut,
+                )
+                .tween(
+                    self.content,
+                    Target::Scale(GROWN),
+                    Animation::DetailsGridOut,
+                ),
+        );
+    }
+
+    fn update(&mut self, ui: &mut Ui) {
+        let (width, look) = (ui.width(), ui.tile_look());
+        if width != self.width {
+            self.set_width(ui, width);
+        }
+        if look != self.look {
+            self.look = look;
+            self.grid.set_look(ui, look);
+        }
+        let changed = self.changed.take();
+        if changed {
+            self.follow_browser(ui, Step::Switch);
+            let online = self.browser.visibility().show_online().get();
+            if online != self.top_bar.is_online() {
+                self.top_bar.set_online(ui, online);
+            }
+        }
+        let held = ui.input().repeating().get();
+        self.grid.set_held(ui, held);
+        self.grid.update(ui);
+        if changed {
+            if let Some(at) = self.wanted_position() {
+                self.grid.set_focus(ui, at, false);
+                self.wanted = None;
+            }
+            let count = self.captions.count(&self.view);
+            if count != self.count {
+                self.marquee.set_count(ui, &count);
+                self.count = count;
+            }
+            self.set_empty(ui);
+        }
+        if self.grid.focused_id() != self.shown {
+            self.follow_focus(ui);
+        }
+        if (self.moved || changed) && !held {
+            self.rest(ui);
+        }
+        self.top_bar.update(ui);
+        self.marquee.update(ui);
+        self.backdrop.update(ui);
+        if let Some(empty) = &mut self.empty {
+            empty.update(ui);
+        }
+        let scene = ui.scene();
+        self.leaving.retain(|grid| scene.get(grid.root()).is_some());
+    }
+
+    fn act(&mut self, action: &Action, ui: &mut Ui) -> Transition {
+        self.wanted = None;
+        if let Action::Point(x, y) = *action {
+            return self.point(ui, x, y);
+        }
+        match self.focus {
+            Part::Grid => self.act_on_grid(action, ui),
+            Part::TopBar => self.act_on_top_bar(action, ui),
+            Part::Empty => self.act_on_empty(action, ui),
+        }
+    }
+
+    fn hints(&self) -> Vec<Hint> {
+        let texts = &self.captions.texts;
+        let hint = |action, word| Hint {
+            action,
+            label: texts.get(word),
+        };
+        let mut hints = Vec::new();
+        match self.focus {
+            Part::Grid => match self.grid.focused() {
+                Some(Entry::Game(_) | Entry::Copy(..)) => {
+                    hints.push(hint(Action::Accept, Word::Details))
+                }
+                Some(Entry::Category(_) | Entry::All(_)) => {
+                    hints.push(hint(Action::Accept, Word::Open))
+                }
+                None => {}
+            },
+            Part::Empty => hints.push(hint(Action::Accept, Word::Choose)),
+            Part::TopBar => {
+                if self.top_bar.focused() == Some(TopItem::Switch) {
+                    hints.push(hint(Action::Accept, Word::Switch));
+                }
+                hints.push(hint(Action::Back, Word::ToGrid));
+                return hints;
+            }
+        }
+        let below_top =
+            self.view.is_all() || !matches!(self.view.category().name(), CategoryName::Tree(_));
+        if below_top {
+            hints.push(hint(Action::Back, Word::UpOneLevel));
+        }
+        hints
+    }
+}
+
+/// What the grid area shows instead of tiles (`ux.md` 2.10, the cases for local games).
+#[derive(Clone, Debug, PartialEq)]
+enum Case {
+    /// No games here; while the switch is on Local, a button shows the online games.
+    Library { online: bool },
+    /// A stick was searched and has no games: its id and name.
+    Stick(SourceId, Arc<str>),
+    /// No game is marked as a favourite.
+    Favourites,
+}
+
+/// A button of the empty state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Choice {
+    ShowOnline,
+    WhereGamesGo,
+    Rescan,
+    Help,
+}
+
+/// The empty state: headline, one sentence and buttons, centred in the grid area.
+struct Empty {
+    case: Case,
+    root: NodeId,
+    labels: [Label; 2],
+    buttons: Vec<(Button, Choice)>,
+    focus: Option<usize>,
+}
+
+impl Empty {
+    /// The top of the headline.
+    const TOP: f32 = 440.0;
+    /// The widest the lines may be.
+    const WIDTH: f32 = 1100.0;
+    const GAP: f32 = 24.0;
+    const BEFORE_BUTTONS: f32 = 48.0;
+
+    fn new(ui: &mut Ui, parent: NodeId, case: Case, texts: &Texts) -> Empty {
+        let (headline, sentence, choices) = match &case {
+            Case::Library { online } => (
+                texts.get(Word::NoGamesYet).to_string(),
+                texts.get(Word::NoGamesYetText),
+                if *online {
+                    vec![Choice::WhereGamesGo]
+                } else {
+                    vec![Choice::ShowOnline, Choice::WhereGamesGo]
+                },
+            ),
+            Case::Stick(_, name) => (
+                texts.fill(Word::NoGamesOn, &[name.as_ref()]),
+                texts.get(Word::LookedFor),
+                vec![Choice::Rescan, Choice::Help],
+            ),
+            Case::Favourites => (
+                texts.get(Word::NoFavourites).to_string(),
+                texts.get(Word::NoFavouritesText),
+                Vec::new(),
+            ),
+        };
+        let width = super::canvas_width(ui.scene());
+        let root = ui.scene().add(parent, NodeKind::Group);
+        let fit = Fit {
+            width: Self::WIDTH,
+            lines: 2,
+            align: Align::Centre,
+            ..Fit::default()
+        };
+        let mut y = Self::TOP;
+        let labels = [
+            (headline.as_str(), theme::DISPLAY_L, theme::TEXT),
+            (sentence, theme::BODY, theme::TEXT_DIM),
+        ]
+        .map(|(text, style, colour)| {
+            let scene = ui.scene();
+            let mut label = Label::new(scene, root, style, fit.clone());
+            label.set_colour(scene, colour);
+            label.set_text(ui, text, None);
+            let (label_width, height) = label.size();
+            set_position(ui.scene(), label.root(), (width - label_width) / 2.0, y);
+            y += height + Self::GAP;
+            label
+        });
+        let buttons: Vec<(Button, Choice)> = choices
+            .into_iter()
+            .map(|choice| {
+                let word = match choice {
+                    Choice::ShowOnline => Word::ShowOnline,
+                    Choice::WhereGamesGo => Word::WhereGamesGo,
+                    Choice::Rescan => Word::Rescan,
+                    Choice::Help => Word::Help,
+                };
+                (Button::new(ui, root, texts.get(word), Look::RAISED), choice)
+            })
+            .collect();
+        let total = buttons
+            .iter()
+            .map(|(button, _)| button.width() + Self::GAP)
+            .sum::<f32>()
+            - Self::GAP;
+        let mut x = (width - total) / 2.0;
+        y += Self::BEFORE_BUTTONS - Self::GAP;
+        for (button, _) in &buttons {
+            set_position(ui.scene(), button.root(), x, y);
+            x += button.width() + Self::GAP;
+        }
+        Empty {
+            case,
+            root,
+            labels,
+            buttons,
+            focus: None,
+        }
+    }
+
+    /// Focuses a button; none takes the focus away.
+    fn set_focus(&mut self, ui: &mut Ui, focus: Option<usize>) {
+        let focus = focus.filter(|&at| at < self.buttons.len());
+        for (at, (button, _)) in self.buttons.iter_mut().enumerate() {
+            button.set_focus(ui, focus == Some(at));
+        }
+        self.focus = focus;
+    }
+
+    /// The next button to the right or to the left; the focus stays at the ends.
+    fn move_focus(&mut self, ui: &mut Ui, right: bool) {
+        let Some(at) = self.focus else {
+            return;
+        };
+        let next = if right { at + 1 } else { at.wrapping_sub(1) };
+        if next < self.buttons.len() {
+            self.set_focus(ui, Some(next));
+        }
+    }
+
+    /// Presses the focused button; returns what it stands for.
+    fn press(&mut self, ui: &mut Ui) -> Option<Choice> {
+        let (button, choice) = self.buttons.get_mut(self.focus?)?;
+        (button.act(&Action::Accept, ui) == Handled::Yes).then_some(*choice)
+    }
+
+    fn update(&mut self, ui: &mut Ui) {
+        for label in &mut self.labels {
+            label.update(ui);
+        }
+        for (button, _) in &mut self.buttons {
+            button.update(ui);
+        }
+    }
+}
+
+/// The words the library shows for categories, entries and counts; also what the grid's tiles show.
+pub struct Captions {
+    texts: Texts,
+    /// For the names of sources at the top of the Folders tree.
+    sources: Rc<ObservableVec<Rc<Source>>>,
+}
+
+impl Captions {
+    /// The words of `language`; `sources` gives the names of sticks and online sources.
+    pub fn new(language: Language, sources: &Rc<ObservableVec<Rc<Source>>>) -> Captions {
+        Captions {
+            texts: Texts::new(language),
+            sources: sources.clone(),
+        }
+    }
+
+    /// The name of a tree.
+    pub fn tree(&self, tree: TreeId) -> &'static str {
+        self.texts.get(match tree {
+            TreeId::All => Word::AllGames,
+            TreeId::RecentlyPlayed => Word::RecentlyPlayed,
+            TreeId::Favourites => Word::Favourites,
+            TreeId::RecentlyAdded => Word::RecentlyAdded,
+            TreeId::Genres => Word::Genres,
+            TreeId::Folders => Word::Folders,
+            TreeId::Years => Word::Years,
+            TreeId::Publishers => Word::Publishers,
+            TreeId::Players => Word::Players,
+            TreeId::AmigaModel => Word::AmigaModel,
+            TreeId::Controls => Word::Controls,
+            TreeId::Languages => Word::Languages,
+            TreeId::AppsAndDemos => Word::AppsAndDemos,
+        })
+    }
+
+    /// The name of a category: words, a year, or a text of the data such as a publisher or folder.
+    pub fn category(&self, category: &Category) -> String {
+        let texts = &self.texts;
+        let word = match category.name() {
+            CategoryName::Tree(tree) => return self.tree(tree).into(),
+            CategoryName::Genre(genre) => return self.genre(&genre),
+            CategoryName::Decade(year) => return texts.fill(Word::Decade, &[&year.to_string()]),
+            CategoryName::Year(year) => return year.0.to_string(),
+            CategoryName::Text(text) => return text.to_string(),
+            CategoryName::Language(language) => match &language.0 {
+                b"cs" => Word::LanguageCs,
+                b"da" => Word::LanguageDa,
+                b"de" => Word::LanguageDe,
+                b"el" => Word::LanguageEl,
+                b"en" => Word::LanguageEn,
+                b"es" => Word::LanguageEs,
+                b"fi" => Word::LanguageFi,
+                b"fr" => Word::LanguageFr,
+                b"hu" => Word::LanguageHu,
+                b"it" => Word::LanguageIt,
+                b"nl" => Word::LanguageNl,
+                b"no" => Word::LanguageNo,
+                b"pl" => Word::LanguagePl,
+                b"pt" => Word::LanguagePt,
+                b"sv" => Word::LanguageSv,
+                _ => return language.to_string().to_uppercase(),
+            },
+            CategoryName::Source(SourceId::Device) => Word::ThisDevice,
+            CategoryName::Source(id) => {
+                let sources = self.sources.snapshot();
+                match sources.iter().find(|source| *source.id() == id) {
+                    Some(source) => return source.name().to_string(),
+                    None => match id {
+                        SourceId::Online(key) => return key.0.to_string(),
+                        SourceId::Stick(_) | SourceId::Device => Word::UsbStick,
+                    },
+                }
+            }
+            CategoryName::Players(players) => match players {
+                Players::One => Word::OnePlayer,
+                Players::TwoTogether => Word::TwoPlayersTogether,
+                Players::TwoInTurns => Word::TwoPlayersInTurns,
+                Players::ThreeOrMore => Word::ThreeOrMorePlayers,
+            },
+            CategoryName::Model(model) => match model {
+                AmigaModel::A500 => Word::ModelA500,
+                AmigaModel::A500Plus => Word::ModelA500Plus,
+                AmigaModel::A600 => Word::ModelA600,
+                AmigaModel::A1200 => Word::ModelA1200,
+                AmigaModel::A4000 => Word::ModelA4000,
+                AmigaModel::Cd32 => Word::ModelCd32,
+                AmigaModel::Cdtv => Word::ModelCdtv,
+            },
+            CategoryName::Control(control) => match control {
+                ControlDevice::Joystick => Word::Joystick,
+                ControlDevice::Mouse => Word::Mouse,
+                ControlDevice::Keyboard => Word::Keyboard,
+                ControlDevice::Cd32Pad => Word::Cd32Pad,
+                ControlDevice::LightGun => Word::LightGun,
+            },
+            CategoryName::Kind(kind) => match kind {
+                Kind::Game => Word::KindGames,
+                Kind::Application => Word::Applications,
+                Kind::Demo => Word::Demos,
+                Kind::DiskMagazine => Word::DiskMagazines,
+            },
+        };
+        texts.get(word).into()
+    }
+
+    /// The name of one genre of the tree of `metadata.md` 3.3; for one it does not know, the last
+    /// part of its id ("run-and-gun" → "Run and gun").
+    pub fn genre(&self, genre: &GenreId) -> String {
+        const GENRES: [(&str, Word); 67] = [
+            ("platform", Word::Platform),
+            ("platform/jump-and-run", Word::JumpAndRun),
+            ("platform/action", Word::ActionPlatform),
+            ("platform/puzzle", Word::PuzzlePlatform),
+            ("platform/single-screen", Word::SingleScreenPlatform),
+            ("platform/cinematic", Word::CinematicPlatform),
+            ("shooter", Word::Shooter),
+            ("shooter/shmup", Word::ShootEmUp),
+            ("shooter/shmup/horizontal", Word::Horizontal),
+            ("shooter/shmup/vertical", Word::Vertical),
+            ("shooter/shmup/other", Word::OtherShootEmUps),
+            ("shooter/run-and-gun", Word::RunAndGun),
+            ("shooter/top-down", Word::TopDownShooter),
+            ("shooter/first-person", Word::FirstPersonShooter),
+            ("shooter/gallery", Word::GalleryShooter),
+            ("fighting", Word::Fighting),
+            ("fighting/beat-em-up", Word::BeatEmUp),
+            ("fighting/one-on-one", Word::OneOnOne),
+            ("arcade", Word::Arcade),
+            ("arcade/bat-and-ball", Word::BatAndBall),
+            ("arcade/maze", Word::Maze),
+            ("arcade/single-screen", Word::SingleScreenArcade),
+            ("arcade/pinball", Word::Pinball),
+            ("action-adventure", Word::ActionAdventure),
+            ("adventure", Word::Adventure),
+            ("adventure/point-and-click", Word::PointAndClick),
+            ("adventure/text", Word::TextAdventure),
+            ("adventure/other", Word::OtherAdventure),
+            ("rpg", Word::RolePlaying),
+            ("rpg/dungeon", Word::Dungeon),
+            ("rpg/party", Word::PartyRpg),
+            ("rpg/action", Word::ActionRpg),
+            ("strategy", Word::Strategy),
+            ("strategy/real-time", Word::RealTime),
+            ("strategy/turn-based", Word::TurnBased),
+            ("strategy/wargames", Word::Wargames),
+            ("strategy/economy", Word::Economy),
+            ("strategy/tactics", Word::Tactics),
+            ("simulation", Word::Simulation),
+            ("simulation/flight", Word::Flight),
+            ("simulation/vehicles", Word::Vehicles),
+            ("simulation/life", Word::LifeSimulation),
+            ("racing", Word::Racing),
+            ("racing/behind-view", Word::BehindView),
+            ("racing/top-down", Word::TopDownRacing),
+            ("racing/motorbikes", Word::Motorbikes),
+            ("racing/vehicular-combat", Word::VehicularCombat),
+            ("sports", Word::Sports),
+            ("sports/football", Word::Football),
+            ("sports/football/action", Word::FootballAction),
+            ("sports/football/management", Word::FootballManagement),
+            ("sports/team", Word::TeamSports),
+            ("sports/golf-cue-target", Word::GolfCueTarget),
+            ("sports/racket", Word::Racket),
+            ("sports/combat", Word::CombatSports),
+            ("sports/multi-event", Word::MultiEvent),
+            ("sports/other", Word::OtherSports),
+            ("puzzle", Word::Puzzle),
+            ("puzzle/falling-blocks", Word::FallingBlocks),
+            ("puzzle/action", Word::ActionPuzzle),
+            ("puzzle/logic", Word::LogicPuzzle),
+            ("puzzle/word-quiz", Word::WordQuiz),
+            ("board", Word::Board),
+            ("board/board", Word::BoardGames),
+            ("board/cards-casino", Word::CardsCasino),
+            ("educational", Word::Educational),
+            ("other", Word::Other),
+        ];
+        if let Some((_, word)) = GENRES.iter().find(|(id, _)| **id == *genre.0) {
+            return self.texts.get(*word).into();
+        }
+        let last = genre
+            .0
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .replace('-', " ");
+        let mut chars = last.chars();
+        chars
+            .next()
+            .map(|first| first.to_uppercase().chain(chars).collect())
+            .unwrap_or_default()
+    }
+
+    /// A number with its digits grouped: "2,431".
+    pub fn number(&self, number: u32) -> String {
+        let digits = number.to_string();
+        let mut text = String::with_capacity(digits.len() + digits.len() / 3);
+        for (at, digit) in digits.chars().enumerate() {
+            if at > 0 && (digits.len() - at).is_multiple_of(3) {
+                text.push(',');
+            }
+            text.push(digit);
+        }
+        text
+    }
+
+    /// "1 game", "2,431 games".
+    pub fn games(&self, count: u32) -> String {
+        match count {
+            1 => self.texts.get(Word::OneGame).into(),
+            _ => self.texts.fill(Word::Games, &[&self.number(count)]),
+        }
+    }
+
+    /// The name of an "All" tile: "All games" at the top of a tree, else "All Shooter".
+    fn all(&self, category: &Category) -> String {
+        match category.name() {
+            CategoryName::Tree(_) => self.texts.get(Word::AllGames).into(),
+            _ => self.texts.fill(Word::AllOf, &[&self.category(category)]),
+        }
+    }
+
+    /// The marquee's title and fact line for an entry: `year · genre path · publisher` for a game,
+    /// `n games · m sub-categories` for a category.
+    fn lines(&self, entry: &Entry) -> (String, String) {
+        const DOT: &str = " · ";
+        const PATH: &str = " › ";
+        match entry {
+            Entry::Game(game) | Entry::Copy(game, _) => {
+                let genre = game.genre().map(|genre| {
+                    let id = &genre.0;
+                    id.match_indices('/')
+                        .map(|(end, _)| &id[..end])
+                        .chain([&**id])
+                        .map(|part| self.genre(&GenreId(part.into())))
+                        .collect::<Vec<_>>()
+                        .join(PATH)
+                });
+                let facts = [
+                    game.year().map(|year| year.0.to_string()),
+                    genre,
+                    game.publisher().map(|publisher| publisher.to_string()),
+                ];
+                let facts: Vec<String> = facts.into_iter().flatten().collect();
+                (game.title().to_string(), facts.join(DOT))
+            }
+            Entry::Category(category) => {
+                let mut facts = self.games(category.count().get());
+                let below = category.children().len();
+                if below > 0 {
+                    let genres = matches!(
+                        category.name(),
+                        CategoryName::Genre(_) | CategoryName::Tree(TreeId::Genres)
+                    );
+                    let (one, more) = if genres {
+                        (Word::OneSubGenre, Word::SubGenres)
+                    } else {
+                        (Word::OneSubCategory, Word::SubCategories)
+                    };
+                    facts.push_str(DOT);
+                    facts.push_str(&match below {
+                        1 => self.texts.get(one).into(),
+                        _ => self.texts.fill(more, &[&self.number(below as u32)]),
+                    });
+                }
+                (self.category(category), facts)
+            }
+            Entry::All(category) => (self.all(category), self.games(category.count().get())),
+        }
+    }
+
+    /// The number of games in a view: "2,431 games" at the top of a tree, else "670 games in Shooter".
+    fn count(&self, view: &LibraryView) -> String {
+        let category = view.category();
+        let count = view.game_count().get();
+        if let CategoryName::Tree(_) = category.name() {
+            return self.games(count);
+        }
+        let name = self.category(&category);
+        match count {
+            1 => self.texts.fill(Word::OneGameIn, &[&name]),
+            _ => self
+                .texts
+                .fill(Word::GamesIn, &[&self.number(count), &name]),
+        }
+    }
+}
+
+/// Covers for games; a mosaic of covers, the name and the count for categories; the dots, the name
+/// and the count for "All".
+impl Faces<Entry> for Rc<Captions> {
+    fn id(&self, entry: &Entry) -> EntryId {
+        entry.id()
+    }
+
+    fn face(&self, entry: &Entry) -> Face {
+        match entry {
+            Entry::Game(game) | Entry::Copy(game, _) => Face::game(game),
+            Entry::Category(category) => Face::Category {
+                covers: category
+                    .mosaic()
+                    .get()
+                    .iter()
+                    .filter_map(|game| match Face::game(game) {
+                        Face::Cover(source) => Some(source),
+                        Face::Category { .. } => None,
+                    })
+                    .collect(),
+                name: self.category(category).into(),
+                count: self.games(category.count().get()).into(),
+            },
+            Entry::All(category) => Face::Category {
+                covers: Vec::new(),
+                name: self.all(category).into(),
+                count: self.games(category.count().get()).into(),
+            },
+        }
+    }
+
+    fn watch(&self, entry: &Entry, watch: &Watch) -> Subscriptions {
+        let mut subscriptions = Subscriptions::default();
+        match entry {
+            Entry::Game(game) | Entry::Copy(game, _) => {
+                subscriptions.add(watch.on_some(game.changed(), |change| {
+                    matches!(change, GameChange::Cover | GameChange::Title)
+                }))
+            }
+            Entry::Category(category) => {
+                subscriptions.add(watch.on(category.count().changed()));
+                subscriptions.add(watch.on(category.mosaic().changed()));
+            }
+            Entry::All(category) => subscriptions.add(watch.on(category.count().changed())),
+        }
+        subscriptions
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use arl_core::Environment;
+    use arl_model::{
+        Cover, FileRef, Game, GameId, GameKey, GameRow, HardFile, Library, MatchState, Media,
+        MetadataState, ParsedName, RelPath, StickId, Timestamp, VariantId, VariantRow, Year,
+    };
+    use arl_observable::Turn;
+
+    use super::*;
+    use crate::HeadlessDisplay;
+    use crate::texture::tests::Folder;
+
+    fn stick() -> SourceId {
+        SourceId::Stick(StickId([1; 16]))
+    }
+
+    /// A game on the stick with one copy; `genre` as in "shooter/run-and-gun".
+    fn add(library: &Library, id: u32, title: &str, genre: Option<&str>) -> Rc<Game> {
+        let file = FileRef {
+            source: stick(),
+            path: RelPath::new(&format!("Games/{title}.hdf")),
+            inner: Vec::new(),
+            size: 1 << 20,
+            mtime: Timestamp(1_700_000_000),
+        };
+        let variant = VariantRow {
+            id: VariantId(id),
+            source: stick(),
+            folder: file.path.parent(),
+            media: Media::HardFile(HardFile {
+                file,
+                partitioned: false,
+            }),
+            name: ParsedName::default(),
+            languages: Arc::from([]),
+            licence: None,
+            hashes_known: false,
+            embedded_ids: Vec::new(),
+            settings: Vec::new(),
+        };
+        let game = GameRow {
+            id: GameId(id),
+            key: GameKey::Title {
+                key: TitleKey::of(title),
+                year: None,
+                kind: Kind::Game,
+            },
+            title: title.into(),
+            sort_title: title.to_lowercase().into(),
+            kind: Kind::Game,
+            year: None,
+            genre: genre.map(|genre| GenreId(genre.into())),
+            genres: Arc::from([]),
+            publisher: None,
+            developer: None,
+            players: None,
+            models: Arc::from([]),
+            controls: Arc::from([]),
+            languages: Arc::from([]),
+            formats: Arc::from([]),
+            rating: None,
+            has_manual: false,
+            cover: Cover::default(),
+            favourite: false,
+            last_played: None,
+            play_count: 0,
+            added: Timestamp(1_700_000_000),
+            metadata_state: MetadataState::Never,
+            match_state: MatchState::Unknown,
+            chosen: None,
+        };
+        library.add(variant, game).0
+    }
+
+    /// The entry id of a game: the kind (1) in the top bits, then the game id (K.28).
+    fn game_entry(id: u32) -> EntryId {
+        EntryId(1 << 60 | u64::from(id))
+    }
+
+    /// The library screen on a headless display, driven like the main loop drives it.
+    struct Bench {
+        ui: Ui,
+        screen: LibraryScreen,
+        _folder: Folder,
+    }
+
+    impl Bench {
+        /// Waits for the database; `prepare` runs before the screen is made.
+        fn new(name: &str, prepare: impl FnOnce(&App)) -> Bench {
+            let folder = Folder::new(name);
+            let environment = Environment::for_tests(&folder.0);
+            let app = App::new(environment.clone());
+            let display = Box::new(HeadlessDisplay::new(1920, 1080));
+            let mut ui = Ui::new(app.clone(), display, &environment).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while app.startup().get() != Startup::Ready {
+                assert!(Instant::now() < deadline, "the database did not open");
+                app.wait(Some(Duration::from_millis(10)));
+                app.pump(Duration::from_millis(50));
+            }
+            prepare(&app);
+            app.pump(Duration::from_millis(50));
+            let mut screen = LibraryScreen::new(&mut ui);
+            screen.enter(&mut ui);
+            let mut bench = Bench {
+                ui,
+                screen,
+                _folder: folder,
+            };
+            bench.pass();
+            bench
+        }
+
+        /// One pass of the loop: worker results and the end of the turn, then the screen applies them.
+        fn pass(&mut self) {
+            self.ui.app().pump(Duration::from_millis(50));
+            self.screen.update(&mut self.ui);
+        }
+
+        fn act(&mut self, action: Action) -> Transition {
+            let transition = self.screen.act(&action, &mut self.ui);
+            self.pass();
+            transition
+        }
+
+        fn app(&self) -> Rc<App> {
+            self.ui.app().clone()
+        }
+
+        fn focused(&self) -> Option<EntryId> {
+            self.screen.grid.focused_id()
+        }
+
+        /// The path of the view: the ids of the categories below the tree's root.
+        fn path(&self) -> Vec<String> {
+            let path = self.screen.browser.path();
+            path[1..]
+                .iter()
+                .map(|node| node.id().0.to_string())
+                .collect()
+        }
+
+        /// Moves the focus to the entry whose marquee title is `title`.
+        fn focus_on(&mut self, title: &str) {
+            let entries = self.screen.view.entries().snapshot();
+            let at = entries
+                .iter()
+                .position(|entry| self.screen.captions.lines(entry).0 == title)
+                .unwrap_or_else(|| panic!("{title} is in the view"));
+            self.screen.grid.set_focus(&mut self.ui, at, false);
+            self.pass();
+        }
+    }
+
+    impl Drop for Bench {
+        fn drop(&mut self) {
+            self.ui.app().shutdown();
+        }
+    }
+
+    #[test]
+    fn a_enters_a_category_and_b_returns_to_its_tile() {
+        let mut bench = Bench::new("library-enter", |app| {
+            let library = app.library();
+            add(library, 1, "Turrican", Some("shooter/run-and-gun"));
+            add(library, 2, "Alien Breed", Some("shooter/top-down"));
+            add(library, 3, "Chaos Engine", Some("shooter/top-down"));
+            add(library, 4, "Zool", Some("platform/jump-and-run"));
+            add(library, 5, "Lemmings", Some("puzzle/action"));
+            app.browser().open(TreeId::Genres);
+        });
+        // All games, Platform, Shooter, Puzzle.
+        assert_eq!(bench.screen.view.entries().len(), 4);
+        assert!(bench.screen.top_bar.path().contains("Genres"));
+        bench.focus_on("Shooter");
+        let shooter = bench.focused();
+        assert!(matches!(bench.act(Action::Accept), Transition::Stay));
+        assert_eq!(bench.path(), ["genre:shooter"]);
+        assert!(bench.screen.top_bar.path().contains("Shooter"));
+        // All Shooter, Run and gun, Top-down and isometric.
+        assert_eq!(bench.screen.view.entries().len(), 3);
+        assert_eq!(bench.screen.grid.focused_index(), Some(0));
+        assert!(bench.screen.marquee.title().contains("Shooter"));
+        assert!(bench.screen.marquee.facts().contains("3 games"));
+        bench.focus_on("Top-down and isometric");
+        let top_down = bench.focused();
+        bench.act(Action::Accept);
+        assert_eq!(bench.path(), ["genre:shooter", "genre:shooter/top-down"]);
+        assert_eq!(bench.screen.view.entries().len(), 2);
+        assert!(bench.screen.count.contains("2 games in Top-down"));
+        // B goes up level by level, each time to the tile it came from.
+        assert!(matches!(bench.act(Action::Back), Transition::Stay));
+        assert_eq!(bench.path(), ["genre:shooter"]);
+        assert_eq!(bench.focused(), top_down);
+        bench.act(Action::Back);
+        assert!(bench.path().is_empty());
+        assert_eq!(bench.focused(), shooter);
+        assert!(bench.screen.marquee.title().contains("Shooter"));
+        // The "All" tile shows the games below; B comes back to it.
+        bench.focus_on("All games");
+        let all = bench.focused();
+        bench.act(Action::Accept);
+        assert!(bench.screen.view.is_all());
+        assert_eq!(bench.screen.view.entries().len(), 5);
+        bench.act(Action::Back);
+        assert!(!bench.screen.view.is_all());
+        assert_eq!(bench.focused(), all);
+        // At the top of the tree, B is the Browse-by panel's.
+        assert!(matches!(bench.act(Action::Back), Transition::Pass));
+        assert_eq!(bench.focused(), all);
+        // The old grids are gone once they have played their way out.
+        let mut scene = mem::take(bench.ui.scene());
+        let start = Instant::now();
+        bench.ui.animator().advance(start, &mut scene);
+        bench
+            .ui
+            .animator()
+            .advance(start + Duration::from_secs(1), &mut scene);
+        *bench.ui.scene() = scene;
+        bench.pass();
+        assert!(bench.screen.leaving.is_empty());
+        let grids = bench.ui.scene().get(bench.screen.grids).unwrap();
+        assert_eq!(grids.children(), [bench.screen.grid.root()]);
+    }
+
+    #[test]
+    fn the_focus_of_the_last_session_comes_back_when_its_game_arrives() {
+        let mut bench = Bench::new("library-session", |app| {
+            add(app.library(), 1, "Agony", None);
+            add(app.library(), 2, "Brat", None);
+            app.session()
+                .set_focused(Some((game_entry(7), TitleKey::of("Zool"))));
+        });
+        assert_eq!(bench.focused(), Some(game_entry(1)));
+        assert!(bench.screen.marquee.title().contains("Agony"));
+        // The session keeps the wish while the game is not there.
+        let wanted = bench.app().session().focused().map(|(id, _)| id);
+        assert_eq!(wanted, Some(game_entry(7)));
+        for id in 10..20 {
+            add(bench.app().library(), id, &format!("Game {id}"), None);
+        }
+        bench.pass();
+        assert_eq!(bench.focused(), Some(game_entry(1)));
+        add(bench.app().library(), 7, "Zool", None);
+        bench.pass();
+        assert_eq!(bench.focused(), Some(game_entry(7)));
+        assert!(bench.screen.marquee.title().contains("Zool"));
+        // From now on the session follows the focus.
+        bench.act(Action::Left);
+        let focused = bench.app().session().focused().map(|(id, _)| id);
+        assert_eq!(focused, bench.focused());
+        assert_ne!(focused, Some(game_entry(7)));
+    }
+
+    #[test]
+    fn a_game_found_by_its_title_takes_the_focus_but_not_after_the_user_moved() {
+        // A rebuilt database gave the game another id; the title finds it.
+        let mut bench = Bench::new("library-title", |app| {
+            add(app.library(), 1, "Agony", None);
+            add(app.library(), 2, "Brat", None);
+            app.session()
+                .set_focused(Some((game_entry(99), TitleKey::of("Zool"))));
+        });
+        add(bench.app().library(), 3, "Zool", None);
+        bench.pass();
+        assert_eq!(bench.focused(), Some(game_entry(3)));
+        // Once the user moved, a game arriving later does not take the focus.
+        let mut bench = Bench::new("library-moved", |app| {
+            add(app.library(), 1, "Agony", None);
+            add(app.library(), 2, "Brat", None);
+            app.session()
+                .set_focused(Some((game_entry(7), TitleKey::of("Zool"))));
+        });
+        bench.act(Action::Right);
+        assert_eq!(bench.focused(), Some(game_entry(2)));
+        add(bench.app().library(), 7, "Zool", None);
+        bench.pass();
+        assert_eq!(bench.focused(), Some(game_entry(2)));
+    }
+
+    #[test]
+    fn added_tiles_do_not_move_the_focus() {
+        let mut bench = Bench::new("library-added", |app| {
+            for (id, title) in [(1, "Agony"), (2, "Brat"), (3, "Cadaver"), (4, "Dune")] {
+                add(app.library(), id, title, None);
+            }
+        });
+        bench.focus_on("Cadaver");
+        let library = bench.app().library().clone();
+        add(&library, 5, "Alien Breed", None);
+        add(&library, 6, "Bubba 'n' Stix", None);
+        add(&library, 7, "Elite", None);
+        bench.pass();
+        assert_eq!(bench.focused(), Some(game_entry(3)));
+        assert_eq!(bench.screen.grid.focused_index(), Some(4));
+        assert!(bench.screen.marquee.title().contains("Cadaver"));
+        assert!(bench.screen.count.contains('7'));
+        // When the focused game goes, its neighbour takes the focus.
+        library.remove_variant(VariantId(3));
+        bench.pass();
+        assert_eq!(bench.focused(), Some(game_entry(4)));
+        assert!(bench.screen.marquee.title().contains("Dune"));
+    }
+
+    #[test]
+    fn edges_lead_to_the_top_bar_or_nudge() {
+        // Seven columns: a row of seven and one of three.
+        let mut bench = Bench::new("library-edges", |app| {
+            for id in 1..=10 {
+                add(app.library(), id, &format!("Game {id:02}"), None);
+            }
+        });
+        assert_eq!(bench.screen.grid.columns(), 7);
+        // Left at the first column is the Browse-by panel's, Up goes to the top bar.
+        assert!(matches!(bench.act(Action::Left), Transition::Pass));
+        bench.act(Action::Up);
+        assert_eq!(bench.screen.focus, Part::TopBar);
+        assert_eq!(bench.screen.top_bar.focused(), Some(TopItem::BrowseBy));
+        assert!(
+            bench
+                .screen
+                .hints()
+                .iter()
+                .any(|hint| hint.action == Action::Back)
+        );
+        bench.act(Action::Down);
+        assert_eq!(bench.screen.focus, Part::Grid);
+        assert_eq!(bench.screen.top_bar.focused(), None);
+        assert_eq!(bench.focused(), Some(game_entry(1)));
+        // Right at the last column and Down at the last row stay.
+        bench.screen.grid.set_focus(&mut bench.ui, 6, false);
+        assert!(matches!(bench.act(Action::Right), Transition::Stay));
+        assert_eq!(bench.screen.grid.focused_index(), Some(6));
+        bench.act(Action::Down);
+        assert_eq!(bench.screen.grid.focused_index(), Some(9));
+        assert!(matches!(bench.act(Action::Down), Transition::Stay));
+        assert_eq!(bench.screen.grid.focused_index(), Some(9));
+        // A game is not a category: A keeps the view.
+        bench.act(Action::Accept);
+        assert!(bench.path().is_empty());
+        assert_eq!(bench.screen.view.entries().len(), 10);
+    }
+
+    #[test]
+    fn the_switch_in_the_top_bar_shows_online_games() {
+        let mut bench = Bench::new("library-switch", |app| {
+            add(app.library(), 1, "Agony", None);
+        });
+        bench.act(Action::Up);
+        bench.act(Action::Right);
+        let item = bench.screen.top_bar.focused();
+        assert_eq!(item, Some(TopItem::Switch));
+        bench.act(Action::Accept);
+        assert!(bench.app().browser().visibility().show_online().get());
+        assert!(bench.screen.top_bar.is_online());
+        bench.act(Action::Back);
+        assert_eq!(bench.screen.focus, Part::Grid);
+    }
+
+    #[test]
+    fn empty_states_for_local_games() {
+        let mut bench = Bench::new("library-empty", |_| {});
+        let case = |bench: &Bench| bench.screen.empty.as_ref().map(|empty| empty.case.clone());
+        assert_eq!(case(&bench), Some(Case::Library { online: false }));
+        assert_eq!(bench.screen.focus, Part::Empty);
+        // "Show online games" turns the switch on; the button goes.
+        bench.act(Action::Accept);
+        assert!(bench.app().browser().visibility().show_online().get());
+        assert_eq!(case(&bench), Some(Case::Library { online: true }));
+        assert_eq!(bench.screen.empty.as_ref().unwrap().buttons.len(), 1);
+        assert!(matches!(bench.act(Action::Accept), Transition::Open(_)));
+        // A stick that was searched without finding games.
+        let source = Source::new(stick(), SourceKind::Stick, "GAMES-1".into(), None, None);
+        source.set_state(SourceState::Scanning {
+            done: 0,
+            total: None,
+        });
+        bench.app().library().sources().push(source.clone());
+        bench.pass();
+        assert_eq!(case(&bench), None, "games may still come");
+        source.set_state(SourceState::Ready);
+        bench.pass();
+        assert_eq!(case(&bench), Some(Case::Stick(stick(), "GAMES-1".into())));
+        assert_eq!(bench.screen.focus, Part::Empty);
+        // A game arrives: the grid takes the place and the focus.
+        add(bench.app().library(), 1, "Agony", None);
+        bench.pass();
+        assert_eq!(case(&bench), None);
+        assert_eq!(bench.screen.focus, Part::Grid);
+        assert_eq!(bench.focused(), Some(game_entry(1)));
+        // Favourites without favourites.
+        bench.app().browser().open(TreeId::Favourites);
+        bench.pass();
+        assert_eq!(case(&bench), Some(Case::Favourites));
+        assert!(bench.screen.empty.as_ref().unwrap().buttons.is_empty());
+        assert!(bench.screen.top_bar.path().contains("Favourites"));
+    }
+
+    fn captions() -> Captions {
+        Captions::new(Language(*b"en"), &ObservableVec::new())
+    }
+
+    #[test]
+    fn numbers_and_counts_read_well() {
+        let captions = captions();
+        let cases = [
+            (0, "0"),
+            (7, "7"),
+            (999, "999"),
+            (1000, "1,000"),
+            (2431, "2,431"),
+            (1_234_567, "1,234,567"),
+        ];
+        for (number, text) in cases {
+            assert_eq!(captions.number(number), text);
+        }
+        assert_eq!(captions.games(1), "1 game");
+        assert!(captions.games(2431).contains("2,431"));
+    }
+
+    #[test]
+    fn genres_have_names_also_unknown_ones() {
+        let captions = captions();
+        let name = |id: &str| captions.genre(&GenreId(id.into()));
+        assert_eq!(name("shooter/shmup"), "Shoot 'em up");
+        assert_eq!(name("rpg"), "Role-playing");
+        assert_eq!(name("sports/curling-on-ice"), "Curling on ice");
+        assert_eq!(name(""), "");
+    }
+
+    #[test]
+    fn the_fact_line_of_a_game_gives_year_genre_path_and_publisher() {
+        let library = Library::new(&Turn::new());
+        let game = add(&library, 1, "Solar Sails", Some("platform/jump-and-run"));
+        game.set_year(Some(Year(1991)));
+        game.set_publisher(Some("Orbit Works".into()));
+        let (title, facts) = captions().lines(&Entry::Game(game.clone()));
+        assert_eq!(title, "Solar Sails");
+        let at = |part: &str| {
+            facts
+                .find(part)
+                .unwrap_or_else(|| panic!("{part} in {facts}"))
+        };
+        assert!(at("1991") < at("Platform › Jump and run"));
+        assert!(at("Platform › Jump and run") < at("Orbit Works"));
+        // Without facts the line is empty.
+        game.set_year(None);
+        game.set_publisher(None);
+        game.set_genre(None);
+        assert_eq!(captions().lines(&Entry::Game(game)).1, "");
+    }
+}

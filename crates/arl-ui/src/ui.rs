@@ -10,8 +10,12 @@ use arl_observable::Subscriptions;
 use crate::anim::Animator;
 use crate::bind::{Frames, Watch};
 use crate::input::InputMapper;
+use crate::screen::library::LibraryScreen;
+use crate::screen::splash::Splash;
+use crate::screen::{Navigator, Screen, Transition};
 use crate::texts::Texts;
 use crate::texture::{Budget, DiskCache, MediaPool, TextureCache};
+use crate::widget::tile::TileLook;
 use crate::{Action, Display, DisplayError, InputEvent, Scene};
 
 /// The UI: owns the display, the scene and the UI services; runs the main loop.
@@ -30,7 +34,10 @@ pub struct Ui {
     budget: Budget,
     /// The canvas width in units, 1440–2520; the height is 1080.
     width: f32,
-    /// Confirm button, screen fit and motion changed.
+    /// The textures of plate, ring and glow of the tiles, made for the root's scale; none while a
+    /// game has the display.
+    tile_look: Option<TileLook>,
+    /// Confirm button, screen fit, motion, button hints or the input device changed.
     settings: Watch,
     /// Keeps `settings` informed.
     _subscriptions: Subscriptions,
@@ -60,18 +67,21 @@ impl Ui {
         let media = MediaPool::new(budget.workers, disk, fonts.clone());
         let frames = Frames::new();
         let settings = app.settings();
+        let input = InputMapper::new();
         let watch = Watch::new(&frames);
         let mut subscriptions = Subscriptions::default();
         subscriptions.add(watch.on(settings.controllers.confirm_with.value().changed()));
         subscriptions.add(watch.on(settings.screen.fit.value().changed()));
         subscriptions.add(watch.on(settings.screen.motion.value().changed()));
+        subscriptions.add(watch.on(settings.screen.hints.value().changed()));
+        subscriptions.add(watch.on(input.device().changed()));
         let mut ui = Ui {
             textures: TextureCache::new(budget.textures, &media, &frames),
             texts: Texts::new(settings.system.language.value().get()),
             display: Some(display),
             scene: Scene::new(),
             animator: Animator::new(),
-            input: InputMapper::new(),
+            input,
             settings: watch,
             app,
             media,
@@ -79,6 +89,7 @@ impl Ui {
             frames,
             budget,
             width: 0.0,
+            tile_look: None,
             _subscriptions: subscriptions,
         };
         ui.set_wakers();
@@ -87,11 +98,14 @@ impl Ui {
     }
 
     /// The main loop (`architecture.md` 6.1); returns when the user quits, or with the error of a display that
-    /// did not come back after a game.
+    /// did not come back after a game. The splash shows until the database is open, then the library.
     pub fn run(&mut self) -> Result<(), DisplayError> {
         const UPLOADS: usize = 2;
         let mut events = Vec::new();
         let mut actions = Vec::new();
+        let mut splash = Splash::new(self);
+        splash.enter(self);
+        let mut navigator: Option<Navigator> = None;
         loop {
             // First, so results that arrived before the waker was set are not left waiting.
             let worked = self.app.pump(Self::PUMP_BUDGET);
@@ -102,8 +116,23 @@ impl Ui {
             }
             if self.settings.take() {
                 self.apply_settings();
+                if let Some(navigator) = &mut navigator {
+                    self.set_hints(navigator);
+                }
             }
             let now = Instant::now();
+            match &mut navigator {
+                Some(navigator) => navigator.update(self, now),
+                None if splash.is_done(self) => {
+                    splash.leave(self);
+                    let library = LibraryScreen::new(self);
+                    let mut first =
+                        Navigator::new(self, Box::new(library), |_, _| Transition::Pass);
+                    self.set_hints(&mut first);
+                    navigator = Some(first);
+                }
+                None => splash.update(self),
+            }
             self.animator.advance(now, &mut self.scene);
             let display = self
                 .display
@@ -119,7 +148,8 @@ impl Ui {
             let wait = if worked | self.frames.take() {
                 Some(Duration::ZERO)
             } else {
-                [self.animator.wait(now), self.input.wait(now)]
+                let toasts = navigator.as_ref().and_then(|navigator| navigator.wait(now));
+                [self.animator.wait(now), self.input.wait(now), toasts]
                     .into_iter()
                     .flatten()
                     .min()
@@ -134,6 +164,9 @@ impl Ui {
                 if action == Action::Quit {
                     return Ok(());
                 }
+                if let Some(navigator) = &mut navigator {
+                    navigator.act(&action, self);
+                }
             }
         }
     }
@@ -146,6 +179,7 @@ impl Ui {
         let display = self.display.take().expect("shown outside hand_over");
         let mut seed = display.release();
         self.textures.forget_textures();
+        self.tile_look = None;
         launch.display_released();
         loop {
             self.app.pump(Self::PUMP_BUDGET);
@@ -182,6 +216,14 @@ impl Ui {
         }
     }
 
+    /// The glyphs of the device used last and the setting "Button hints".
+    fn set_hints(&mut self, navigator: &mut Navigator) {
+        let settings = self.app.settings().clone();
+        let confirm = settings.controllers.confirm_with.value().get();
+        navigator.set_device(self, self.input.device().get(), confirm);
+        navigator.set_hints_shown(&mut self.scene, settings.screen.hints.value().get());
+    }
+
     /// Confirm button, motion and screen fit from the settings.
     fn apply_settings(&mut self) {
         let settings = self.app.settings();
@@ -193,12 +235,12 @@ impl Ui {
     }
 
     /// Scales the root to the screen (`ux.md` 1.3): 1080 units high, 1440–2520 wide, letterboxed outside that,
-    /// shrunk around the centre by the setting "Screen fit".
+    /// shrunk around the centre by the setting "Screen fit". The tiles' textures are made for a new scale.
     fn fit_screen(&mut self) {
         const HEIGHT: f32 = 1080.0;
         const NARROWEST: f32 = 1440.0;
         const WIDEST: f32 = 2520.0;
-        let Some(display) = &self.display else {
+        let Some(display) = self.display.as_deref_mut() else {
             return;
         };
         let info = display.info();
@@ -213,12 +255,25 @@ impl Ui {
         self.input.set_screen(scale, left, top);
         let root = self.scene.root();
         let node = self.scene.node(root);
+        let rescaled = node.scale != scale;
         node.scale = scale;
         node.x = left;
         node.y = top;
         node.width = self.width;
         node.height = HEIGHT;
         node.clip = true;
+        if rescaled || self.tile_look.is_none() {
+            match TileLook::new(display, scale, self.budget.thumb) {
+                Ok(look) => {
+                    if let Some(old) = self.tile_look.replace(look) {
+                        old.drop_textures(display);
+                    }
+                }
+                Err(error) => {
+                    log::error!("the tiles' plate, ring and glow cannot be made: {error}")
+                }
+            }
+        }
     }
 
     pub fn app(&self) -> &Rc<App> {
@@ -233,6 +288,12 @@ impl Ui {
     /// Image sizes and limits of this device and screen; `thumb` is the grid's thumbnail.
     pub fn budget(&self) -> Budget {
         self.budget
+    }
+
+    /// The textures of plate, ring and glow of the tiles, for the display and scale of now.
+    pub fn tile_look(&self) -> TileLook {
+        self.tile_look
+            .expect("the display made the tiles' textures")
     }
 
     /// Requests for another pass of the loop, for `Watch` and `ListWatch`.
@@ -347,11 +408,18 @@ mod tests {
                 move |_| done.set(true)
             });
         let driver = thread::spawn(move || {
-            // Start-up settles, then nothing happens.
-            thread::sleep(QUIET);
-            let idle = probe.polls();
-            thread::sleep(QUIET);
-            let still = probe.polls();
+            // The start settles (the splash, then the library comes in), then nothing happens.
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut idle = probe.polls();
+            let still = loop {
+                thread::sleep(QUIET);
+                let polls = probe.polls();
+                if polls == idle || Instant::now() > deadline {
+                    break polls;
+                }
+                idle = polls;
+            };
+            let drawn = probe.frames();
             open.send(()).unwrap();
             let woken = wait_for(|| probe.polls() > still);
             thread::sleep(QUIET);
@@ -359,10 +427,10 @@ mod tests {
             thread::sleep(QUIET);
             let quiet = probe.polls();
             probe.add_input([InputEvent::Quit]);
-            (idle, still, woken, settled, quiet, probe)
+            (idle, still, drawn, woken, settled, quiet, probe)
         });
         ui.run().unwrap();
-        let (idle, still, woken, settled, quiet, probe) = driver.join().unwrap();
+        let (idle, still, drawn, woken, settled, quiet, probe) = driver.join().unwrap();
         assert_eq!(idle, still, "the idle loop polled again");
         assert!(woken, "the worker result did not wake the loop");
         assert!(done.get());
@@ -374,9 +442,13 @@ mod tests {
         assert_eq!(settled, quiet, "the loop did not go back to sleep");
         assert_eq!(
             probe.frames(),
-            1,
+            drawn,
             "nothing changed, so nothing is drawn again"
         );
+        // The splash gave way to the library: the navigator's layers (screens, overlays, hint bar,
+        // toasts) are what is left.
+        let root = ui.scene().root();
+        assert_eq!(ui.scene().get(root).unwrap().children().len(), 4);
         ui.app().shutdown();
     }
 
