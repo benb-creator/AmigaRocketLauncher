@@ -20,4 +20,4 @@ pub use qr::{Qr, QrError};
 pub use scale::{Area, Filter};
 pub use shape::{NinePatch, Shape};
 pub use text::FontSet;
-pub use thumb::{CoverFit, Recipe, Thumb, ThumbSize};
+pub use thumb::{CoverFacts, CoverFit, Recipe, Thumb, ThumbSize};

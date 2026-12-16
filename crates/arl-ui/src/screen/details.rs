@@ -351,7 +351,7 @@ impl DetailsScreen {
         ];
         let texts = Texts::new(texts.language());
         let captions = Captions::new(texts.language(), ui.app().library().sources());
-        let Face::Cover(source) = Face::game(&self.game) else {
+        let Face::Cover(source) = Face::game(&self.game, &captions) else {
             unreachable!("the face of a game is a cover")
         };
         // Details shows the cover a size larger than the grid (`ux.md` 1.4).

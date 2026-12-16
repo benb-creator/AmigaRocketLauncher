@@ -374,7 +374,10 @@ mod tests {
             turn.flush();
             let root = kit.scene.root();
             let face = Face::Cover(ImageSource::Generated {
-                title: game.title(),
+                cover: arl_media::CoverFacts {
+                    title: game.title(),
+                    ..Default::default()
+                },
                 image: None,
             });
             let tile = Tile::new(&mut kit, root, root, look, face, None);

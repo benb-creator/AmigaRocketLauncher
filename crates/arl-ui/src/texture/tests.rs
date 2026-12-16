@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock, mpsc};
 use std::time::Duration;
 
 use arl_media::text::{Face, Fit, TextStyle};
-use arl_media::{Bitmap, Colour, FontSet, Recipe, Thumb, ThumbSize};
+use arl_media::{Bitmap, Colour, CoverFacts, FontSet, Recipe, Thumb, ThumbSize};
 
 use super::*;
 use crate::anim::Animator;
@@ -336,7 +336,13 @@ fn generated_covers_with_and_without_a_screenshot() {
         .jpeg("shot.jpg", 320, 256, Colour::rgb(30, 40, 210));
     let generated = |image: Option<Arc<Path>>, recipe| ImageRequest {
         source: ImageSource::Generated {
-            title: "Orbit Kings".into(),
+            cover: CoverFacts {
+                title: "Orbit Kings".into(),
+                genre: Some("shooter".into()),
+                label: Some("Shooter".into()),
+                year: Some(1991),
+                publisher: None,
+            },
             image,
         },
         recipe,

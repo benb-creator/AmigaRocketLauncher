@@ -11,7 +11,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::UNIX_EPOCH;
 
-use arl_media::{Colour, DecodeError, FontSet, Image, Qr, QrError, Recipe, Thumb, ThumbSize};
+use arl_media::{
+    Colour, CoverFacts, DecodeError, FontSet, Image, Qr, QrError, Recipe, Thumb, ThumbSize,
+};
 
 use super::disk::{DiskCache, DiskKey};
 use super::{ImagePriority, ImageSource};
@@ -192,8 +194,8 @@ impl Shared {
         let recipe = job.recipe;
         let mut thumb = match &job.source {
             ImageSource::File { path, version } => self.load(path, *version, recipe)?,
-            ImageSource::Generated { title, image } => match (recipe, image) {
-                (Recipe::Thumb(size), image) => self.generate(size, title, image.as_deref())?,
+            ImageSource::Generated { cover, image } => match (recipe, image) {
+                (Recipe::Thumb(size), image) => self.generate(size, cover, image.as_deref())?,
                 (_, Some(path)) => self.load(path, 0, recipe)?,
                 (_, None) => return Err(MakeError::NoImage),
             },
@@ -240,31 +242,31 @@ impl Shared {
         Ok(thumb)
     }
 
-    /// A generated cover with the title, on the screenshot if there is a readable one.
+    /// A generated cover, with the screenshot if there is a readable one.
     fn generate(
         &self,
         size: ThumbSize,
-        title: &str,
+        cover: &CoverFacts,
         image: Option<&Path>,
     ) -> Result<Thumb, MakeError> {
         let file = image.and_then(|path| Some((path, fs::metadata(path).ok()?)));
         let key = DiskKey::of((
             "generated",
-            title,
+            cover,
             file.as_ref()
                 .map(|(path, meta)| (path, meta.len(), modified(meta))),
             Recipe::Thumb(size),
-            Recipe::VERSION,
+            CoverFacts::VERSION,
         ));
         if let Some(thumb) = self.disk.read(key) {
             return Ok(thumb);
         }
         let bytes = image.and_then(|path| fs::read(path).ok());
         let screenshot = bytes.as_deref().and_then(|bytes| Image::read(bytes).ok());
-        // A screenshot that does not decode leaves the title alone on its plate.
-        let thumb = match screenshot.map(|shot| size.generated(Some(shot), title, &self.fonts)) {
+        // A screenshot that does not decode gives way to a drawn picture.
+        let thumb = match screenshot.map(|shot| size.generated(Some(shot), cover, &self.fonts)) {
             Some(Ok(thumb)) => thumb,
-            _ => size.generated(None, title, &self.fonts)?,
+            _ => size.generated(None, cover, &self.fonts)?,
         };
         self.disk.write(key, &thumb.to_file());
         Ok(thumb)

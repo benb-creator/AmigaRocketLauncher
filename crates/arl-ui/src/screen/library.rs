@@ -8,9 +8,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arl_core::{App, Startup};
+use arl_media::CoverFacts;
 use arl_media::text::{Align, Fit};
 use arl_model::{
-    AmigaModel, Browser, Category, CategoryName, ControlDevice, Entry, EntryId, GameChange,
+    AmigaModel, Browser, Category, CategoryName, ControlDevice, Entry, EntryId, Game, GameChange,
     GenreId, Kind, Language, LibraryView, Players, Source, SourceId, SourceKind, SourceState,
     TitleKey, TreeId,
 };
@@ -402,7 +403,8 @@ impl LibraryScreen {
                 category.mosaic().get().first().cloned()
             }
         };
-        if let Some(Face::Cover(source)) = game.as_deref().map(Face::game) {
+        let cover = game.map(|game| Face::game(&game, &self.captions));
+        if let Some(Face::Cover(source)) = cover {
             self.backdrop.show_after_rest(ui, source);
         }
     }
@@ -1243,6 +1245,30 @@ impl Captions {
             .unwrap_or_default()
     }
 
+    /// What the generated cover of `game` says; above the title the name of its main genre, or
+    /// its kind when it is not a game.
+    pub fn cover(&self, game: &Game) -> CoverFacts {
+        let genre = game
+            .genre()
+            .and_then(|genre| genre.0.split('/').next().map(Arc::<str>::from))
+            .filter(|genre| !genre.is_empty());
+        let label = match game.kind() {
+            Kind::Game => genre
+                .as_ref()
+                .map(|genre| self.genre(&GenreId(genre.clone()))),
+            Kind::Application => Some(self.texts.get(Word::Application).into()),
+            Kind::Demo => Some(self.texts.get(Word::Demo).into()),
+            Kind::DiskMagazine => Some(self.texts.get(Word::DiskMagazine).into()),
+        };
+        CoverFacts {
+            title: game.title(),
+            genre,
+            label: label.map(Arc::from),
+            year: game.year().map(|year| year.0),
+            publisher: game.publisher(),
+        }
+    }
+
     /// A number with its digits grouped: "2,431".
     pub fn number(&self, number: u32) -> String {
         let digits = number.to_string();
@@ -1347,13 +1373,13 @@ impl Faces<Entry> for Rc<Captions> {
 
     fn face(&self, entry: &Entry) -> Face {
         match entry {
-            Entry::Game(game) | Entry::Copy(game, _) => Face::game(game),
+            Entry::Game(game) | Entry::Copy(game, _) => Face::game(game, self),
             Entry::Category(category) => Face::Category {
                 covers: category
                     .mosaic()
                     .get()
                     .iter()
-                    .filter_map(|game| match Face::game(game) {
+                    .filter_map(|game| match Face::game(game, self) {
                         Face::Cover(source) => Some(source),
                         Face::Category { .. } => None,
                     })
@@ -1373,8 +1399,17 @@ impl Faces<Entry> for Rc<Captions> {
         let mut subscriptions = Subscriptions::default();
         match entry {
             Entry::Game(game) | Entry::Copy(game, _) => {
+                // What the cover shows, also a generated one.
                 subscriptions.add(watch.on_some(game.changed(), |change| {
-                    matches!(change, GameChange::Cover | GameChange::Title)
+                    matches!(
+                        change,
+                        GameChange::Cover
+                            | GameChange::Title
+                            | GameChange::Kind
+                            | GameChange::Genre
+                            | GameChange::Year
+                            | GameChange::Publisher
+                    )
                 }))
             }
             Entry::Category(category) => {
@@ -1867,6 +1902,32 @@ pub(crate) mod tests {
         }
         assert_eq!(captions.games(1), "1 game");
         assert!(captions.games(2431).contains("2,431"));
+    }
+
+    #[test]
+    fn a_generated_cover_names_the_main_genre_year_and_publisher() {
+        let library = Library::new(&Turn::new());
+        let game = add(&library, 1, "Solar Sails", Some("platform/jump-and-run"));
+        game.set_year(Some(Year(1991)));
+        game.set_publisher(Some("Orbit Works".into()));
+        let cover = captions().cover(&game);
+        assert_eq!(&*cover.title, "Solar Sails");
+        assert_eq!(cover.genre.as_deref(), Some("platform"));
+        assert_eq!(cover.label.as_deref(), Some("Platform"));
+        assert_eq!(
+            (cover.year, cover.publisher.as_deref()),
+            (Some(1991), Some("Orbit Works"))
+        );
+        // Other kinds say what they are; without a genre there is no label.
+        game.set_kind(Kind::DiskMagazine);
+        assert_eq!(
+            captions().cover(&game).label.as_deref(),
+            Some("Disk magazine")
+        );
+        game.set_kind(Kind::Game);
+        game.set_genre(None);
+        let cover = captions().cover(&game);
+        assert_eq!((cover.genre, cover.label), (None, None));
     }
 
     #[test]

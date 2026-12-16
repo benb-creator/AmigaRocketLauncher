@@ -123,6 +123,20 @@ impl Bitmap {
         }
     }
 
+    /// Multiplies each row (colours and alpha) by `opacity(y)`, 0 to 1, for the row from `y` to
+    /// `y + 1`: masks that change only from row to row.
+    pub fn mask_rows(&mut self, opacity: impl Fn(f32) -> f32) {
+        let row_bytes = (self.width as usize * 4).max(1);
+        for (y, row) in self.pixels.chunks_exact_mut(row_bytes).enumerate() {
+            let amount = (opacity(y as f32).clamp(0.0, 1.0) * 255.0).round() as u32;
+            if amount < 255 {
+                for value in row {
+                    *value = mul((*value).into(), amount);
+                }
+            }
+        }
+    }
+
     /// Mixes the rows from `top` toward `colour`, with an opacity going linearly from `from` at
     /// `top` to `to` at `top + rows` (fades and plates).
     pub fn fade_rows(&mut self, top: u32, rows: u32, colour: Colour, from: f32, to: f32) {
@@ -198,6 +212,15 @@ mod tests {
             .collect();
         assert!(values.iter().all(|&v| v == 35 || v == 36));
         assert_eq!(values.iter().sum::<u32>(), 35 * 16 + 6);
+    }
+
+    #[test]
+    fn mask_rows_scales_whole_rows() {
+        let mut bitmap = Bitmap::filled(2, 3, Colour::rgb(200, 100, 0));
+        bitmap.mask_rows(|y| 1.0 - y / 2.0);
+        assert_eq!(bitmap.pixel(1, 0), [200, 100, 0, 255]);
+        assert_eq!(bitmap.pixel(0, 1), [100, 50, 0, 128]);
+        assert_eq!(bitmap.pixel(1, 2), [0; 4]);
     }
 
     #[test]

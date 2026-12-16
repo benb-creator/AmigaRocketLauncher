@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use arl_core::DeviceClass;
-use arl_media::{Colour, Recipe, ThumbSize};
+use arl_media::{Colour, CoverFacts, Recipe, ThumbSize};
 
 use crate::TextureId;
 
@@ -35,9 +35,9 @@ pub enum ImageSource {
         path: Arc<Path>,
         version: u32,
     },
-    /// A generated cover with the title, on the image if there is one.
+    /// A generated cover, with the image if there is one.
     Generated {
-        title: Arc<str>,
+        cover: CoverFacts,
         image: Option<Arc<Path>>,
     },
     Qr(Arc<str>),

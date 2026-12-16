@@ -13,11 +13,23 @@ pub struct TextStyle {
     pub size: f32,
     /// Distance between baselines.
     pub line: f32,
+    /// Added after every character (CSS `letter-spacing`).
+    pub spacing: f32,
 }
 
 impl TextStyle {
     pub const fn new(face: Face, size: f32, line: f32) -> TextStyle {
-        TextStyle { face, size, line }
+        TextStyle {
+            face,
+            size,
+            line,
+            spacing: 0.0,
+        }
+    }
+
+    /// The style with `spacing` added after every character.
+    pub const fn spaced(self, spacing: f32) -> TextStyle {
+        TextStyle { spacing, ..self }
     }
 
     /// The style `factor` times as large, e.g. from design units to pixels.
@@ -25,6 +37,7 @@ impl TextStyle {
         TextStyle {
             size: self.size * factor,
             line: self.line * factor,
+            spacing: self.spacing * factor,
             ..self
         }
     }
@@ -71,9 +84,11 @@ pub struct TextLayout {
     width: u32,
     height: u32,
     origin: (u32, u32),
+    baseline: u32,
     lines: usize,
     size: f32,
     cut: bool,
+    broken: bool,
 }
 
 /// A glyph image at its place in the layout.
@@ -148,9 +163,11 @@ impl TextLayout {
             width: (right - left) as u32,
             height: (bottom - top) as u32,
             origin: ((-left) as u32, (-top) as u32),
+            baseline: (baseline.round() as i32 - top) as u32,
             lines: wrapped.lines.len(),
             size,
             cut: wrapped.cut.is_some(),
+            broken: wrapped.broken,
         }
     }
 
@@ -170,6 +187,11 @@ impl TextLayout {
         self.origin
     }
 
+    /// Where the first baseline lies in the rasterised text, from its top.
+    pub fn baseline(&self) -> u32 {
+        self.baseline
+    }
+
     /// The number of lines; none for an empty text.
     pub fn lines(&self) -> usize {
         self.lines
@@ -184,6 +206,11 @@ impl TextLayout {
     pub fn is_cut(&self) -> bool {
         self.cut
     }
+
+    /// Whether a word was wider than a line and broken inside.
+    pub fn is_broken(&self) -> bool {
+        self.broken
+    }
 }
 
 /// A character as a glyph of a face at a size.
@@ -196,13 +223,13 @@ struct Glyph {
 }
 
 impl Glyph {
-    fn new(fonts: &FontSet, face: Face, c: char, size: f32) -> Glyph {
+    fn new(fonts: &FontSet, face: Face, c: char, size: f32, spacing: f32) -> Glyph {
         let (face, index) = fonts.glyph(face, c);
         Glyph {
             c,
             face,
             index,
-            advance: fonts.font(face).metrics_indexed(index, size).advance_width,
+            advance: fonts.font(face).metrics_indexed(index, size).advance_width + spacing,
         }
     }
 
@@ -216,10 +243,11 @@ impl Glyph {
 struct Run {
     glyphs: Vec<Glyph>,
     size: f32,
+    spacing: f32,
 }
 
 impl Run {
-    fn new(fonts: &FontSet, text: &str, face: Face, size: f32) -> Run {
+    fn new(fonts: &FontSet, text: &str, face: Face, size: f32, spacing: f32) -> Run {
         let glyphs = text
             .trim()
             .chars()
@@ -230,7 +258,7 @@ impl Run {
                     index: 0,
                     advance: 0.0,
                 }),
-                '\t' => Some(Glyph::new(fonts, face, ' ', size)),
+                '\t' => Some(Glyph::new(fonts, face, ' ', size, spacing)),
                 // Soft hyphen, zero-width and direction marks: nothing to show, and the fonts lack some.
                 '\u{AD}'
                 | '\u{200B}'..='\u{200F}'
@@ -238,10 +266,14 @@ impl Run {
                 | '\u{2060}'..='\u{2064}'
                 | '\u{FEFF}' => None,
                 c if c.is_control() => None,
-                c => Some(Glyph::new(fonts, face, c, size)),
+                c => Some(Glyph::new(fonts, face, c, size, spacing)),
             })
             .collect();
-        Run { glyphs, size }
+        Run {
+            glyphs,
+            size,
+            spacing,
+        }
     }
 
     fn width(&self, range: Range<usize>) -> f32 {
@@ -312,6 +344,8 @@ struct Wrapped {
     lines: Vec<Range<usize>>,
     /// The ellipsis that ends the last line when text was left over.
     cut: Option<Glyph>,
+    /// A word was broken inside.
+    broken: bool,
 }
 
 impl Wrapped {
@@ -319,12 +353,19 @@ impl Wrapped {
         let most = fit.lines.max(1);
         let mut size = style.size;
         let mut smaller = fit.shrink.iter();
-        let (run, mut lines) = loop {
-            let run = Run::new(fonts, text, style.face, size);
+        let (run, mut lines, broken) = loop {
+            // Shrinking keeps the spacing in proportion to the size.
+            let run = Run::new(
+                fonts,
+                text,
+                style.face,
+                size,
+                style.spacing * size / style.size,
+            );
             let (lines, broke) = run.wrap(fit.width);
             match smaller.next() {
                 Some(&next) if broke || lines.len() > most => size = next,
-                _ => break (run, lines),
+                _ => break (run, lines, broke),
             }
         };
         if lines.len() <= most {
@@ -332,10 +373,11 @@ impl Wrapped {
                 run,
                 lines,
                 cut: None,
+                broken,
             };
         }
         // The last line takes the rest of its paragraph unwrapped, cut at any character.
-        let ellipsis = Glyph::new(fonts, style.face, '…', size);
+        let ellipsis = Glyph::new(fonts, style.face, '…', size, run.spacing);
         let room = fit.width - ellipsis.advance;
         let start = lines[most - 1].start;
         let mut x = 0.0;
@@ -352,6 +394,7 @@ impl Wrapped {
             run,
             lines,
             cut: Some(ellipsis),
+            broken,
         }
     }
 
@@ -391,7 +434,7 @@ mod tests {
     const TITLE: TextStyle = TextStyle::new(Face::Title, 76.0, 80.0);
 
     fn measure(text: &str, style: TextStyle) -> f32 {
-        let run = Run::new(test_fonts(), text, style.face, style.size);
+        let run = Run::new(test_fonts(), text, style.face, style.size, style.spacing);
         run.width(0..run.glyphs.len())
     }
 
@@ -472,11 +515,38 @@ mod tests {
             "Supercarsupercarsupercars",
             Face::Regular,
             BODY.size,
+            0.0,
         );
         let (lines, broke) = run.wrap(width);
         assert!(broke);
         assert!(lines.len() >= 3);
         assert!(lines.iter().all(|line| run.width(line.clone()) <= width));
+    }
+
+    #[test]
+    fn layout_tells_a_broken_word() {
+        let width = measure("Supercars", BODY);
+        let broken = TextLayout::new(test_fonts(), "Supercarsupercars", BODY, &fit(width, 3));
+        assert!(broken.is_broken() && !broken.is_cut());
+        let words = TextLayout::new(test_fonts(), "Supercars Pang", BODY, &fit(width, 3));
+        assert!(!words.is_broken());
+    }
+
+    #[test]
+    fn spacing_follows_every_character() {
+        let spaced = BODY.spaced(2.0);
+        assert!((measure("SHOOTER", spaced) - measure("SHOOTER", BODY) - 14.0).abs() < 0.01);
+        assert_eq!(spaced.scaled(1.5).spacing, 3.0);
+        // Shrinking keeps it in proportion.
+        let fit = Fit {
+            width: measure("SHOOTER", spaced) - 1.0,
+            lines: 1,
+            shrink: vec![14.0],
+            align: Align::Start,
+        };
+        let wrapped = wrap("SHOOTER", spaced, &fit);
+        assert_eq!(wrapped.run.spacing, 1.0);
+        assert!(wrapped.cut.is_none());
     }
 
     #[test]
@@ -590,6 +660,16 @@ mod tests {
         assert!(layout.height() >= 2 * 40);
         assert!(layout.width() as f32 >= measure("Pang", BODY).max(measure("Gods", BODY)));
         assert_eq!(layout.origin(), (0, 0));
+        // The first baseline: a capital ends on it.
+        let ink = |layout: &TextLayout| {
+            let bitmap = layout.rasterise(crate::Colour::WHITE);
+            (0..bitmap.height)
+                .rfind(|&y| (0..bitmap.width).any(|x| bitmap.pixel(x, y)[3] > 128))
+                .unwrap()
+        };
+        let capital = TextLayout::new(test_fonts(), "H", BODY, &Fit::default());
+        assert!(ink(&capital).abs_diff(capital.baseline()) <= 1);
+        assert!(capital.baseline() > 20 && capital.baseline() < 40);
         // Barlow's ascent and descent exceed the 80 line of display-xl: descenders reach below the box.
         let title = TextLayout::new(test_fonts(), "Rygar", TITLE, &Fit::default());
         assert!(title.height() > 80);

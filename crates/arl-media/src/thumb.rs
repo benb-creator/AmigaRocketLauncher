@@ -1,14 +1,18 @@
 //! Thumbnail and backdrop recipes: a cover fitted to 4:5 by the rule of `ux.md` 1.4, the
 //! blurred backdrop of 1.6, and generated covers.
 
+use std::sync::Arc;
+
 use crate::decode::{DecodeError, Image};
 use crate::scale::{Area, Filter};
 use crate::shape::Shape;
-use crate::text::{Align, Face, Fit, TextLayout, TextStyle};
+use crate::text::{Face, Fit, TextLayout, TextStyle};
 use crate::{Bitmap, Colour, FontSet};
 
-/// `surface` of `ux.md` 1.1: under transparent covers and the plate of generated covers.
+/// `surface` of `ux.md` 1.1: under transparent covers.
 const SURFACE: Colour = Colour::rgb(0x1C, 0x1E, 0x28);
+/// `text` of `ux.md` 1.1: the words and moons of generated covers.
+const TEXT: Colour = Colour::rgb(0xEB, 0xEB, 0xEB);
 
 /// The size of a grid thumbnail, by device class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -39,56 +43,294 @@ impl ThumbSize {
         self.width() as f32 / 216.0
     }
 
-    /// A generated cover (`ux.md` 1.4): the screenshot in the upper 60 % with the title below in
-    /// at most 2 lines, or without one the title in at most 4 lines on a plate with a thin frame.
-    /// Plate, frame and title box as in `library.svg`. Like `Recipe::make`, without the corners.
+    /// A generated cover (`docs/design/icons/README.md` 5), a poster: the screenshot or a drawn
+    /// motif at the top, the genre above it, the title in large letters below, then year and
+    /// publisher; the colours come from the genre and the title. The corner of the badge (top
+    /// right) is kept free of text. Like `Recipe::make`, without the corners.
     pub fn generated(
         self,
         screenshot: Option<Image>,
-        title: &str,
+        cover: &CoverFacts,
         fonts: &FontSet,
     ) -> Result<Thumb, DecodeError> {
-        let (width, height, unit) = (self.width(), self.height(), self.scale());
-        let mut bitmap = Bitmap::filled(width, height, SURFACE);
-        bitmap.fade_rows(0, height, Colour::rgb(0x34, 0x38, 0x48), 1.0, 0.0);
-        // The title area: top, height, width of the text and lines.
-        let (top, area, text_width, lines) = match screenshot {
+        // Sizes and places are on the design's grid of 240×300.
+        const SMALL_PRINT: Colour = Colour::rgba(0xEB, 0xEB, 0xEB, 204);
+        // Size, line and most lines of the title, largest first.
+        const TITLES: [(f32, f32, usize); 5] = [
+            (52.0, 47.0, 2),
+            (44.0, 40.0, 2),
+            (36.0, 33.0, 3),
+            (30.0, 28.0, 3),
+            (26.0, 25.0, 4),
+        ];
+        let (width, height) = (self.width(), self.height());
+        let grid = width as f32 / 240.0;
+        let hash = cover
+            .title
+            .to_lowercase()
+            .bytes()
+            .fold(0x811C_9DC5_u32, |hash, byte| {
+                (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+            });
+        let palette = Palette::new(cover.genre.as_deref(), hash);
+        let mut bitmap = Bitmap::filled(width, height, palette.bottom);
+        bitmap.fade_rows(0, height, palette.top, 1.0, 0.0);
+
+        // The title in the first size that fits without breaking a word, else the smallest, cut.
+        let upper = cover.title.to_uppercase();
+        let mut title = None;
+        for (size, line, lines) in TITLES {
+            let style = TextStyle::new(Face::Title, size, line).scaled(grid);
+            let fit = Fit {
+                width: 204.0 * grid,
+                lines,
+                ..Fit::default()
+            };
+            let layout = TextLayout::new(fonts, &upper, style, &fit);
+            let fits = !layout.is_cut() && !layout.is_broken();
+            title = Some((size, line, layout));
+            if fits {
+                break;
+            }
+        }
+        let (size, line, title) = title.expect("sizes to try");
+        let publisher = cover.publisher.as_deref().map(str::trim);
+        let credit: Vec<String> = cover
+            .year
+            .map(|year| year.to_string())
+            .into_iter()
+            .chain(
+                publisher
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_uppercase),
+            )
+            .collect();
+        let last = if credit.is_empty() { 276.0 } else { 250.0 };
+        let first = last - (title.lines().max(1) - 1) as f32 * line;
+        // The picture fades out over 40 above F, 10 above the top of the title's capitals.
+        let fade = (first - 0.7 * size - 10.0).min(204.0);
+
+        let mut picture = Bitmap::new(width, (204.0 * grid).round() as u32);
+        let shot = screenshot.is_some();
+        match screenshot {
             Some(image) => {
-                let shot = (height as f32 * 0.6).round() as u32;
-                let part = Area::centred(
+                let area = Area::centred(
                     image.width(),
                     image.height(),
-                    f64::from(width) / f64::from(shot),
+                    f64::from(width) / f64::from(picture.height),
                 );
-                let mut pixels = image.decode(part, width, shot, Filter::Sharp)?;
-                pixels.flatten(SURFACE);
-                bitmap.draw(&pixels, 0, 0);
-                (shot, height - shot, 192.0, 2)
+                // Screenshots of Amiga size keep their pixels; larger ones are photos or scans.
+                let filter = if image.width() <= 400 {
+                    Filter::Sharp
+                } else {
+                    Filter::Smooth
+                };
+                picture.draw(&image.decode(area, width, picture.height, filter)?, 0, 0);
             }
-            None => {
-                let inset = (10.0 * unit).round() as u32;
-                let mut frame =
-                    Shape::Ring(1.5 * unit).draw(width - 2 * inset, height - 2 * inset, 3.0 * unit);
-                frame.tint(Colour::rgba(0x70, 0x75, 0x8A, 153));
-                bitmap.draw(&frame, inset as i32, inset as i32);
-                (0, height, 172.0, 4)
-            }
+            None => Motif::of(hash).draw(&mut picture, &palette, hash & 1 << 16 != 0, grid),
+        }
+        picture.mask_rows(|y| (fade - (y + 0.5) / grid) / 40.0);
+        bitmap.draw(&picture, 0, 0);
+        bitmap.fade_rows(0, (60.0 * grid).round() as u32, Colour::BLACK, 0.4, 0.0);
+
+        // Small print and title, placed by their baselines; the label ends before the badge at 186.
+        let place = |layout: &TextLayout, baseline: f32| {
+            let (left, _) = layout.origin();
+            (
+                (18.0 * grid).round() as i32 - left as i32,
+                (baseline * grid).round() as i32 - layout.baseline() as i32,
+            )
         };
-        // display-m in `text`; the line boxes are centred, the ink may reach out of them.
-        let style = TextStyle::new(Face::Title, 36.0, 42.0).scaled(unit);
-        let fit = Fit {
-            width: text_width * unit,
-            lines,
-            shrink: Vec::new(),
-            align: Align::Centre,
-        };
-        let layout = TextLayout::new(fonts, title, style, &fit);
-        let lines_height = (layout.lines() as f32 * style.line).round() as i32;
-        let x = (width as i32 - layout.width() as i32) / 2;
-        let y = top as i32 + (area as i32 - lines_height) / 2 - layout.origin().1 as i32;
-        layout.draw(&mut bitmap, x, y, Colour::rgb(0xEB, 0xEB, 0xEB));
-        let ambient = bitmap.ambient();
+        if let Some(label) = &cover.label {
+            let style = TextStyle::new(Face::SemiBold, 12.0, 16.0)
+                .spaced(1.2)
+                .scaled(grid);
+            let fit = Fit {
+                width: 160.0 * grid,
+                lines: 1,
+                ..Fit::default()
+            };
+            let layout = TextLayout::new(fonts, &label.to_uppercase(), style, &fit);
+            let (x, y) = place(&layout, 32.0);
+            layout.draw(&mut bitmap, x, y, SMALL_PRINT);
+        }
+        let (x, y) = place(&title, first);
+        title.draw(&mut bitmap, x, y, TEXT);
+        if !credit.is_empty() {
+            bitmap.fill_rect(
+                18.0 * grid,
+                262.0 * grid,
+                24.0 * grid,
+                2.0 * grid,
+                palette.art,
+            );
+            let style = TextStyle::new(Face::SemiBold, 13.0, 16.0)
+                .spaced(0.8)
+                .scaled(grid);
+            let fit = Fit {
+                width: 204.0 * grid,
+                lines: 1,
+                ..Fit::default()
+            };
+            let layout = TextLayout::new(fonts, &credit.join(" · "), style, &fit);
+            let (x, y) = place(&layout, 284.0);
+            layout.draw(&mut bitmap, x, y, SMALL_PRINT);
+        }
+        let mut edge = Shape::Ring(grid).draw(width, height, 6.0 * self.scale());
+        edge.tint(Colour::rgba(255, 255, 255, 26));
+        bitmap.draw(&edge, 0, 0);
+        let ambient = if shot { bitmap.ambient() } else { palette.art };
         Ok(Thumb { bitmap, ambient })
+    }
+}
+
+/// What a generated cover says: the title and the small print around it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CoverFacts {
+    pub title: Arc<str>,
+    /// The id of the main genre in the genre tree ("shooter/shmup"); its first part gives the colours.
+    pub genre: Option<Arc<str>>,
+    /// Above the title: the name of the main genre, or the kind of an application, demo or disk
+    /// magazine.
+    pub label: Option<Arc<str>>,
+    pub year: Option<u16>,
+    pub publisher: Option<Arc<str>>,
+}
+
+impl CoverFacts {
+    /// Changes when generated covers change, so that cached ones are made again.
+    pub const VERSION: u8 = 2;
+}
+
+/// The colours of a generated cover.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Palette {
+    /// The background from the top to the bottom.
+    top: Colour,
+    bottom: Colour,
+    /// The motif and the rule above the credit.
+    art: Colour,
+    /// The shadow of the planet.
+    shade: Colour,
+}
+
+impl Palette {
+    /// The hue of the genre, turned by up to 12° by the title's `hash`; for an unknown genre a hue
+    /// of the hash, a little greyer.
+    fn new(genre: Option<&str>, hash: u32) -> Palette {
+        const HUES: [(&str, f32); 15] = [
+            ("shooter", 0.0),
+            ("action-adventure", 18.0),
+            ("racing", 36.0),
+            ("educational", 54.0),
+            ("strategy", 84.0),
+            ("sports", 125.0),
+            ("adventure", 158.0),
+            ("puzzle", 178.0),
+            ("platform", 198.0),
+            ("simulation", 218.0),
+            ("other", 238.0),
+            ("rpg", 262.0),
+            ("arcade", 286.0),
+            ("board", 312.0),
+            ("fighting", 338.0),
+        ];
+        let main = genre.and_then(|genre| genre.split('/').next());
+        let (hue, grey) = match HUES.iter().find(|(id, _)| Some(*id) == main) {
+            Some((_, hue)) => (hue + ((hash >> 8) % 5) as f32 * 6.0 - 12.0, 1.0),
+            None => (((hash >> 20) % 360) as f32, 0.8),
+        };
+        let hsl = |turn: f32, saturation: f32, lightness: f32| {
+            Colour::hsl(hue + turn, saturation * grey, lightness)
+        };
+        Palette {
+            top: hsl(0.0, 0.5, 0.34),
+            bottom: hsl(-24.0, 0.5, 0.13),
+            art: hsl(28.0, 0.72, 0.6),
+            shade: hsl(-40.0, 0.6, 0.3),
+        }
+    }
+}
+
+/// The picture of a generated cover without a screenshot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Motif {
+    /// A setting sun cut by gaps.
+    Sun,
+    /// A planet with its shadow and two moons.
+    Planet,
+    /// Three rings around a point at the left.
+    Rings,
+    /// Four bars, widening downwards.
+    Bars,
+}
+
+impl Motif {
+    fn of(hash: u32) -> Motif {
+        [Motif::Sun, Motif::Planet, Motif::Rings, Motif::Bars][hash as usize % 4]
+    }
+
+    /// Draws the motif on the picture, which is 240 grid units wide, `grid` pixels each.
+    fn draw(self, picture: &mut Bitmap, palette: &Palette, mirrored: bool, grid: f32) {
+        let x = |x: f32| (if mirrored { 240.0 - x } else { x }) * grid;
+        let faded = |colour: Colour, opacity: f32| Colour {
+            a: (opacity * 255.0).round() as u8,
+            ..colour
+        };
+        match self {
+            Motif::Sun => {
+                const GAPS: [(f32, f32); 4] = [
+                    (112.0, 116.0),
+                    (126.0, 132.0),
+                    (142.0, 150.0),
+                    (160.0, 170.0),
+                ];
+                picture.fill_circle((x(120.0), 104.0 * grid), 76.0 * grid, None, palette.art);
+                picture.mask_rows(|y| {
+                    let (top, bottom) = (y / grid, (y + 1.0) / grid);
+                    let gaps: f32 = GAPS
+                        .iter()
+                        .map(|&(from, to)| (bottom.min(to) - top.max(from)).max(0.0))
+                        .sum();
+                    1.0 - gaps * grid
+                });
+            }
+            Motif::Planet => {
+                let discs = [
+                    (104.0, 100.0, 78.0, palette.art),
+                    (84.0, 82.0, 78.0, faded(palette.shade, 0.4)),
+                    (204.0, 140.0, 9.0, faded(TEXT, 0.85)),
+                    (214.0, 90.0, 3.5, faded(TEXT, 0.7)),
+                ];
+                for (left, top, radius, colour) in discs {
+                    picture.fill_circle((x(left), top * grid), radius * grid, None, colour);
+                }
+            }
+            Motif::Rings => {
+                for (radius, opacity) in [(44.0, 0.9), (84.0, 0.6), (124.0, 0.35)] {
+                    let colour = faded(palette.art, opacity);
+                    picture.fill_circle(
+                        (x(72.0), 150.0 * grid),
+                        radius * grid,
+                        Some(12.0 * grid),
+                        colour,
+                    );
+                }
+            }
+            Motif::Bars => {
+                let bars = [
+                    (40.0, 60.0, 12.0, 1.0),
+                    (62.0, 108.0, 14.0, 0.8),
+                    (86.0, 160.0, 16.0, 0.6),
+                    (112.0, 216.0, 18.0, 0.4),
+                ];
+                for (top, width, height, opacity) in bars {
+                    let colour = faded(palette.art, opacity);
+                    let left = (120.0 - width / 2.0) * grid;
+                    picture.fill_rect(left, top * grid, width * grid, height * grid, colour);
+                }
+            }
+        }
     }
 }
 
@@ -458,10 +700,10 @@ mod tests {
         );
     }
 
-    /// The bounding box of the light title pixels: left, top, right, bottom (exclusive).
-    fn title_ink(bitmap: &Bitmap) -> (u32, u32, u32, u32) {
+    /// The bounding box of the light text pixels in `rows`: left, top, right, bottom (exclusive).
+    fn ink(bitmap: &Bitmap, rows: std::ops::Range<u32>) -> (u32, u32, u32, u32) {
         let mut ink = (u32::MAX, u32::MAX, 0, 0);
-        for y in 0..bitmap.height {
+        for y in rows {
             for x in 0..bitmap.width {
                 if bitmap.pixel(x, y)[..3].iter().all(|&v| v > 160) {
                     ink = (
@@ -476,60 +718,240 @@ mod tests {
         ink
     }
 
+    fn facts(
+        title: &str,
+        genre: Option<&str>,
+        year: Option<u16>,
+        publisher: Option<&str>,
+    ) -> CoverFacts {
+        CoverFacts {
+            title: title.into(),
+            genre: genre.map(Into::into),
+            label: genre.map(|genre| genre.to_uppercase().into()),
+            year,
+            publisher: publisher.map(Into::into),
+        }
+    }
+
+    const SIZES: [ThumbSize; 3] = [ThumbSize::S160, ThumbSize::S240, ThumbSize::S480];
+    const NIGHT: Colour = Colour::rgb(20, 24, 70);
+
+    /// A dark screenshot of one colour, so that the light pixels are the words.
+    fn night() -> Vec<u8> {
+        png(320, 256, NIGHT, (0, NIGHT))
+    }
+
     #[test]
-    fn generated_cover_without_an_image_centres_the_title_in_a_frame() {
+    fn generated_covers_have_the_size_of_the_thumbnail_and_are_opaque() {
         let fonts = crate::text::test_fonts();
-        let thumb = ThumbSize::S240
-            .generated(None, "Orbit Kings", fonts)
-            .unwrap()
-            .bitmap;
-        assert_eq!((thumb.width, thumb.height), (240, 300));
-        let (left, top, right, bottom) = title_ink(&thumb);
-        assert!(((left + right) / 2).abs_diff(120) <= 3, "{left} {right}");
-        assert!(((top + bottom) / 2).abs_diff(150) <= 12, "{top} {bottom}");
-        assert!(bottom - top < 120 && right - left < 191);
-        // The frame 11 pixels in is lighter than the plate around it.
-        assert!(thumb.pixel(120, 11)[0] > thumb.pixel(120, 6)[0] + 20);
-        assert!(thumb.pixel(120, 288)[0] > thumb.pixel(120, 294)[0] + 20);
-        // The plate darkens from top to bottom.
-        assert!(thumb.pixel(120, 30)[0] > thumb.pixel(120, 270)[0]);
-        assert!(thumb.pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
-        // A long title takes at most four lines and stays inside the frame.
-        let long = "The Ultimate Collection of Very Long Titles That Never End on One Cover";
-        let thumb = ThumbSize::S240.generated(None, long, fonts).unwrap().bitmap;
-        let (left, top, right, bottom) = title_ink(&thumb);
-        assert!(left > 11 && top > 11 && right < 229 && bottom < 289);
+        let shot = night();
+        let cover = facts(
+            "Nebula Run",
+            Some("shooter"),
+            Some(1991),
+            Some("Orbit Works"),
+        );
+        for size in SIZES {
+            for screenshot in [None, Some(&shot)] {
+                let image = screenshot.map(|bytes| Image::read(bytes).unwrap());
+                let thumb = size.generated(image, &cover, fonts).unwrap().bitmap;
+                assert_eq!((thumb.width, thumb.height), (size.width(), size.height()));
+                assert!(thumb.pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+            }
+        }
+        let damaged = &shot[..shot.len() / 3];
         assert!(
-            bottom - top > 3 * 42 && bottom - top < 5 * 47,
-            "{top} {bottom}"
+            Image::read(damaged)
+                .and_then(|image| ThumbSize::S160.generated(Some(image), &cover, fonts))
+                .is_err()
         );
     }
 
     #[test]
-    fn generated_cover_with_a_screenshot_has_it_on_top_and_the_title_below() {
+    fn generated_covers_are_the_same_every_time() {
         let fonts = crate::text::test_fonts();
-        let size = ThumbSize::S160;
-        let shot = png(320, 256, BLUE, (0, BLUE));
-        let title = "Turrican II: The Final Fight and More";
-        let thumb = size
-            .generated(Some(Image::read(&shot).unwrap()), title, fonts)
-            .unwrap();
-        assert!(near(thumb.bitmap.pixel(80, 0), [30, 40, 210], 0));
-        assert!(near(thumb.bitmap.pixel(0, 119), [30, 40, 210], 0));
-        assert!(!near(thumb.bitmap.pixel(0, 120), [30, 40, 210], 20));
-        // Two lines at most, in the middle of rows 120 to 199.
-        let (_, top, _, bottom) = title_ink(&thumb.bitmap);
-        assert!(
-            top > 120 && bottom < 200 && bottom - top < 3 * 31,
-            "{top} {bottom}"
+        let cover = facts("Solar Sails", Some("platform"), Some(1989), Some("Kestrel"));
+        let make = |cover: &CoverFacts| ThumbSize::S240.generated(None, cover, fonts).unwrap();
+        assert_eq!(make(&cover), make(&cover));
+        let shot = night();
+        let with_shot = |cover: &CoverFacts| {
+            ThumbSize::S160
+                .generated(Some(Image::read(&shot).unwrap()), cover, fonts)
+                .unwrap()
+        };
+        assert_eq!(with_shot(&cover), with_shot(&cover));
+        // Another title or another year is another cover.
+        let other = CoverFacts {
+            title: "Solar Wind".into(),
+            ..cover.clone()
+        };
+        assert_ne!(make(&cover).bitmap, make(&other).bitmap);
+        let later = CoverFacts {
+            year: Some(1990),
+            ..cover.clone()
+        };
+        assert_ne!(make(&cover).bitmap, make(&later).bitmap);
+    }
+
+    #[test]
+    fn colours_come_from_the_genre_and_the_title() {
+        let hash = |title: &str| {
+            title.bytes().fold(0x811C_9DC5_u32, |hash, byte| {
+                (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+            })
+        };
+        // The examples of the design.
+        let top = |genre, title| Palette::new(genre, hash(title)).top;
+        assert_eq!(
+            top(Some("shooter"), "nebula run"),
+            Colour::rgb(0x82, 0x2B, 0x2B)
         );
-        assert!(((top + bottom) / 2).abs_diff(160) <= 10, "{top} {bottom}");
-        assert!(thumb.ambient.b > 150 && thumb.ambient.r < 60);
-        let damaged = &shot[..shot.len() / 3];
+        assert_eq!(
+            top(Some("platform"), "solar sails"),
+            Colour::rgb(0x2B, 0x68, 0x82)
+        );
+        assert_eq!(
+            top(Some("rpg"), "dungeon of ash"),
+            Colour::rgb(0x54, 0x2B, 0x82)
+        );
+        assert_eq!(top(None, "aardvarks"), Colour::rgb(0x78, 0x79, 0x34));
+        assert_eq!(
+            Palette::new(Some("shooter/shmup/vertical"), hash("nebula run")),
+            Palette::new(Some("shooter"), hash("nebula run"))
+        );
+        // A genre the table does not know counts as unknown.
+        assert_eq!(
+            Palette::new(Some("pinball-wizardry"), 7),
+            Palette::new(None, 7)
+        );
+        // Titles turn the genre's hue by at most 12°: sports (125°) stays green.
+        for title in [
+            "kick off",
+            "sensible soccer",
+            "speedball 2",
+            "pga tour golf",
+            "jahangir khan",
+        ] {
+            let Palette {
+                top, bottom, art, ..
+            } = Palette::new(Some("sports"), hash(title));
+            for colour in [top, art] {
+                assert!(
+                    colour.g > colour.r && colour.g > colour.b,
+                    "{title}: {colour:?}"
+                );
+            }
+            assert!(bottom.g < 60 && art.g > 180, "{title}");
+        }
+
+        let fonts = crate::text::test_fonts();
+        let cover = facts(
+            "Nebula Run",
+            Some("shooter"),
+            Some(1991),
+            Some("Orbit Works"),
+        );
+        let palette = Palette::new(Some("shooter"), hash("nebula run"));
+        let thumb = ThumbSize::S240.generated(None, &cover, fonts).unwrap();
+        assert_eq!(thumb.ambient, palette.art);
+        // Bars (motif 3) in art at the top; the background goes to the bottom colour.
+        assert!(near(
+            thumb.bitmap.pixel(120, 46),
+            [palette.art.r, palette.art.g, palette.art.b],
+            30
+        ));
+        let [r, g, b, _] = thumb.bitmap.pixel(236, 290);
         assert!(
-            Image::read(damaged)
-                .and_then(|image| size.generated(Some(image), title, fonts))
-                .is_err()
+            r.abs_diff(palette.bottom.r) < 12
+                && g.abs_diff(palette.bottom.g) < 12
+                && b.abs_diff(palette.bottom.b) < 12
+        );
+        assert!(thumb.bitmap.pixel(236, 150)[0] > thumb.bitmap.pixel(236, 290)[0]);
+    }
+
+    #[test]
+    fn a_screenshot_fills_the_top_and_fades_above_the_title() {
+        let fonts = crate::text::test_fonts();
+        let cover = facts(
+            "Nebula Run",
+            Some("shooter"),
+            Some(1991),
+            Some("Orbit Works"),
+        );
+        let shot = png(320, 256, BLUE, (0, BLUE));
+        let thumb = ThumbSize::S240
+            .generated(Some(Image::read(&shot).unwrap()), &cover, fonts)
+            .unwrap();
+        // Two lines of 52 end at 250: opaque to 117, gone at 157; the top is shaded.
+        assert!(near(thumb.bitmap.pixel(120, 80), [30, 40, 210], 2));
+        assert!(near(thumb.bitmap.pixel(230, 115), [30, 40, 210], 4));
+        assert!(!near(thumb.bitmap.pixel(230, 158), [30, 40, 210], 60));
+        assert!(thumb.bitmap.pixel(120, 2)[2] < 150);
+        assert!(thumb.ambient.b > 150 && thumb.ambient.r < 60);
+    }
+
+    #[test]
+    fn words_fit_their_places_and_keep_the_badge_corner_free() {
+        let fonts = crate::text::test_fonts();
+        let shot = night();
+        let long = "The Incredibly Long Journey of Captain Quillfeather and the Clockwork Compass";
+        let covers = [
+            facts(
+                long,
+                Some("board, cards and casino"),
+                Some(1990),
+                Some("Blue Meridian Interactive Entertainment"),
+            ),
+            facts(
+                "Supercalifragilisticexpialidocious",
+                Some("rpg"),
+                None,
+                Some("Tallow"),
+            ),
+            facts("Zeta", Some("puzzle"), None, None),
+            facts("Nebula Run", None, Some(1991), None),
+        ];
+        for size in SIZES {
+            let grid = size.width() as f32 / 240.0;
+            let at = |units: f32| (units * grid).round() as u32;
+            for cover in &covers {
+                let image = Image::read(&shot).unwrap();
+                let thumb = size.generated(Some(image), cover, fonts).unwrap().bitmap;
+                let all = ink(&thumb, 0..thumb.height);
+                assert!(
+                    all.0 + 1 >= at(18.0) && all.2 <= at(222.0) + 1,
+                    "{size:?} {cover:?}: {all:?}"
+                );
+                // Nothing in the badge's corner; the label ends before it.
+                let badge = (at(186.0)..at(231.0), at(9.0)..at(53.0));
+                assert!(
+                    badge
+                        .1
+                        .clone()
+                        .all(|y| badge.0.clone().all(|x| thumb.pixel(x, y)[0] < 160)),
+                    "{size:?} {cover:?}"
+                );
+                let label = ink(&thumb, 0..at(60.0));
+                assert_eq!(label.0 == u32::MAX, cover.label.is_none());
+                assert!(label.2 <= at(186.0), "{size:?} {cover:?}: {label:?}");
+                // The title stays between the picture and the credit, the credit above the edge.
+                let title = ink(&thumb, at(60.0)..at(256.0));
+                assert!(
+                    title.1 >= at(140.0) && title.3 <= at(256.0),
+                    "{size:?} {cover:?}: {title:?}"
+                );
+                assert!(all.3 <= at(292.0), "{size:?} {cover:?}: {all:?}");
+            }
+        }
+        // A short title in the largest size, at the bottom without a credit: capitals of 0.7 × 52.
+        let thumb = ThumbSize::S240
+            .generated(Some(Image::read(&shot).unwrap()), &covers[2], fonts)
+            .unwrap()
+            .bitmap;
+        let (_, top, _, bottom) = ink(&thumb, 60..300);
+        assert!(
+            bottom.abs_diff(276) <= 2 && (bottom - top).abs_diff(36) <= 3,
+            "{top} {bottom}"
         );
     }
 }

@@ -1,7 +1,9 @@
 //! Rounded mask, rings, glow, fills and gradients: white with alpha, so the UI tints them. They
 //! are made once at start at the display's scale; their sizes come from the caller in pixels.
+//! Also discs, rings and rectangles drawn in colour at any place (generated covers).
 
-use crate::Bitmap;
+use crate::colour::mul;
+use crate::{Bitmap, Colour};
 
 /// What is drawn of a rounded rectangle.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,6 +94,62 @@ impl Bitmap {
                 let i = (y * width + x) as usize * 4;
                 for value in &mut self.pixels[i..i + 4] {
                     *value = crate::colour::mul((*value).into(), alpha);
+                }
+            }
+        }
+    }
+
+    /// Draws a disc of `radius` around `centre` in `colour`, or with `line` a ring of that width
+    /// centred on the radius; with smooth edges, in pixels.
+    pub fn fill_circle(
+        &mut self,
+        centre: (f32, f32),
+        radius: f32,
+        line: Option<f32>,
+        colour: Colour,
+    ) {
+        let reach = radius + line.unwrap_or(0.0) / 2.0 + 1.0;
+        let (x, y) = centre;
+        let bounds = [x - reach, y - reach, x + reach, y + reach];
+        self.fill_where(bounds, colour, |left, top| {
+            let distance = (left + 0.5 - x).hypot(top + 0.5 - y);
+            match line {
+                None => radius + 0.5 - distance,
+                Some(line) => line / 2.0 + 0.5 - (distance - radius).abs(),
+            }
+        });
+    }
+
+    /// Draws a rectangle in `colour`; a pixel on its edge gets the part of it that is inside.
+    pub fn fill_rect(&mut self, left: f32, top: f32, width: f32, height: f32, colour: Colour) {
+        let overlap = |start: f32, length: f32, at: f32| {
+            ((start + length).min(at + 1.0) - start.max(at)).clamp(0.0, 1.0)
+        };
+        let bounds = [left, top, left + width, top + height];
+        self.fill_where(bounds, colour, |x, y| {
+            overlap(left, width, x) * overlap(top, height, y)
+        });
+    }
+
+    /// Blends `colour` over the pixels within `bounds` (left, top, right, bottom), each by
+    /// `coverage(x, y)` of the pixel at `x`, `y` (0 to 1).
+    fn fill_where(&mut self, bounds: [f32; 4], colour: Colour, coverage: impl Fn(f32, f32) -> f32) {
+        let span = |from: f32, to: f32, end: u32| {
+            (from.floor().max(0.0) as u32).min(end)..(to.ceil().max(0.0) as u32).min(end)
+        };
+        let colour = colour.premultiplied().map(u32::from);
+        let width = self.width;
+        for y in span(bounds[1], bounds[3], self.height) {
+            for x in span(bounds[0], bounds[2], width) {
+                let amount = (coverage(x as f32, y as f32).clamp(0.0, 1.0) * 255.0).round() as u32;
+                if amount == 0 {
+                    continue;
+                }
+                let source = colour.map(|value| mul(value, amount));
+                let rest = 255 - u32::from(source[3]);
+                let i = (y * width + x) as usize * 4;
+                for (target, value) in self.pixels[i..i + 4].iter_mut().zip(source) {
+                    *target = value.saturating_add(mul((*target).into(), rest));
                 }
             }
         }
@@ -196,6 +254,37 @@ mod tests {
         assert!(edge[3] > 0 && edge[3] < 255 && edge[1] <= edge[3]);
         let mut tiny = Bitmap::filled(3, 1, colour);
         tiny.round_corners(6.0);
+    }
+
+    #[test]
+    fn circles_and_rectangles_in_colour() {
+        let red = Colour::rgb(200, 20, 20);
+        let mut bitmap = Bitmap::filled(40, 40, Colour::BLACK);
+        bitmap.fill_circle((20.0, 20.0), 9.5, None, red);
+        assert_eq!(bitmap.pixel(20, 20), red.premultiplied());
+        assert_eq!(bitmap.pixel(20, 8), [0, 0, 0, 255]);
+        let edge = bitmap.pixel(20, 10)[0];
+        assert!(edge > 60 && edge < 160, "{edge}");
+        // A ring 4 wide on radius 10 at 50 %: inside and outside stay.
+        let mut ring = Bitmap::new(40, 40);
+        ring.fill_circle(
+            (20.0, 20.0),
+            10.0,
+            Some(4.0),
+            Colour::rgba(255, 255, 255, 128),
+        );
+        assert_eq!(ring.pixel(20, 20), [0; 4]);
+        assert_eq!(ring.pixel(20, 10)[3], 128);
+        assert_eq!(ring.pixel(20, 7), [0; 4]);
+        // Half a pixel of a rectangle covers half of it; it is clipped to the bitmap.
+        let mut rect = Bitmap::new(10, 10);
+        rect.fill_rect(2.5, -3.0, 4.0, 5.0, Colour::WHITE);
+        assert_eq!(rect.pixel(3, 0), [255; 4]);
+        assert_eq!(rect.pixel(2, 1)[3], 128);
+        assert_eq!(rect.pixel(6, 1)[3], 128);
+        assert_eq!(rect.pixel(3, 2), [0; 4]);
+        rect.fill_rect(8.0, 8.0, 20.0, 20.0, Colour::WHITE);
+        assert_eq!(rect.pixel(9, 9), [255; 4]);
     }
 
     #[test]

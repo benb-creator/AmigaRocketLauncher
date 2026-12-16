@@ -22,6 +22,23 @@ impl Colour {
         Colour { r, g, b, a: 255 }
     }
 
+    /// An opaque colour of `hue` (degrees, any number), `saturation` and `lightness` (0 to 1), as CSS `hsl()`.
+    pub fn hsl(hue: f32, saturation: f32, lightness: f32) -> Colour {
+        let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
+        let sector = hue.rem_euclid(360.0) / 60.0;
+        let second = chroma * (1.0 - (sector % 2.0 - 1.0).abs());
+        let (r, g, b) = match sector as u32 {
+            0 => (chroma, second, 0.0),
+            1 => (second, chroma, 0.0),
+            2 => (0.0, chroma, second),
+            3 => (0.0, second, chroma),
+            4 => (second, 0.0, chroma),
+            _ => (chroma, 0.0, second),
+        };
+        let channel = |value: f32| ((value + lightness - chroma / 2.0) * 255.0).round() as u8;
+        Colour::rgb(channel(r), channel(g), channel(b))
+    }
+
     /// The colour as the four bytes of a `Bitmap` pixel.
     pub fn premultiplied(self) -> [u8; 4] {
         let a = u32::from(self.a);
@@ -112,6 +129,15 @@ mod tests {
 
     fn near(a: Colour, b: Colour) -> bool {
         a.r.abs_diff(b.r) <= 2 && a.g.abs_diff(b.g) <= 2 && a.b.abs_diff(b.b) <= 2 && a.a == b.a
+    }
+
+    #[test]
+    fn hsl_as_css() {
+        assert_eq!(Colour::hsl(0.0, 0.5, 0.34), Colour::rgb(0x82, 0x2B, 0x2B));
+        assert_eq!(Colour::hsl(198.0, 0.5, 0.34), Colour::rgb(0x2B, 0x68, 0x82));
+        assert_eq!(Colour::hsl(-24.0, 0.5, 0.13), Colour::hsl(336.0, 0.5, 0.13));
+        assert_eq!(Colour::hsl(120.0, 1.0, 0.5), Colour::rgb(0, 255, 0));
+        assert_eq!(Colour::hsl(77.0, 0.0, 1.0), Colour::WHITE);
     }
 
     #[test]

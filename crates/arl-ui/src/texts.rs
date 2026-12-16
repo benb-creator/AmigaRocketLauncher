@@ -136,6 +136,10 @@ words! {
     Applications => "Applications",
     Demos => "Demos",
     DiskMagazines => "Disk magazines",
+    // Above the title of a generated cover.
+    Application => "Application",
+    Demo => "Demo",
+    DiskMagazine => "Disk magazine",
     LanguageCs => "Czech",
     LanguageDa => "Danish",
     LanguageDe => "German",

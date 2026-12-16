@@ -10,6 +10,7 @@ use arl_model::{CoverKind, Game};
 
 use super::{Direction, Widget};
 use crate::anim::{Animation, Target, Timeline};
+use crate::screen::library::Captions;
 use crate::text::{CrossFade, Label, Picture, Stage};
 use crate::texture::{ImagePriority, ImageRequest, ImageSource, ImageState};
 use crate::theme::{self, FOCUS_SCALE, GLOW_WIDTH, TILE_HEIGHT, TILE_WIDTH};
@@ -32,9 +33,9 @@ pub enum Face {
 }
 
 impl Face {
-    /// The cover of a game: its box front or other image, else one generated from its title and
-    /// screenshot.
-    pub fn game(game: &Game) -> Face {
+    /// The cover of a game: its box front or other image, else one generated from its title,
+    /// genre, year, publisher and screenshot.
+    pub fn game(game: &Game, captions: &Captions) -> Face {
         let cover = game.cover();
         Face::Cover(match cover.image {
             Some(path) if matches!(cover.kind, CoverKind::BoxFront | CoverKind::OtherImage) => {
@@ -44,7 +45,7 @@ impl Face {
                 }
             }
             image => ImageSource::Generated {
-                title: game.title(),
+                cover: captions.cover(game),
                 image: image.filter(|_| cover.kind == CoverKind::Screenshot),
             },
         })
@@ -677,6 +678,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use arl_core::Motion;
+    use arl_media::CoverFacts;
 
     use super::*;
     use crate::texture::tests::Kit;
@@ -757,7 +759,10 @@ mod tests {
             tile.glow,
             tile.look,
             Face::Cover(ImageSource::Generated {
-                title: "Solar Sails".into(),
+                cover: CoverFacts {
+                    title: "Solar Sails".into(),
+                    ..CoverFacts::default()
+                },
                 image: None,
             }),
             Some(ImagePriority::Visible),
