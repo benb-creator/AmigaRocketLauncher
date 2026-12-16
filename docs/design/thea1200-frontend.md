@@ -523,3 +523,18 @@ Probe 2 (B §7) asked whether a floppy change with a restart works on the device
 | 14 | Does the Boot mode setting last, and how long does the device take from power-on to the hook? | B11 | Not ARL's time; 1.5 counts from the start of `arl` |
 | 15 | RGL's WHDLoad package: its WHDLoad version, and whether its copy runs outside RGL's booter (A §8.7, B §10.7) | Not needed: ARL brings WHDLoad and Kickstarts | RGL's package is used for Kickstarts when it is on the stick |
 | 16 | Tabs: `ux.md` 2.2 names All games · Recent · Genres · Folders · Favourites · More; another order or other words there change only what R05 writes | `ux.md` | The front end shows what the catalog lists |
+
+## Appendix A. Changes made while building
+
+What the tasks of section 7 did differently from this design, or added to it.
+
+| Task | Change | Why |
+|---|---|---|
+| B01 | The toolchain is in `/workspace/arl-cache/amiga-gcc/` (`current` → `16.2-rc28`), installed by `tools/amiga-toolchain.sh`. v16.2-rc28 is still the newest release on 2026-12-16; tarball SHA-256 `2aebb27d…6b36348`, as published on the release | One script for this machine, other machines and a later CI |
+| B01 | The release's Linux programs need glibc 2.38; this machine has 2.36. The script points them at Debian 13's glibc in a folder of its own (patchelf) when the compiler does not run as it is | No system-wide install; building the toolchain takes 15–25 minutes |
+| B01 | `src/cli.c` holds the commands without graphics (`version`, later `list`, `bench`); `main.c` only hands over to it | So the commands are tested on Linux; `main.c` is AmigaOS only (5.1) |
+| B01 | `File` and the clock are picked when linking (`sys/` or `host/`), not through a table of functions | A build has exactly one of each; tests use real folders |
+| B01 | `Mem` is an object, handed to whatever allocates, with a limit | No global state (5.2); tests make allocations fail on purpose |
+| B01 | `base/clock.h` has `clock_open`/`clock_close`: the AmigaOS clock reads timer.device's E-clock | `clock_ms` needs the device base |
+| B01 | The host build adds `-no-pie` | GCC 12's sanitizers otherwise loop on SEGV in about one start of three on this kernel |
+| B01 | A unit test is any `void test_<name>(void)` at the start of a line in `tests/unit/*.c`; the Makefile lists them | No list to edit when a task adds tests |

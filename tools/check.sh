@@ -30,3 +30,8 @@ else
 fi
 
 nice -n 10 cargo test "${scope[@]}"
+
+# The THEA1200 front end in C: its unit tests on Linux, with sanitizers (a few seconds).
+if [ $# -eq 0 ]; then
+    nice -n 10 make -s -C amiga test
+fi
