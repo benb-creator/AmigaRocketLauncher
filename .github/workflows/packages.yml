@@ -96,10 +96,19 @@ jobs:
           smoke/amiga-rocket-launcher/arl --version
           smoke/amiga-rocket-launcher/arl --home "$(mktemp -d)" --verbose list
           smoke/amiga-rocket-launcher/emulator/amiberry --dump-paths | grep "^data_dir=$PWD/smoke/amiga-rocket-launcher/emulator/"
+      # The portable tar.gz in its own artifact, so that it downloads separately.
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: arl-linux-${{ matrix.kind }}-${{ matrix.dist }}-${{ matrix.arch }}
-          path: dist/*
+          path: |
+            dist/*
+            !dist/*-portable.tar.gz
+      - uses: actions/upload-artifact@v7.0.2
+        if: matrix.kind == 'tar'
+        with:
+          name: arl-linux-${{ matrix.kind }}-${{ matrix.dist }}-${{ matrix.arch }}-portable
+          path: dist/*-portable.tar.gz
+          if-no-files-found: error
 
   # Arch Linux and Manjaro. Arch's official container image is x86_64 only, so aarch64 (Arch Linux ARM, Manjaro ARM) is
   # not built here. makepkg (base-devel) runs as nobody (tools/package.py).
