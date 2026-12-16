@@ -102,15 +102,23 @@ impl Classifier for RecentlyAddedClassifier {
     }
 }
 
-/// The genre tree of `metadata.md` 3.3: a game under its primary genre only; "other" without one.
+/// The genre tree of `metadata.md` 3.3: a game under its primary genre only; a game without one
+/// under "Genre not known", apart from "Other", which holds the games no genre fits.
 pub struct GenreClassifier;
+
+impl GenreClassifier {
+    /// The node of games without a genre, after all genres.
+    pub const UNKNOWN: &'static str = "unknown";
+}
 
 impl Classifier for GenreClassifier {
     fn place(&self, game: &Rc<Game>) -> Vec<(CategoryPath, Entry)> {
         if game.kind() != Kind::Game {
             return Vec::new();
         }
-        let genre = game.genre().unwrap_or_else(|| GenreId("other".into()));
+        let genre = game
+            .genre()
+            .unwrap_or_else(|| GenreId(GenreClassifier::UNKNOWN.into()));
         let ends = genre
             .0
             .match_indices('/')
@@ -136,7 +144,7 @@ impl Classifier for GenreClassifier {
     /// The order of the tree; genres it does not know follow, by id.
     fn order(&self, a: &CategoryName, b: &CategoryName) -> Ordering {
         /// The genre ids of `metadata.md` 3.3 and 3.4 in the order of the tree, depth first.
-        const ORDER: [&str; 67] = [
+        const ORDER: [&str; 68] = [
             "platform",
             "platform/jump-and-run",
             "platform/action",
@@ -204,6 +212,7 @@ impl Classifier for GenreClassifier {
             "board/cards-casino",
             "educational",
             "other",
+            GenreClassifier::UNKNOWN,
         ];
         let (CategoryName::Genre(a), CategoryName::Genre(b)) = (a, b) else {
             return Ordering::Equal;
@@ -619,7 +628,11 @@ mod tests {
             path.0[1].1,
             CategoryName::Genre(GenreId("shooter/shmup".into()))
         );
-        assert_eq!(paths(&GenreClassifier, &game(|_| {})), ["genre:other"]);
+        assert_eq!(
+            paths(&GenreClassifier, &game(|_| {})),
+            ["genre:unknown"],
+            "no genre is not Other"
+        );
         assert!(paths(&GenreClassifier, &game(|row| row.kind = Kind::Demo)).is_empty());
         assert!(GenreClassifier.affected_by(&GameChange::Genre));
         assert!(
@@ -631,10 +644,11 @@ mod tests {
         let order = |a: &str, b: &str| GenreClassifier.order(&name(a), &name(b));
         assert_eq!(order("platform", "shooter"), Ordering::Less);
         assert_eq!(order("other", "educational"), Ordering::Greater);
+        assert_eq!(order("unknown", "other"), Ordering::Greater);
         assert_eq!(
-            order("made-up", "other"),
+            order("made-up", "unknown"),
             Ordering::Greater,
-            "unknown genres last"
+            "genres the tree does not know last"
         );
         assert_eq!(
             order("sports/football/action", "sports/football/management"),

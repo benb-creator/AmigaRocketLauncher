@@ -1038,7 +1038,7 @@ pub(crate) mod tests {
                 Entry::Category(node("platform")),
                 Entry::Category(node("shooter")),
                 Entry::Category(node("puzzle")),
-                Entry::Category(node("other")),
+                Entry::Category(node("unknown")),
             ]
         );
         browser.enter(&node("shooter"));

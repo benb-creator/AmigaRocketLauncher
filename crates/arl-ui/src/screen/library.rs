@@ -1174,7 +1174,7 @@ impl Captions {
     /// The name of one genre of the tree of `metadata.md` 3.3; for one it does not know, the last
     /// part of its id ("run-and-gun" → "Run and gun").
     pub fn genre(&self, genre: &GenreId) -> String {
-        const GENRES: [(&str, Word); 67] = [
+        const GENRES: [(&str, Word); 68] = [
             ("platform", Word::Platform),
             ("platform/jump-and-run", Word::JumpAndRun),
             ("platform/action", Word::ActionPlatform),
@@ -1242,6 +1242,7 @@ impl Captions {
             ("board/cards-casino", Word::CardsCasino),
             ("educational", Word::Educational),
             ("other", Word::Other),
+            ("unknown", Word::GenreNotKnown),
         ];
         if let Some((_, word)) = GENRES.iter().find(|(id, _)| **id == *genre.0) {
             return self.texts.get(*word).into();

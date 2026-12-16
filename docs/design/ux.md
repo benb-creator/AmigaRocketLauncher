@@ -188,7 +188,7 @@ The tabs choose the tree. The location line shows where in the tree the grid is,
 | Recently played | its tab, "Recent" | games by last start | – |
 | Favourites | its tab | games marked with the star | – |
 | Recently added | More | new on sticks and downloads, newest first | – |
-| Genres | its tab | genre tiles (15 main genres, see `metadata.md` 3.3) | genre › sub-genre › third level under large sub-genres. A game is listed under its primary genre only |
+| Genres | its tab | genre tiles (15 main genres, see `metadata.md` 3.3) | genre › sub-genre › third level under large sub-genres. A game is listed under its primary genre only; games without any genre last, under "Genre not known", apart from Other |
 | Folders | its tab | one tile per source: your game folders (by folder name, "Your folders" for several), each USB stick, each online source | source › folder › sub-folder … |
 | Years | More | decade tiles | decade › year |
 | Publishers | More | publisher tiles, A–Z | – |

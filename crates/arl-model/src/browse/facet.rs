@@ -44,12 +44,14 @@ pub enum FacetValue {
 }
 
 /// Genres nested like the genre tree: a game has its primary and secondary genres and the genres
-/// above them; without a primary genre it has "other", as in the tree.
+/// above them; without a primary genre it has "unknown", as in the tree.
 pub struct GenreFacet;
 
 impl Facet for GenreFacet {
     fn values(&self, game: &Game) -> Vec<FacetValue> {
-        let primary = game.genre().unwrap_or_else(|| GenreId("other".into()));
+        let primary = game
+            .genre()
+            .unwrap_or_else(|| GenreId(GenreClassifier::UNKNOWN.into()));
         let secondary = game.genres();
         let mut values = Vec::new();
         for genre in std::iter::once(&primary).chain(secondary.iter()) {
@@ -370,7 +372,7 @@ mod tests {
         assert!(GenreFacet.matches(&shmup, &[genre("puzzle"), genre("shooter/run-and-gun")]));
         assert!(!GenreFacet.matches(&shmup, &[genre("shooter/shmup/vertical")]));
         assert!(!GenreFacet.matches(&shmup, &[]));
-        assert_eq!(GenreFacet.values(&game(|_| {})), [genre("other")]);
+        assert_eq!(GenreFacet.values(&game(|_| {})), [genre("unknown")]);
 
         assert_eq!(
             GenreFacet.order(&genre("shooter"), &genre("shooter/shmup")),

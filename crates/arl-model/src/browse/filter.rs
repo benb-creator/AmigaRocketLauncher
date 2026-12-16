@@ -719,7 +719,7 @@ mod tests {
             [
                 (genre("shooter"), 1),
                 (genre("shooter/shmup"), 1),
-                (genre("other"), 1)
+                (genre("unknown"), 1)
             ]
         );
         assert_eq!(
@@ -737,7 +737,7 @@ mod tests {
             [
                 (genre("platform"), 1),
                 (genre("shooter"), 0),
-                (genre("other"), 1)
+                (genre("unknown"), 1)
             ],
             "the ticked value stays, the other leaves"
         );
@@ -764,7 +764,7 @@ mod tests {
 
         library.remove_variant(crate::VariantId(2));
         turn.flush();
-        assert_eq!(count(&filters, FilterId::Genre, &genre("other")), None);
+        assert_eq!(count(&filters, FilterId::Genre, &genre("unknown")), None);
         assert_recounted(&filters, &browser, &library);
     }
 

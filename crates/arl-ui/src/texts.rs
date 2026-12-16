@@ -231,6 +231,8 @@ words! {
     CardsCasino => "Cards and casino",
     Educational => "Educational and kids",
     Other => "Other",
+    /// The node of games without a genre.
+    GenreNotKnown => "Genre not known",
     // Details: chips and the source line (`ux.md` 2.5).
     OneDisk => "1 disk",
     /// A number of disks other than one.
