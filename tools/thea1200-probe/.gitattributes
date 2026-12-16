@@ -1,3 +1,2 @@
-ARL-Probe/Probe text eol=lf
+probe text eol=lf
 ARL-Probe/*.sh text eol=lf
-ARL-Probe/ARL-Probe.id text eol=lf

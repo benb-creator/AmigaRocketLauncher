@@ -1,0 +1,9 @@
+; ARL probe: runs Host-Tools and arl-probe.sh, results go to DH2:ARL-Probe/ ;
+FailAt 21 ;
+DH2:ARL-Probe/host-config >DH2:ARL-Probe/arl-config.txt get * ;
+Echo "host-config RC=$RC" ;
+DH2:ARL-Probe/host-run >DH2:ARL-Probe/arl-run.txt sh DH2:ARL-Probe/arl-probe.sh ;
+Echo "host-run RC=$RC" ;
+Wait 5 ;
+Type >DH2:ARL-Probe/arl-wb.txt S:Startup-Sequence ;
+Echo "Done. Switch off the THEA1200, then take out the stick." ;
