@@ -165,8 +165,9 @@ impl MediaPlace {
     }
 
     /// A file with the stem of `file` in this place or in `previous`, any extension; one found
-    /// only in `previous` is copied here (pictures of an online game move to its downloaded copy).
-    pub(crate) fn existing(&self, file: &Path, previous: Option<&Path>) -> Option<PathBuf> {
+    /// only in `previous` is copied here (pictures of an online game move to its downloaded copy),
+    /// which the flag tells.
+    pub(crate) fn existing(&self, file: &Path, previous: Option<&Path>) -> Option<(PathBuf, bool)> {
         let stem = file.file_stem()?.to_owned();
         let find = |folder: &Path| {
             fs::read_dir(folder).ok()?.flatten().find_map(|entry| {
@@ -179,7 +180,7 @@ impl MediaPlace {
             })
         };
         if let Some(found) = find(&self.folder) {
-            return Some(found);
+            return Some((found, false));
         }
         let found = find(previous.filter(|previous| *previous != self.folder)?)?;
         let target = self.folder.join(found.file_name()?);
@@ -187,7 +188,7 @@ impl MediaPlace {
             .and_then(|()| fs::copy(&found, &target))
             .inspect_err(|error| log::warn!("{} cannot be copied: {error}", found.display()))
             .ok()?;
-        Some(target)
+        Some((target, true))
     }
 
     /// The path of a picture as the Pegasus file beside the copy names it; none for a picture

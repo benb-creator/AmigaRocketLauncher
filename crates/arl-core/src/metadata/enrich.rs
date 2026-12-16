@@ -327,6 +327,7 @@ impl Shared {
             previous: order.previous.as_deref(),
             mode,
             failed,
+            written: Vec::new(),
         };
         let mut cover = match &merged.cover {
             Some(cover) => pictures
@@ -357,6 +358,9 @@ impl Shared {
         };
         let details = self.details(&merged, &images, &candidates);
         let mut entries = self.entries(&merged, &records, &cover, &images, &order.place);
+        entries.written = (pictures.written.iter())
+            .filter_map(|path| order.place.asset(path))
+            .collect();
         entries
             .texts
             .push(("x-arl-match", Entries::matched(&matched, choice.as_ref())));
@@ -556,6 +560,7 @@ impl Shared {
             ids: merged.ids.clone(),
             assets,
             fetched: None,
+            written: Vec::new(),
         }
     }
 }
@@ -569,6 +574,8 @@ struct Pictures<'a> {
     mode: Mode,
     /// A picture could not be fetched for a reason that may pass.
     failed: bool,
+    /// The pictures fetched or copied into the media place.
+    written: Vec<PathBuf>,
 }
 
 impl Pictures<'_> {
@@ -587,8 +594,11 @@ impl Pictures<'_> {
         };
         let file = self.place.file(kind, number, Pictures::extension(address));
         if self.mode != Mode::Refetch
-            && let Some(found) = self.place.existing(&file, self.previous)
+            && let Some((found, copied)) = self.place.existing(&file, self.previous)
         {
+            if copied {
+                self.written.push(found.clone());
+            }
             return Ok(Some(found));
         }
         if self.mode == Mode::Merge {
@@ -618,7 +628,10 @@ impl Pictures<'_> {
             .and_then(|()| provider.image(reference, &part, ctx))
             .and_then(|()| fs::rename(&part, &file).map_err(ProviderError::from));
         match fetched {
-            Ok(()) => Ok(Some(file)),
+            Ok(()) => {
+                self.written.push(file.clone());
+                Ok(Some(file))
+            }
             Err(ProviderError::Cancelled) => {
                 let _ = fs::remove_file(&part);
                 Err(Cancelled)

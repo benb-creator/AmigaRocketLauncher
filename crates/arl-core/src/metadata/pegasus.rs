@@ -76,6 +76,8 @@ pub(crate) struct Entries {
     pub assets: Vec<(&'static str, Vec<String>)>,
     /// `x-arl-fetched`, for a game that is done; true: only for a block that has none.
     pub fetched: Option<(Timestamp, bool)>,
+    /// The pictures ARL fetched or copied beside the copy, relative to its folder.
+    pub written: Vec<String>,
 }
 
 impl Entries {
@@ -132,6 +134,7 @@ impl Entries {
             for (key, paths) in &self.assets {
                 group.set_list(key, paths);
             }
+            group.add_written(&self.written);
         }
         match self.fetched {
             Some((_, true)) if group.fetched().is_some() => {}
@@ -191,6 +194,22 @@ mod tests {
         group.set_text("x-arl-match", &none);
         assert_eq!(Entries::choice(group), Some(MatchChoice::NoneOfThese));
         assert_eq!(Entries::matched(&MatchState::Unsure, None), "");
+    }
+
+    #[test]
+    fn pictures_arl_wrote_go_into_the_block_beside_them() {
+        let mut file = PegasusFile::parse("game: Delta\nfile: Delta.adf\n");
+        let group = file.games_mut().next().unwrap();
+        let entries = Entries {
+            assets: vec![("assets.box_front", vec!["media/Delta/boxFront.png".into()])],
+            written: vec!["media/Delta/boxFront.png".into()],
+            ..Entries::default()
+        };
+        entries.apply(group, false);
+        assert!(group.written().is_empty());
+        entries.apply(group, true);
+        entries.apply(group, true);
+        assert_eq!(group.written(), ["media/Delta/boxFront.png"]);
     }
 
     #[test]

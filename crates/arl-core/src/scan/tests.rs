@@ -560,6 +560,11 @@ fn pictures_and_texts_in_archives_become_plain_files() {
         prints(&updates).contains(&beside.as_str()),
         "the copy counts as seen"
     );
+    assert!(
+        speedball.written.contains(&RelPath::new(&beside)),
+        "the copy is ARL's, to go with the game"
+    );
+    assert_eq!(speedball.written.len(), 2);
     assert!(bench.scan().is_empty());
 
     // A read-only stick keeps its copies in the cache.
@@ -570,7 +575,12 @@ fn pictures_and_texts_in_archives_become_plain_files() {
         ..bench.order()
     };
     let updates = bench.run(order);
-    let cover = &game(&updates, "Speedball 2").images[0].1;
+    let speedball = game(&updates, "Speedball 2");
+    assert!(
+        speedball.written.is_empty(),
+        "nothing is written beside the game"
+    );
+    let cover = &speedball.images[0].1;
     assert_eq!(cover.source, SourceId::Device);
     let copy = Path::new("/").join(cover.path.as_str());
     assert!(copy.starts_with(bench.home.path()), "{copy:?}");

@@ -170,6 +170,27 @@ impl PegasusFile {
         });
         self.groups.last_mut().expect("the group just added")
     }
+
+    /// Removes the game group at this place among the games and gives it back.
+    pub fn remove_game(&mut self, at: usize) -> Option<Group> {
+        let (index, _) = (self.groups.iter().enumerate())
+            .filter(|(_, group)| group.is_game())
+            .nth(at)?;
+        Some(self.groups.remove(index))
+    }
+
+    /// No games and, blank lines aside, nothing but what `new()` starts a file with: a file that ARL
+    /// made and that may go with its last game.
+    pub fn is_bare(&self) -> bool {
+        let lines = |file: &PegasusFile| {
+            let text = file.to_string();
+            text.lines()
+                .filter(|line| !line.trim().is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        self.games().next().is_none() && lines(self) == lines(&PegasusFile::new())
+    }
 }
 
 impl Default for PegasusFile {
@@ -527,6 +548,24 @@ impl Group {
             })
             .collect();
         self.set_list("x-arl-emu-user", &settings);
+    }
+
+    /// The files that ARL wrote for the game, relative to the folder (`x-arl-written`): pictures it
+    /// fetched, pictures and texts it copied out of the game's archive, a download's other files.
+    /// They go with the game.
+    pub fn written(&self) -> Vec<&str> {
+        self.list("x-arl-written")
+    }
+
+    /// Adds files to `x-arl-written`.
+    pub fn add_written(&mut self, names: &[impl AsRef<str>]) {
+        let mut list: Vec<String> = self.written().into_iter().map(str::to_owned).collect();
+        for name in names {
+            if !list.iter().any(|known| known == name.as_ref()) {
+                list.push(name.as_ref().to_owned());
+            }
+        }
+        self.set_list("x-arl-written", &list);
     }
 
     /// The date of the last metadata fetch (`x-arl-fetched`).
@@ -981,6 +1020,25 @@ x-arl-favourite: yes\r
             file.to_string(),
             format!("{}\ngame: A\n", PegasusFile::new())
         );
+    }
+
+    #[test]
+    fn a_file_without_its_games_is_bare_only_as_arl_starts_one() {
+        let mut file = PegasusFile::new();
+        file.add_game("A").set_list("file", &["A.adf"]);
+        file.add_game("B")
+            .add_written(&["media/B/boxFront.png", "media/B/boxFront.png"]);
+        assert!(!file.is_bare());
+        let removed = file.remove_game(1).unwrap();
+        assert_eq!(removed.name(), "B");
+        assert_eq!(removed.written(), ["media/B/boxFront.png"]);
+        assert_eq!(file.remove_game(1), None);
+        file.remove_game(0).unwrap();
+        assert!(file.is_bare());
+
+        let mut own = PegasusFile::parse("collection: Mine\ngame: A\nfile: A.adf\n");
+        own.remove_game(0).unwrap();
+        assert!(!own.is_bare());
     }
 
     #[test]

@@ -205,6 +205,7 @@ impl Listing {
             texts: Vec::new(),
             images: Vec::new(),
             embedded_ids: Vec::new(),
+            written: Vec::new(),
         }
     }
 

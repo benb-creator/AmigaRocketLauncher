@@ -868,6 +868,7 @@ Pegasus keys written by ARL beside the standard ones (`game`, `sort-by`, `file`/
 | `x-arl-emu`, `x-arl-emu-user` | settings from databases and guesses; the user's overrides |
 | `x-arl-controls`, `x-arl-review`, `x-arl-video`, `x-arl-link` | one line per item |
 | `x-arl-source` | provider per field |
+| `x-arl-written` | files ARL wrote for the game, relative to the folder; deleted with the game (K.64) |
 | `x-arl-fetched` | date of the metadata fetch |
 | `x-arl-favourite`, `x-arl-played`, `x-arl-last-played`, `x-arl-added`, `x-arl-chosen` | user data |
 | `x-arl-online` | source key and entry id for downloaded games |
@@ -1896,3 +1897,14 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `Roms` (desktop) | K.58 | `Places::Device { own, chosen }`: `own` (`<data>/roms` and the platform's ROM folders, Amiberry's) only on a kiosk. The quick walk runs only when the game folders change, not at the start, so a ROM folder the user removed stays removed | Only selected places |
 | `SettingsScreen` | K.56 | Library › Game folders lists the chosen sticks ("USB · GAMES-1", Remove) besides the folders; Emulation has "Stop using the ROM folder" while one is set | – |
 | `FirstStart` | K.58 | The line beside Start browsing shows only while no Kickstart is found. `FirstStart::show_online(app)` turns online games on at once (no dialog; sets `online.confirmed`, which still gates fetching the lists) and returns nothing; the dialog's words are gone | User: "don't warn before 'online'" |
+
+### K.64 write-audit: ARL writes only into the chosen places; a deleted game leaves nothing of ARL's
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `ScannedGame` | B | `written: Vec<RelPath>`: the pictures and texts the scan copied out of the game's archive beside it (`media/<archive name>/…`) | What ARL wrote must go with the game, and only that |
+| Pegasus key `x-arl-written` | I | The files ARL wrote for the game, relative to the folder: pictures it fetched or copied, files copied out of the archive, a download's other files (cover, other files of its archive). `Group::written`, `Group::add_written`; `PegasusFile::remove_game(at)`, `PegasusFile::is_bare()` (no games, nothing but what `new()` writes) | A user's file in `media/<name>/` looks the same as ARL's |
+| `LibrarySync` (`ScanUpdate::Gone`) | 4.9 | Files that are gone leave their blocks (`Block::remove`, on the source's disk lane); a block without files goes with its `x-arl-written` files and the folders below the game's folder they leave empty; a Pegasus file left bare goes too. Games without copies leave the database | "If I delete a game, I want all traces gone" (user) |
+| `Downloads::delete_files` | 4.8 | Deletes the copy's files, its block with its `x-arl-written` files and the download's folders left empty, no longer the whole folder; files the user put there stay | Never delete what ARL did not write |
+| `HostConfig::environment` | K (T19) | `XDG_DATA_HOME` = `<data>/amiberry/settings` as `XDG_CONFIG_HOME` (Linux) | Amiberry made `~/.local/share/amiberry/{InputRecordings,Ripper,Videos}` at each start |
+| `MediaPlace::existing` | – | Returns whether the picture was copied from the previous place | A copied picture is ARL's |

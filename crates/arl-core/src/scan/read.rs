@@ -196,16 +196,21 @@ impl Scanner {
 
         let cache = ctx.cache_folder();
         for game in &mut games[..own] {
-            let mut copy = |file: &mut FileRef| self.copy(container, &members, file, batch, cache);
+            let mut written = Vec::new();
+            let mut copy = |file: &mut FileRef| {
+                self.copy(container, &members, file, batch, cache, &mut written)
+            };
             game.images.retain_mut(|(_, file)| copy(file));
             game.texts.retain_mut(|(_, file)| copy(file));
+            game.written = written;
         }
         Ok(games)
     }
 
     /// Makes a picture or text inside the container a plain file: copied beside the archive into
-    /// `media/<archive name>/` on a writable source, else into the cache, by its place in the
-    /// archive. False if it is too large or cannot be copied; a copy of the same size is kept.
+    /// `media/<archive name>/` on a writable source (added to `written`), else into the cache, by
+    /// its place in the archive. False if it is too large or cannot be copied; a copy of the same
+    /// size is kept.
     fn copy(
         &self,
         container: &mut dyn Container,
@@ -213,6 +218,7 @@ impl Scanner {
         file: &mut FileRef,
         batch: &mut Batch,
         cache: &Path,
+        written: &mut Vec<RelPath>,
     ) -> bool {
         const LARGEST: u64 = 16 << 20;
         let Some(name) = file.inner.last() else {
@@ -287,6 +293,7 @@ impl Scanner {
                         size: metadata.len(),
                         mtime: Timestamp(mtime),
                     });
+                    written.push(path.clone());
                     (self.order.source.clone(), path)
                 }
                 None => (

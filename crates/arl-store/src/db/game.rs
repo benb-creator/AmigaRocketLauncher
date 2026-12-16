@@ -206,6 +206,19 @@ impl CacheDb {
         })
     }
 
+    /// Removes those of the games that have no variant left, also none on a source that is away.
+    pub fn remove_empty_games(&mut self, ids: &[GameId]) -> Result<(), StoreError> {
+        self.batch(|transaction| {
+            let mut statement = transaction.prepare_cached(
+                "DELETE FROM game WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM variant WHERE game = ?1)",
+            )?;
+            for id in ids {
+                statement.execute([id.0])?;
+            }
+            Ok(())
+        })
+    }
+
     /// Adds the variants or replaces their rows, with the ids they carry; each game must be stored.
     pub fn set_variants(&mut self, rows: &[(GameId, VariantRow)]) -> Result<(), StoreError> {
         self.batch(|transaction| {
@@ -383,6 +396,13 @@ mod tests {
             .unwrap();
         db.set_variants(&[(GameId(7), variant(4, stick(1), "Games/Lemmings.lha"))])
             .unwrap();
+        db.remove_empty_games(&[GameId(1), GameId(7)]).unwrap();
+        assert_eq!(
+            db.game_by_key(&game(1, "Agony").key).unwrap(),
+            None,
+            "a game without variants goes"
+        );
+        assert!(!db.games_on(&stick(1), None, 10).unwrap().is_empty());
         db.remove_games(&[GameId(7)]).unwrap();
         assert_eq!(db.next_game_id().unwrap(), GameId(8));
         assert_eq!(db.next_variant_id().unwrap(), VariantId(5));

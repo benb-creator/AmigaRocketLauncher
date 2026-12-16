@@ -36,6 +36,9 @@ pub struct ScannedGame {
     pub images: Vec<(CoverKind, FileRef)>,
     /// Ids found in the files (Pegasus file, `igame.data`).
     pub embedded_ids: Vec<KnownId>,
+    /// The files the scan wrote beside the game: pictures and texts copied out of its archive.
+    #[serde(default)]
+    pub written: Vec<RelPath>,
 }
 
 /// What a scan sends to the main thread, in batches.
