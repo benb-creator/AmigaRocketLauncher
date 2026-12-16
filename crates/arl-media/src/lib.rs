@@ -15,6 +15,7 @@ pub mod thumb_file;
 pub use bitmap::Bitmap;
 pub use colour::Colour;
 pub use decode::{DecodeError, Image};
+pub use ilbm::Ilbm;
 pub use scale::{Area, Filter};
 pub use shape::{NinePatch, Shape};
 pub use text::FontSet;
