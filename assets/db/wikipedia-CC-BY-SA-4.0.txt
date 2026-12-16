@@ -1,0 +1,14 @@
+wikipedia-amiga.json.gz: the lead sections of the English Wikipedia (https://en.wikipedia.org/)
+articles that Wikidata links to the games of wikidata-amiga.json, as fetched by ARL's Wikipedia
+provider on 2026-12-16. Each line names its article ("article"); the authors of a text are the
+article's contributors, listed in its history (its address followed by ?action=history).
+
+The texts are changed: Wikipedia's TextExtracts made them plain text; ARL tidied the spaces, left
+out leads under 100 bytes and articles reached through a redirect, and cut long leads to the
+whole paragraphs that fit in 1,200 bytes.
+
+The texts are licensed under the Creative Commons Attribution-ShareAlike 4.0 International
+licence (CC BY-SA 4.0), and so are the changed texts in this file:
+https://creativecommons.org/licenses/by-sa/4.0/
+They come without any warranty (section 5 of the licence). ARL shows a text with
+"From Wikipedia, CC BY-SA 4.0" and the address of its article.

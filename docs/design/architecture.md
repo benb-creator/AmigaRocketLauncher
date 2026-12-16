@@ -696,11 +696,11 @@ The install tree is the same everywhere; `Install::locate()` finds it from the e
   arl[.exe]
   data/fonts/      Inter-Regular.ttf, Inter-SemiBold.ttf, BarlowCondensed-SemiBold.ttf
   data/ui/         icons.png, sounds/*.wav, gamecontrollerdb.txt
-  data/db/         amigavision-titles.csv, wikidata-amiga.json, genres.json
+  data/db/         amigavision-titles.csv, wikidata-amiga.json, wikipedia-amiga.json.gz, genres.json
   emulator/        Amiberry exactly as its project ships it for this platform
   amiga/ARL/       Workbench drawer "Back to launcher" with host-quit
   licences/        ARL's licence, THIRD-PARTY.txt (all crates), GPL-3.0.txt and SOURCE.txt for Amiberry and host-quit,
-                   OFL-1.1.txt (fonts), MIT-AmigaVision.txt, Zlib (SDL, controller database), notes for Wikidata and WHDLoad
+                   OFL-1.1.txt (fonts), MIT-AmigaVision.txt, Zlib (SDL, controller database), notes for Wikidata, Wikipedia and WHDLoad
 ```
 
 | Platform | Package | Notes |
@@ -721,7 +721,7 @@ WHDLoad is never in a package: Amiberry fetches it from whdload.de at first use 
 | Amiberry | GPL-3 | A separate, unmodified program started as a child process; ARL talks to it by command line, files and its IPC socket only and contains none of its code. The package has the GPL text and `SOURCE.txt` with the address and exact tag of the source. About shows the same |
 | `host-quit` (Host-Tools) | GPL-3 | A separate Amiga program in the Workbench drawer; licence and source link beside it |
 | AmigaVision `titles.csv` | MIT | Copyright and permission notice in `licences/` and in About › credits |
-| Wikidata snapshot; Wikipedia leads | CC0; CC BY-SA 4.0 | Credit in About; a Wikipedia description is stored with article address and licence and shown with that credit |
+| Wikidata snapshot; Wikipedia leads (English leads shipped as a snapshot) | CC0; CC BY-SA 4.0 | Credit in About; licence notes in `licences/`; a Wikipedia description is stored with article address and licence; the details page shows "From Wikipedia, CC BY-SA 4.0" under it, the reader the article's address |
 | Amiberry's `whdload_db.json` | unclear for redistribution | Read from the Amiberry installation at run time; ARL does not ship a copy of its own |
 | WHDLoad | free, not redistributable | Never bundled; note in About |
 | Fonts | SIL OFL 1.1 | Licence files in the package; confirm from the font files when they are added (`ux.md` 8) |

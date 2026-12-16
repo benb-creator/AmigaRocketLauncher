@@ -41,6 +41,7 @@ dependencies = [
  "arl-formats",
  "arl-model",
  "arl-net",
+ "flate2",
  "log",
  "serde",
  "serde_json",
@@ -74,6 +75,7 @@ name = "arl-snapshots"
 version = "0.1.0"
 dependencies = [
  "arl-metadata",
+ "arl-model",
  "arl-net",
 ]
 

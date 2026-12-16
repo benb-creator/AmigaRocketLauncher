@@ -287,7 +287,7 @@ class Package:
         shutil.copytree(REPOSITORY / "assets", data, ignore=shutil.ignore_patterns(".gitkeep"))
         # The program takes the newer of a snapshot and its own refreshed copy by modification time, and a checkout
         # sets the time of the checkout: the snapshots get the time of their last commit.
-        for snapshot in ("amigavision-titles.csv", "wikidata-amiga.json"):
+        for snapshot in ("amigavision-titles.csv", "wikidata-amiga.json", "wikipedia-amiga.json.gz"):
             committed = subprocess.run(["git", "log", "-1", "--format=%ct", "--", f"assets/db/{snapshot}"],
                                        cwd=REPOSITORY, capture_output=True, text=True).stdout.strip()
             if committed.isdigit():
@@ -315,6 +315,7 @@ class Package:
         shutil.copy2(data / "ui" / "gamecontrollerdb-Zlib.txt", licences / "Zlib-gamecontrollerdb.txt")
         shutil.copy2(data / "db" / "amigavision-MIT.txt", licences / "MIT-AmigaVision.txt")
         shutil.copy2(data / "db" / "wikidata-CC0.txt", licences / "CC0-Wikidata.txt")
+        shutil.copy2(data / "db" / "wikipedia-CC-BY-SA-4.0.txt", licences / "CC-BY-SA-4.0-Wikipedia.txt")
         fonts = [font.name.removesuffix("-OFL.txt") for font in sorted((data / "fonts").glob("*-OFL.txt"))]
         for font in fonts:
             shutil.copy2(data / "fonts" / f"{font}-OFL.txt", licences / f"OFL-1.1-{font}.txt")
@@ -350,6 +351,7 @@ class Package:
             ("SDL_GameControllerDB", "data/ui/gamecontrollerdb.txt", "Zlib", "Zlib-gamecontrollerdb.txt"),
             ("AmigaVision titles.csv", "data/db/amigavision-titles.csv", "MIT", "MIT-AmigaVision.txt"),
             ("Wikidata", "data/db/wikidata-amiga.json", "CC0-1.0", "CC0-Wikidata.txt"),
+            ("Wikipedia leads", "data/db/wikipedia-amiga.json.gz", "CC-BY-SA-4.0", "CC-BY-SA-4.0-Wikipedia.txt"),
             ("WHDLoad", "not included", "-", "WHDLoad.txt")]
         text = third_party.text(f"{self.pins['title']} {self.cargo.version}", components)
         (licences / "THIRD-PARTY.txt").write_text(text, encoding="utf-8")

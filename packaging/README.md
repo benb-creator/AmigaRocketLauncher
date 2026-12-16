@@ -28,7 +28,8 @@ program's own path (on Linux through the link `/usr/bin/arl`).
   data/            assets/ of the repository:
     fonts/         Inter, Barlow Condensed, with their OFL files
     ui/            gamecontrollerdb.txt (with its Zlib file), gamecontrollerdb-amiberry.txt (Amiberry's pads), sounds/
-    db/            genres.json, amigavision-titles.csv, wikidata-amiga.json (snapshots, with their licence notes)
+    db/            genres.json, amigavision-titles.csv, wikidata-amiga.json, wikipedia-amiga.json.gz (snapshots,
+                   with their licence notes)
     amiga/         Workbench drawer "Back to launcher" with C/host-quit, mounted as ARL: in games
   emulator/        Amiberry, unchanged (per system below)
   licences/        LICENSE.txt               ARL (EUPL 1.2)
@@ -36,7 +37,7 @@ program's own path (on Linux through the link `/usr/bin/arl`).
                    GPL-3.0.txt, SOURCE.txt   Amiberry and host-quit, and where their source is
                    host-tools-2.10-source.tar.gz   the source of host-quit
                    Zlib-SDL.txt, Zlib-gamecontrollerdb.txt, OFL-1.1-Inter.txt, OFL-1.1-BarlowCondensed.txt,
-                   MIT-AmigaVision.txt, CC0-Wikidata.txt, WHDLoad.txt
+                   MIT-AmigaVision.txt, CC0-Wikidata.txt, CC-BY-SA-4.0-Wikipedia.txt, WHDLoad.txt
 ```
 
 The snapshots in `data/db/` carry the time of their last commit: the program uses the newer of a
@@ -222,7 +223,10 @@ SHA-256 (download it once). Then check that `Install::emulator` still finds the 
 
 The data snapshots live in the repository (`assets/db/`). Before a release,
 `cargo run --release --manifest-path tools/snapshots/Cargo.toml -- assets/db` refreshes
-`amigavision-titles.csv` and `wikidata-amiga.json` with the program's own providers; commit the result.
+`amigavision-titles.csv`, `wikidata-amiga.json` and `wikipedia-amiga.json.gz` (the English leads
+of Wikidata's articles, about 90 requests at one a second) with the program's own providers;
+names after the folder (`amigavision`, `wikidata`, `wikipedia`) refresh only those. Update the date in
+the licence notes beside them and commit the result.
 
 ## Licences
 
@@ -236,6 +240,7 @@ The data snapshots live in the repository (`assets/db/`). Before a release,
 | Inter, Barlow Condensed | OFL-1.1 | `OFL-1.1-*.txt` (also beside the fonts) |
 | AmigaVision `titles.csv` | MIT | `MIT-AmigaVision.txt` |
 | Wikidata snapshot | CC0-1.0 | `CC0-Wikidata.txt` |
+| Wikipedia leads (`wikipedia-amiga.json.gz`) | CC-BY-SA-4.0 | `CC-BY-SA-4.0-Wikipedia.txt` names the source, the changes and the licence; the details page shows "From Wikipedia, CC BY-SA 4.0" with each text, the reader the article's address |
 | WHDLoad | free, not redistributable | not included; `WHDLoad.txt` says so |
 | Rust crates | see below | `THIRD-PARTY.txt`: every crate compiled into `arl` for the package's target (`cargo tree -e normal,no-proc-macro`, plus `sdl3-src` whose C code is compiled in) with the licence used and the licence files of its package |
 

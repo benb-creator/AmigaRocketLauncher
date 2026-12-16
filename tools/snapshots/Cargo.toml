@@ -1,6 +1,6 @@
 [package]
 name = "arl-snapshots"
-description = "Makes the Wikidata snapshot that the packages ship in data/db/"
+description = "Makes the data snapshots that the packages ship in data/db/"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -11,4 +11,5 @@ license = "EUPL-1.2"
 
 [dependencies]
 arl-metadata = { path = "../../crates/arl-metadata" }
+arl-model = { path = "../../crates/arl-model" }
 arl-net = { path = "../../crates/arl-net" }

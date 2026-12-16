@@ -1840,3 +1840,13 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `FirstStart` | K.56, K.57 | `FolderStep` is gone. A desktop shows one page: Game folders (names, a status line "176 games in 2 folders and 1 stick so far · scanning" over the scan bar, [Choose folder …]), Kickstart ROMs (looking, found with [Change …], none with [Choose folder …] [Get ROMs]), Online games, Start browsing. A kiosk keeps ROMs, drives, online. `Card` has a status line; `Item` is ordered as the desktop page | User: "the next screen is then pointless" |
 | `ARL_SCRIPT` | K.46 | Also `text <words>`: typed as a keyboard's text input | Screenshots of the path entry |
 | Tests | – | `Bench::kiosk(name)` (`arl-ui` has `arl-platform` as dev-dependency for `FakePlatform`) | – |
+
+### K.59 wikipedia-snapshot: English Wikipedia leads shipped and refreshed in bulk
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `Wikipedia` | K.41 | `Wikipedia::open(wikidata, language, snapshot, saved)` (the newer file, as `AmigaVision`) replaces `new`; `FILE` "wikipedia-amiga.json.gz" (one `{"article","title","text"}` per line, gzip), `described() -> usize`. `refresh`: the English articles of Wikidata in batches of 20 (action API, `prop=extracts&exintro&explaintext&redirects`, `maxlag=5`: waits `Retry-After` and asks again, at most 5 times; follows `continue`); an article reached through a redirect, or with a lead under 100 bytes, gets an empty text; long leads keep the whole paragraphs within 1,200 bytes (`Wikipedia::description`, also for online leads). `record`: the lead in the user's language online; else, and when that request is `Offline`, the English lead of the bulk data without a request; online only for an English article the bulk data lacks | Decision "Game descriptions ship with the app" |
+| `Wikidata` | K.41 | `articles(language) -> Vec<String>` | Wikipedia's bulk refresh |
+| `Providers::bulk` | K.47 | Four: AmigaVision, Wikidata, Wikipedia (after Wikidata), libretro; `refetch(All)` asks Wikipedia about 90 times more. `RefetchEstimate` still counts 5 bulk requests | – |
+| Provider utilities (`provider/wikidata.rs`) | – | `newer(snapshot, saved, read)` and `save(path, bytes)`, used by `AmigaVision`, `Wikidata` and `Wikipedia` | The three had the same code |
+| Details page (`ux.md` 2.5) | – | Under a description with a licence a META line "From <credit name>, <licence>" (`Word::DescriptionFrom`); the description gets one line less. The reader of the description ends with that line and the text's address | CC BY-SA 4.0 attribution |

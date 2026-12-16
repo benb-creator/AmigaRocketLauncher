@@ -139,7 +139,12 @@ impl Providers {
                 saved.join(AmigaVision::FILE),
             )),
             whdload_db: Arc::new(WhdloadDb::open(whdboot)),
-            wikipedia: Arc::new(Wikipedia::new(wikidata.clone(), language)),
+            wikipedia: Arc::new(Wikipedia::open(
+                wikidata.clone(),
+                language,
+                &snapshots.join(Wikipedia::FILE),
+                saved.join(Wikipedia::FILE),
+            )),
             wikidata,
             catalog: Arc::new(OnlineCatalog::new()),
             libretro: Arc::new(LibretroThumbnails::open(
@@ -168,11 +173,13 @@ impl Providers {
         ]
     }
 
-    /// The providers with bulk data that a refresh fetches anew.
-    pub fn bulk(&self) -> [Arc<dyn Provider>; 3] {
+    /// The providers with bulk data that a refresh fetches anew; Wikipedia after the Wikidata
+    /// whose articles it asks for.
+    pub fn bulk(&self) -> [Arc<dyn Provider>; 4] {
         [
             self.amigavision.clone(),
             self.wikidata.clone(),
+            self.wikipedia.clone(),
             self.libretro.clone(),
         ]
     }

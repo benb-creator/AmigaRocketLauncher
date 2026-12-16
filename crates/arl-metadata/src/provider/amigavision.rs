@@ -14,6 +14,7 @@ use arl_model::{
 use arl_net::{Request, WorkContext};
 
 use crate::index::Reference;
+use crate::provider::wikidata::{newer, save};
 use crate::{Clues, KnownGame, Provider, ProviderError};
 
 /// The AmigaVision game database.
@@ -33,25 +34,7 @@ impl AmigaVision {
     /// The newer of the shipped snapshot and the copy an earlier `refresh` saved; no titles when
     /// neither can be read.
     pub fn open(snapshot: &Path, saved: PathBuf) -> AmigaVision {
-        let modified = |path: &Path| {
-            std::fs::metadata(path)
-                .and_then(|data| data.modified())
-                .ok()
-        };
-        let mut files = [snapshot, saved.as_path()];
-        if modified(&saved) > modified(snapshot) {
-            files.reverse();
-        }
-        let titles = files
-            .iter()
-            .find_map(|path| {
-                let bytes = std::fs::read(path).ok()?;
-                let fetched = modified(path).map_or(Timestamp(0), AmigaVision::timestamp);
-                Titles::parse(&bytes, fetched)
-                    .inspect_err(|error| log::warn!("{}: {error}", path.display()))
-                    .ok()
-            })
-            .unwrap_or_default();
+        let titles = newer(snapshot, &saved, Titles::parse).unwrap_or_default();
         AmigaVision {
             titles: RwLock::new(Arc::new(titles)),
             saved,
@@ -104,12 +87,7 @@ impl Provider for AmigaVision {
             return Ok(());
         }
         let titles = Titles::parse(&response.body, AmigaVision::timestamp(SystemTime::now()))?;
-        if let Some(folder) = self.saved.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let part = self.saved.with_extension("part");
-        std::fs::write(&part, &response.body)?;
-        std::fs::rename(&part, &self.saved)?;
+        save(&self.saved, &response.body)?;
         *self
             .titles
             .write()

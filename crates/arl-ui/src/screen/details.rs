@@ -228,6 +228,8 @@ struct Nodes {
     chip_labels: Vec<Label>,
     rating: Label,
     description: Label,
+    /// Under the description: its source and licence, when it has a licence.
+    credit: Label,
     /// Around the description while it has the focus.
     description_ring: Ring,
     play: Button,
@@ -408,6 +410,8 @@ impl DetailsScreen {
             theme::RADIUS_BUTTON + theme::RING_GAP + theme::RING_WIDTH,
         );
         let description = Label::new(scene, page, theme::BODY, column(4));
+        let mut credit = Label::new(scene, page, theme::META, column(1));
+        credit.set_colour(scene, theme::TEXT_DIM);
         let line = Fit {
             width: width - 2.0 * theme::SAFE_X,
             lines: 1,
@@ -561,6 +565,7 @@ impl DetailsScreen {
             chip_labels: Vec::new(),
             rating,
             description,
+            credit,
             description_ring,
             play,
             extras: Vec::new(),
@@ -783,11 +788,20 @@ impl DetailsScreen {
                 .collect::<Vec<_>>()
                 .join(" · ")
         });
-        let description = self
-            .details
-            .description()
-            .map(|text| text.value.text)
+        let description = self.details.description();
+        // A text with a licence names it below: "From Wikipedia, CC BY-SA 4.0".
+        let credit = (description.as_ref())
+            .and_then(|text| {
+                let licence = text.value.licence.as_deref()?;
+                let credits = self.details.credits().snapshot();
+                let credit = credits
+                    .iter()
+                    .find(|credit| credit.provider == text.provider);
+                let name = credit.map_or(&*text.provider.0, |credit| credit.name.as_str());
+                Some(texts.fill(Word::DescriptionFrom, &[name, licence]))
+            })
             .unwrap_or_default();
+        let description = description.map(|text| text.value.text).unwrap_or_default();
         let title = game.title();
 
         // The buttons with data, after Play (`ux.md` 2.5, "Action row").
@@ -918,8 +932,12 @@ impl DetailsScreen {
             set_position(ui.scene(), nodes.rating.root(), Self::TEXT_X, y);
             y += theme::META.line + BELOW_RATING;
         }
-        // As many lines as fit above the buttons, at most four.
-        let lines = ((Self::ACTIONS_Y - ABOVE_ACTIONS - y) / theme::BODY.line)
+        // As many lines as fit above the buttons and the credit line, at most four.
+        let below = match credit.is_empty() {
+            true => 0.0,
+            false => theme::META.line,
+        };
+        let lines = ((Self::ACTIONS_Y - ABOVE_ACTIONS - below - y) / theme::BODY.line)
             .floor()
             .clamp(1.0, 4.0) as usize;
         nodes.description.set_fit(
@@ -933,6 +951,8 @@ impl DetailsScreen {
         nodes.description.set_text(ui, &description, None);
         set_position(ui.scene(), nodes.description.root(), Self::TEXT_X, y);
         let (width, height) = nodes.description.size();
+        nodes.credit.set_text(ui, &credit, None);
+        set_position(ui.scene(), nodes.credit.root(), Self::TEXT_X, y + height);
         let gap = theme::RING_GAP + theme::RING_WIDTH;
         nodes.description_ring.set_area(
             ui.scene(),
@@ -1226,10 +1246,17 @@ impl DetailsScreen {
         };
         match self.focus {
             Focus::Description => {
-                let text = self.details.description().map(|text| text.value.text);
-                text.map_or(Transition::Stay, |text| {
-                    Transition::Push(Box::new(Reader::text(self.game.title().to_string(), &text)))
-                })
+                let Some(text) = self.details.description().map(|text| text.value) else {
+                    return Transition::Stay;
+                };
+                // The reader ends with the credit line and the address of the source.
+                let credit = nodes.credit.text();
+                let body = match (credit.is_empty(), &text.address) {
+                    (true, _) => text.text,
+                    (false, Some(address)) => format!("{}\n\n{credit}\n{address}", text.text),
+                    (false, None) => format!("{}\n\n{credit}", text.text),
+                };
+                Transition::Push(Box::new(Reader::text(self.game.title().to_string(), &body)))
             }
             Focus::Actions if self.action == 0 => self.play(ui),
             Focus::Actions => {
@@ -2191,6 +2218,29 @@ pub(crate) mod tests {
         Screen::<TestPlayer>::update(&mut screen, &mut player);
         let facts = screen.nodes.as_ref().unwrap().facts.text();
         assert_eq!(facts, "1991 · Shooter › Made up");
+
+        // A text under a licence names its source and the licence.
+        let wikipedia = arl_model::ProviderId("wikipedia".into());
+        let licence = Some("CC BY-SA 4.0".to_string());
+        screen.details.credits().push(arl_model::Credit {
+            provider: wikipedia.clone(),
+            name: "Wikipedia".into(),
+            licence: licence.clone(),
+            address: None,
+        });
+        screen.details.set_description(Some(arl_model::Sourced {
+            value: arl_model::Text {
+                language: None,
+                text: "Nebula Run is a shooter of 1991.".into(),
+                licence,
+                address: Some("https://en.wikipedia.org/wiki/Nebula_Run".into()),
+            },
+            provider: wikipedia,
+            fetched: arl_model::Timestamp(0),
+        }));
+        Screen::<TestPlayer>::update(&mut screen, &mut player);
+        let credit = screen.nodes.as_ref().unwrap().credit.text();
+        assert_eq!(credit, "From Wikipedia, CC BY-SA 4.0");
     }
 
     /// The page in a `Ui` on a headless display (T52): what it opens are the real panels.

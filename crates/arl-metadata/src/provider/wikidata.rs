@@ -60,26 +60,12 @@ impl Wikidata {
     /// The newer of the shipped snapshot and the copy an earlier `refresh` saved; no items when
     /// neither can be read.
     pub fn open(snapshot: &Path, saved: PathBuf) -> Wikidata {
-        let modified = |path: &Path| {
-            std::fs::metadata(path)
-                .and_then(|data| data.modified())
-                .ok()
-        };
-        let mut files = [snapshot, saved.as_path()];
-        if modified(&saved) > modified(snapshot) {
-            files.reverse();
-        }
-        let items = files
-            .iter()
-            .find_map(|path| {
-                let bytes = std::fs::read(path).ok()?;
-                let fetched = modified(path).map_or(Timestamp(0), timestamp);
-                serde_json::from_slice::<Vec<Item>>(&bytes)
-                    .inspect_err(|error| log::warn!("{}: {error}", path.display()))
-                    .ok()
-                    .map(|items| Items::new(items, fetched))
-            })
-            .unwrap_or_default();
+        let items = newer(snapshot, &saved, |bytes, fetched| {
+            serde_json::from_slice::<Vec<Item>>(bytes)
+                .map(|items| Items::new(items, fetched))
+                .map_err(|error| ProviderError::Format(error.to_string()))
+        })
+        .unwrap_or_default();
         Wikidata {
             items: RwLock::new(Arc::new(items)),
             saved,
@@ -114,6 +100,17 @@ impl Wikidata {
             .find(|article| article.starts_with(&host))
             .cloned()
     }
+
+    /// The addresses of all items' Wikipedia articles in a language.
+    pub fn articles(&self, language: Language) -> Vec<String> {
+        let host = format!("https://{language}.wikipedia.org/");
+        let items = self.items();
+        let articles = items.items.iter().flat_map(|item| &item.articles);
+        articles
+            .filter(|article| article.starts_with(&host))
+            .cloned()
+            .collect()
+    }
 }
 
 impl Provider for Wikidata {
@@ -140,14 +137,9 @@ impl Provider for Wikidata {
         ));
         let response = ctx.http().get(&request)?;
         let items = Items::parse(&response.body)?;
-        if let Some(folder) = self.saved.parent() {
-            std::fs::create_dir_all(folder)?;
-        }
-        let part = self.saved.with_extension("part");
         let json =
             serde_json::to_vec(&items).map_err(|error| ProviderError::Io(error.to_string()))?;
-        std::fs::write(&part, json)?;
-        std::fs::rename(&part, &self.saved)?;
+        save(&self.saved, &json)?;
         let items = Items::new(items, timestamp(SystemTime::now()));
         *self
             .items
@@ -514,6 +506,42 @@ pub(crate) fn timestamp(time: SystemTime) -> Timestamp {
         time.duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs() as i64),
     )
+}
+
+/// What `read` makes of the newer of a shipped snapshot and the copy a refresh saved, with the
+/// file's time; the other file when that one cannot be read, `None` when neither can.
+pub(crate) fn newer<T>(
+    snapshot: &Path,
+    saved: &Path,
+    read: impl Fn(&[u8], Timestamp) -> Result<T, ProviderError>,
+) -> Option<T> {
+    let modified = |path: &Path| {
+        std::fs::metadata(path)
+            .and_then(|data| data.modified())
+            .ok()
+    };
+    let mut files = [snapshot, saved];
+    if modified(saved) > modified(snapshot) {
+        files.reverse();
+    }
+    files.iter().find_map(|path| {
+        let bytes = std::fs::read(path).ok()?;
+        let fetched = modified(path).map_or(Timestamp(0), timestamp);
+        read(&bytes, fetched)
+            .inspect_err(|error| log::warn!("{}: {error}", path.display()))
+            .ok()
+    })
+}
+
+/// Writes a refreshed copy through a temporary file, so that a broken write leaves the old one.
+pub(crate) fn save(path: &Path, bytes: &[u8]) -> Result<(), ProviderError> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let part = path.with_extension("part");
+    std::fs::write(&part, bytes)?;
+    std::fs::rename(&part, path)?;
+    Ok(())
 }
 
 #[cfg(test)]

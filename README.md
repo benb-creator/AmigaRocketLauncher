@@ -13,7 +13,7 @@ Written in Rust. Licensed under the EUPL 1.2 with additional terms, see [LICENSE
 | Windows, macOS | Packages and CI workflow written; not yet built. USB-stick detection on these systems is still a stub (device folders work). |
 | THEA1200 | ARL prepares USB sticks that the THEA1200's own menu loads (ADF, multi-disk `.m3u`, WHDLoad, CD). ARL itself can't run on the device: host execution is refused there (see [docs/research/thea1200-route.md](docs/research/thea1200-route.md) section 9). |
 | Online sources | Amigaland, archive.org (public-domain collection only), Aminet. |
-| Metadata | AmigaVision, Amiberry's WHDLoad database, Wikidata, Wikipedia, libretro-thumbnails, whdload.de. Fetched once, stored next to the games on the stick. |
+| Metadata | Shipped with the app: AmigaVision's titles, Wikidata, Amiberry's WHDLoad database (with Amiberry) and Wikipedia descriptions in English. Fetched online once and stored next to the games on the stick: covers and screenshots (libretro-thumbnails), whdload.de's install notes, descriptions in the user's language and the other info. |
 
 ## Use
 

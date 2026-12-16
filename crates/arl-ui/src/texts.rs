@@ -687,6 +687,8 @@ words! {
     AboutLicence => "Licence: {}",
     /// The sources of the game's info.
     InfoFrom => "Info from {}",
+    /// Under a description with a licence: its source and the licence.
+    DescriptionFrom => "From {}, {}",
     RefetchShort => "Refetch info",
     PdfManual => "This manual is a PDF file, which can't be shown here. It is on the drive:",
     // Emulator settings of a game (`ux.md` 2.5).

@@ -126,6 +126,7 @@ dependencies = [
  "arl-model",
  "arl-net",
  "arl-testkit",
+ "flate2",
  "log",
  "serde",
  "serde_json",
