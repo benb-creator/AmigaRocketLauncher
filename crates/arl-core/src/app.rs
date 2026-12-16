@@ -152,9 +152,14 @@ impl App {
         }
     }
 
-    fn load_library(&self) {
+    fn load_library(self: &Rc<Self>) {
         self.startup.set(Startup::LoadingLibrary);
-        self.startup.set(Startup::Ready);
+        let this = Rc::downgrade(self);
+        self.sources.load(move || {
+            if let Some(app) = this.upgrade() {
+                app.startup.set(Startup::Ready);
+            }
+        });
     }
 
     pub fn startup(&self) -> &Value<Startup> {
@@ -320,6 +325,7 @@ mod tests {
         prompt.answer(PromptChoice::Rebuild);
         pump_until(&app, || app.startup().get() == Startup::Ready);
         assert!(app.notices().prompts().is_empty());
+        // A new, empty database: only this device's row is in it.
         let rows = Rc::new(RefCell::new(None));
         app.context
             .db
@@ -328,7 +334,7 @@ mod tests {
                 move |result| *rows.borrow_mut() = Some(result)
             });
         pump_until(&app, || rows.borrow().is_some());
-        assert_eq!(rows.take(), Some(Ok(0)));
+        assert_eq!(rows.take(), Some(Ok(1)));
         app.shutdown();
     }
 

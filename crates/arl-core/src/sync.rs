@@ -1,1 +1,1106 @@
-//! Keeping library, database and Pegasus files in step with the sources (task T29).
+//! Keeping library, database and Pegasus files in step with the local sources: the known games of a
+//! source, the scan job and its updates, the user's data of games.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
+
+use arl_model::{
+    Cover, Game, GameChange, GameId, GameKey, GameRow, MatchState, Media, MetadataState, RelPath,
+    ScanUpdate, ScannedGame, Source, SourceFailure, SourceId, SourceKind, SourceState, Timestamp,
+    TitleKey, VariantId, VariantRow,
+};
+use arl_observable::{List, ListChange, Observable, TurnKey};
+use arl_store::db::Fingerprints;
+use arl_store::files::UserData;
+use arl_store::pegasus::PegasusFile;
+
+use crate::jobs::task::Call;
+use crate::{
+    Context, Job, JobChange, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane, Notice,
+    NoticeKind, Priority, Task, TaskContext,
+};
+
+/// What the scan of one local source needs; the `Scanner` (task T28) is made from it.
+#[derive(Clone, Debug)]
+pub struct ScanOrder {
+    pub source: SourceId,
+    /// The paths of the files found are relative to it: a stick's mount point, `/` for this
+    /// device, whose paths are the absolute ones.
+    pub root: PathBuf,
+    /// The folders to walk; one that does not exist is empty. A scan skips `.arl/` and temporary
+    /// files (`SafeFile::TEMP_SUFFIX`).
+    pub folders: Vec<PathBuf>,
+    /// Pictures and texts taken from archives may be copied to the source; else to the cache.
+    pub writable: bool,
+    /// The files as the last scan saw them.
+    pub known: Fingerprints,
+}
+
+/// How a scan ended: a folder that cannot be read fails it.
+pub type ScanEnd = Result<(), SourceFailure>;
+
+/// The scan of one source as a job: the `Scanner`, or a scripted scan in tests.
+pub struct Scan(Box<dyn Task<Update = ScanUpdate, Done = ScanEnd>>);
+
+impl Scan {
+    pub fn new(task: impl Task<Update = ScanUpdate, Done = ScanEnd>) -> Scan {
+        Scan(Box::new(task))
+    }
+}
+
+impl Task for Scan {
+    type Update = ScanUpdate;
+    type Done = ScanEnd;
+
+    fn run(self: Box<Self>, ctx: &TaskContext<ScanUpdate>) -> ScanEnd {
+        let Scan(task) = *self;
+        task.run(ctx)
+    }
+
+    fn failure(done: &ScanEnd) -> Option<JobFailure> {
+        match done {
+            Ok(()) => None,
+            Err(SourceFailure::Unreadable(text) | SourceFailure::ListFailed(text)) => {
+                Some(JobFailure::Failed(text.clone()))
+            }
+        }
+    }
+}
+
+/// The job of a scan from its start: it runs the scan that comes once the source's fingerprints
+/// are read, so the job is there (and can be seen, paused and cancelled) at once.
+struct Waiting(mpsc::Receiver<Scan>);
+
+impl Task for Waiting {
+    type Update = ScanUpdate;
+    type Done = ScanEnd;
+
+    fn run(self: Box<Self>, ctx: &TaskContext<ScanUpdate>) -> ScanEnd {
+        loop {
+            if ctx.checkpoint().is_err() {
+                return Ok(());
+            }
+            match self.0.recv_timeout(Duration::from_millis(20)) {
+                Ok(scan) => return Box::new(scan).run(ctx),
+                Err(RecvTimeoutError::Timeout) => {}
+                // The source went away before its scan began.
+                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            }
+        }
+    }
+
+    fn failure(done: &ScanEnd) -> Option<JobFailure> {
+        Scan::failure(done)
+    }
+}
+
+/// Stands in for the `Scanner` until task T28 provides it: finds nothing.
+struct NoScanner;
+
+impl Task for NoScanner {
+    type Update = ScanUpdate;
+    type Done = ScanEnd;
+
+    fn run(self: Box<Self>, _ctx: &TaskContext<ScanUpdate>) -> ScanEnd {
+        log::warn!("scanning is not available yet");
+        Ok(())
+    }
+}
+
+/// Keeps the library, the database and the Pegasus files of the local sources in step: loads the
+/// known games of a source, runs its scan and applies what it finds, stores the user's data of
+/// games when it changes.
+///
+/// The ids of new games and variants are counted here from the database's next ids, so rows can
+/// be made on the main thread. Every update of a scan goes through the database lane in order,
+/// also those that need no answer, so the end of a scan is applied after all its updates.
+pub(crate) struct LibrarySync {
+    ctx: Context,
+    scanner: RefCell<Rc<dyn Fn(ScanOrder) -> Scan>>,
+    next_game: Cell<u32>,
+    next_variant: Cell<u32>,
+    /// The running scan of each source.
+    scans: RefCell<HashMap<SourceId, Rc<Job>>>,
+    /// Pegasus writes queued or running, per source.
+    writes: RefCell<HashMap<SourceId, u32>>,
+    /// Games whose user data changed in this turn: their rows and Pegasus blocks are written at its end.
+    changed: RefCell<Vec<Rc<Game>>>,
+    /// Games with new copies on writable sources: their Pegasus blocks are written at the end of the turn.
+    found: RefCell<Vec<Rc<Game>>>,
+    this: Weak<LibrarySync>,
+}
+
+impl LibrarySync {
+    pub(crate) fn new(ctx: &Context) -> Rc<LibrarySync> {
+        let sync = Rc::new_cyclic(|this| LibrarySync {
+            ctx: ctx.clone(),
+            // The `Scanner` of task T28 replaces this.
+            scanner: RefCell::new(Rc::new(|_| Scan::new(NoScanner))),
+            next_game: Cell::new(1),
+            next_variant: Cell::new(1),
+            scans: RefCell::new(HashMap::new()),
+            writes: RefCell::new(HashMap::new()),
+            changed: RefCell::new(Vec::new()),
+            found: RefCell::new(Vec::new()),
+            this: this.clone(),
+        });
+        let this = sync.this.clone();
+        ctx.library.games().changed().attach(move |change| {
+            let Some(sync) = this.upgrade() else {
+                return;
+            };
+            match change {
+                ListChange::Inserted { item, .. } => {
+                    sync.watch(item);
+                    sync.flush_later();
+                }
+                ListChange::Removed { .. } | ListChange::Reset => sync.flush_later(),
+                ListChange::Moved { .. } | ListChange::Changed { .. } => {}
+            }
+        });
+        sync
+    }
+
+    pub(crate) fn set_scanner(&self, scanner: impl Fn(ScanOrder) -> Scan + 'static) {
+        *self.scanner.borrow_mut() = Rc::new(scanner);
+    }
+
+    /// Reads the next ids of the open database; without one they count on from where they are.
+    pub(crate) fn start(&self, then: impl FnOnce() + 'static) {
+        let this = self.this.clone();
+        self.ctx.db.read(
+            |db| Ok((db.next_game_id()?, db.next_variant_id()?)),
+            move |ids| {
+                match (ids, this.upgrade()) {
+                    (Ok((game, variant)), Some(sync)) => {
+                        // A database opened later (on a stick) must not reuse ids of games made before.
+                        sync.next_game.set(sync.next_game.get().max(game.0));
+                        sync.next_variant
+                            .set(sync.next_variant.get().max(variant.0));
+                    }
+                    (Err(error), _) => log::warn!("no ids from the database: {error}"),
+                    (Ok(_), None) => {}
+                }
+                then();
+            },
+        );
+    }
+
+    /// Adds the games the database knows on the source to the library, in batches; then `then`.
+    pub(crate) fn load(&self, source: &Rc<Source>, then: impl FnOnce() + 'static) {
+        self.load_after(source, None, Box::new(then));
+    }
+
+    fn load_after(&self, source: &Rc<Source>, after: Option<GameId>, then: Box<dyn FnOnce()>) {
+        const BATCH: usize = 1000;
+        let id = source.id().clone();
+        let (this, weak) = (self.this.clone(), Rc::downgrade(source));
+        self.ctx.db.read(
+            move |db| db.games_on(&id, after, BATCH),
+            move |batch| {
+                let (Some(sync), Some(source)) = (this.upgrade(), weak.upgrade()) else {
+                    return then();
+                };
+                let batch = batch.unwrap_or_else(|error| {
+                    log::warn!(
+                        "the known games of {:?} cannot be read: {error}",
+                        source.id()
+                    );
+                    Vec::new()
+                });
+                if !sync.is_connected(&source) {
+                    return then();
+                }
+                let library = &sync.ctx.library;
+                let (full, last) = (batch.len() == BATCH, batch.last().map(|(game, _)| game.id));
+                let mut moved = Vec::new();
+                for (game, variants) in batch {
+                    for variant in variants {
+                        // The key decides the game; a copy stored under another game of that key
+                        // is stored again under the library's.
+                        if let Some(owner) = library.game_by_key(&game.key)
+                            && *owner.id() != game.id
+                        {
+                            moved.push((*owner.id(), variant.clone()));
+                        }
+                        library.add(variant, game.clone());
+                    }
+                }
+                if !moved.is_empty() {
+                    sync.ctx.db.write(move |db| db.set_variants(&moved));
+                }
+                sync.flush_later();
+                match last {
+                    Some(last) if full => sync.load_after(&source, Some(last), then),
+                    _ => then(),
+                }
+            },
+        );
+    }
+
+    /// Scans the folders of a local source; `scanned` runs when the scan ended well. The job starts
+    /// at once; its scan follows when the source's fingerprints are read.
+    pub(crate) fn scan(
+        &self,
+        source: &Rc<Source>,
+        folders: Vec<PathBuf>,
+        scanned: impl FnOnce() + 'static,
+    ) {
+        let Some(root) = source.root() else {
+            return;
+        };
+        self.stop(source);
+        let id = source.id().clone();
+        let (this, weak) = (self.this.clone(), Rc::downgrade(source));
+        let new = Rc::new(Cell::new(0));
+        let spec = JobSpec {
+            kind: JobKind::Scan,
+            subject: JobSubject::Source(id.clone()),
+            lane: Lane::Disk(id.clone()),
+            priority: Priority::Normal,
+            visible: true,
+            can_pause: true,
+            can_cancel: true,
+        };
+        let on_update = {
+            let (this, weak, new) = (this.clone(), weak.clone(), new.clone());
+            move |update| {
+                if let (Some(sync), Some(source)) = (this.upgrade(), weak.upgrade()) {
+                    sync.apply(&source, update, &new);
+                }
+            }
+        };
+        let on_done = {
+            let (this, weak, db) = (this.clone(), weak.clone(), self.ctx.db.clone());
+            move |end| {
+                // Through the database lane, after the answers to the scan's updates.
+                db.read(
+                    |_| Ok(()),
+                    move |_| {
+                        if let (Some(sync), Some(source)) = (this.upgrade(), weak.upgrade()) {
+                            sync.finish(&source, end, new.get(), scanned);
+                        }
+                    },
+                );
+            }
+        };
+        let (send, receive) = mpsc::channel();
+        let job = self
+            .ctx
+            .jobs
+            .start(spec, Waiting(receive), on_update, on_done);
+        source.set_state(SourceState::Scanning {
+            done: 0,
+            total: None,
+        });
+        let watched = Rc::downgrade(&job);
+        job.changed().attach({
+            let weak = weak.clone();
+            move |change| {
+                if let (JobChange::Progress, Some(job), Some(source)) =
+                    (change, watched.upgrade(), weak.upgrade())
+                {
+                    let progress = job.progress();
+                    source.set_state(SourceState::Scanning {
+                        done: progress.done as u32,
+                        total: progress.total.map(|total| total as u32),
+                    });
+                }
+            }
+        });
+        self.scans.borrow_mut().insert(id.clone(), job);
+        self.ctx.db.read(
+            move |db| db.fingerprints(&id),
+            move |known| {
+                // Without the source the scan is not sent: its job ends.
+                let (Some(sync), Some(source)) = (this.upgrade(), weak.upgrade()) else {
+                    return;
+                };
+                if !sync.is_connected(&source) {
+                    return;
+                }
+                let scanner = sync.scanner.borrow().clone();
+                let scan = scanner(ScanOrder {
+                    source: source.id().clone(),
+                    root: root.to_path_buf(),
+                    folders,
+                    writable: source.writable(),
+                    known: known.unwrap_or_default(),
+                });
+                // A job cancelled meanwhile no longer waits for it.
+                let _ = send.send(scan);
+            },
+        );
+    }
+
+    /// Cancels the scan of the source.
+    pub(crate) fn stop(&self, source: &Source) {
+        if let Some(job) = self.scans.borrow().get(source.id()) {
+            job.cancel();
+        }
+    }
+
+    /// Whether Pegasus files of the source are being written or wait to be.
+    pub(crate) fn is_writing(&self, source: &SourceId) -> bool {
+        self.writes
+            .borrow()
+            .get(source)
+            .is_some_and(|count| *count > 0)
+    }
+
+    /// Whether the source is in the library's list: answers for a source that was removed since
+    /// (or replaced by a new object for the same stick) are not applied.
+    pub(crate) fn is_connected(&self, source: &Rc<Source>) -> bool {
+        self.ctx.library.sources().position(source).is_some()
+    }
+
+    fn apply(&self, source: &Rc<Source>, update: ScanUpdate, new: &Rc<Cell<u32>>) {
+        let id = source.id().clone();
+        let (this, weak) = (self.this.clone(), Rc::downgrade(source));
+        match update {
+            ScanUpdate::Found(games) => {
+                let root = source.root();
+                let new = new.clone();
+                self.ctx.db.read(
+                    move |db| {
+                        let mut files = HashMap::new();
+                        games
+                            .into_iter()
+                            .map(|game| {
+                                let paths: Vec<RelPath> = game
+                                    .media
+                                    .files()
+                                    .iter()
+                                    .map(|file| file.path.clone())
+                                    .collect();
+                                let key = GameKey::Title {
+                                    key: TitleKey::of(&game.name.title),
+                                    year: game.name.year,
+                                    kind: game.kind,
+                                };
+                                let variants = db.variants_using(&id, &paths)?;
+                                let stored = db.game_by_key(&key)?;
+                                // Only a copy new to the database needs what its Pegasus file says.
+                                let restored = match &root {
+                                    Some(root) if variants.is_empty() => {
+                                        Restored::read(&mut files, root, &game)
+                                    }
+                                    _ => None,
+                                };
+                                let known = Known {
+                                    variants,
+                                    key,
+                                    stored,
+                                    restored,
+                                };
+                                Ok((game, known))
+                            })
+                            .collect::<Result<Vec<_>, _>>()
+                    },
+                    move |found| {
+                        let (Some(sync), Some(source)) = (this.upgrade(), weak.upgrade()) else {
+                            return;
+                        };
+                        match found {
+                            Ok(found) if sync.is_connected(&source) => {
+                                sync.add(&source, found, &new)
+                            }
+                            Ok(_) => {}
+                            Err(error) => log::warn!("found games are not stored: {error}"),
+                        }
+                    },
+                );
+            }
+            ScanUpdate::Gone(paths) => self.ctx.db.read(
+                move |db| Ok((db.variants_using(&id, &paths)?, id, paths)),
+                move |gone| {
+                    let Some(sync) = this.upgrade() else {
+                        return;
+                    };
+                    let (variants, id, paths) = match gone {
+                        Ok(gone) => gone,
+                        Err(error) => {
+                            log::warn!("vanished files are kept: {error}");
+                            return;
+                        }
+                    };
+                    for variant in &variants {
+                        sync.ctx.library.remove_variant(*variant);
+                    }
+                    sync.ctx.db.write(move |db| {
+                        db.remove_variants(&variants)?;
+                        db.remove_files(&id, &paths)
+                    });
+                    sync.flush_later();
+                },
+            ),
+            // After the copies found before them are stored: a file stored as seen is not read again.
+            ScanUpdate::Fingerprints(files) => self.ctx.db.read(
+                |_| Ok(()),
+                move |_| {
+                    if let (Some(sync), Some(source)) = (this.upgrade(), weak.upgrade())
+                        && sync.is_connected(&source)
+                    {
+                        sync.ctx
+                            .db
+                            .write(move |db| db.set_fingerprints(&id, &files));
+                    }
+                },
+            ),
+            // The ROMs service (task T23) takes ROM files.
+            ScanUpdate::Roms(_) => {}
+        }
+    }
+
+    /// Adds copies a scan found to the library and stores them. A copy found again keeps its
+    /// variant and game; a new copy joins the game with its key in the library, else the stored
+    /// one, else a new game named after it, with the user's data of its Pegasus block.
+    fn add(&self, source: &Rc<Source>, mut found: Vec<(ScannedGame, Known)>, new: &Cell<u32>) {
+        let (library, writable) = (&self.ctx.library, source.writable());
+        let now = Timestamp(self.ctx.environment.clock.now());
+        // A new game is named after its first copy; the one the library would choose comes first.
+        found.sort_by_key(|(game, _)| game.media.format() as u8);
+        let (mut rows, mut variants, mut stale) = (Vec::new(), Vec::new(), Vec::new());
+        let mut used = HashSet::new();
+        for (game, known) in found {
+            let mut ids = known.variants.into_iter().filter(|id| used.insert(*id));
+            let again = ids.next();
+            stale.extend(ids);
+            let old = again.and_then(|id| library.variant(id));
+            let id = again.unwrap_or_else(|| {
+                new.set(new.get() + 1);
+                VariantId(self.next_variant.replace(self.next_variant.get() + 1))
+            });
+            let row = match (&old, library.game_by_key(&known.key), known.stored) {
+                (Some((owner, _)), _, _) => owner.row(),
+                (None, Some(owner), _) => owner.row(),
+                (None, None, Some(mut row)) => {
+                    if let Some(restored) = &known.restored {
+                        restored.apply(&mut row);
+                    }
+                    rows.push(row.clone());
+                    row
+                }
+                (None, None, None) => {
+                    let row = self.new_row(&game, known.key, known.restored.as_ref(), now);
+                    rows.push(row.clone());
+                    row
+                }
+            };
+            let variant = VariantRow {
+                id,
+                source: source.id().clone(),
+                folder: game.folder,
+                languages: game.name.languages.clone().into(),
+                media: game.media,
+                name: game.name,
+                licence: None,
+                hashes_known: false,
+                embedded_ids: game.embedded_ids,
+                // The user's settings of a copy found again stay.
+                settings: old.map_or_else(Vec::new, |(_, variant)| variant.settings().layers()),
+            };
+            let (owner, copy) = library.add(variant.clone(), row);
+            variants.push((*owner.id(), variant));
+            if known.restored.is_some_and(|restored| restored.chosen)
+                && owner.row().chosen.is_none()
+            {
+                owner.choose(&copy);
+            }
+            if writable {
+                self.found.borrow_mut().push(owner);
+            }
+        }
+        for id in &stale {
+            library.remove_variant(*id);
+        }
+        self.ctx.db.write(move |db| {
+            db.set_games(&rows)?;
+            db.set_variants(&variants)?;
+            db.remove_variants(&stale)
+        });
+        self.flush_later();
+    }
+
+    /// A game named after a copy's file name, with the user's data of its Pegasus block.
+    fn new_row(
+        &self,
+        game: &ScannedGame,
+        key: GameKey,
+        restored: Option<&Restored>,
+        now: Timestamp,
+    ) -> GameRow {
+        let title: Arc<str> = restored
+            .map(|restored| restored.title.as_str())
+            .filter(|title| !title.is_empty())
+            .unwrap_or(&game.name.title)
+            .into();
+        // The title key has no articles and one form of numbers; padded numbers sort 2 before 10.
+        let full = TitleKey::of(&title).full;
+        let (mut sort, mut rest) = (String::with_capacity(full.len() + 8), &*full);
+        while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
+            let (text, digits) = rest.split_at(start);
+            let end = digits
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(digits.len());
+            sort.push_str(text);
+            sort.push_str(&format!("{:0>5}", &digits[..end]));
+            rest = &digits[end..];
+        }
+        sort.push_str(rest);
+        let mut row = GameRow {
+            id: GameId(self.next_game.replace(self.next_game.get() + 1)),
+            key,
+            title,
+            sort_title: sort.into(),
+            kind: game.kind,
+            year: game.name.year,
+            genre: None,
+            genres: Arc::from([]),
+            publisher: game.name.publisher.as_deref().map(Arc::from),
+            developer: None,
+            players: None,
+            models: Arc::from([]),
+            controls: Arc::from([]),
+            languages: game.name.languages.clone().into(),
+            formats: Arc::from([]),
+            rating: None,
+            has_manual: false,
+            cover: Cover::default(),
+            favourite: false,
+            last_played: None,
+            play_count: 0,
+            added: now,
+            metadata_state: MetadataState::Never,
+            match_state: MatchState::Unknown,
+            chosen: None,
+        };
+        if let Some(restored) = restored {
+            restored.apply(&mut row);
+        }
+        row
+    }
+
+    /// Ends a scan: the source is ready, or failed. A cancelled scan leaves the state to the scan
+    /// that replaced it.
+    fn finish(&self, source: &Rc<Source>, end: JobEnd<ScanEnd>, new: u32, scanned: impl FnOnce()) {
+        let id = source.id();
+        let running = {
+            let mut scans = self.scans.borrow_mut();
+            if scans.get(id).is_some_and(|job| job.state().is_ended()) {
+                scans.remove(id);
+            }
+            scans.contains_key(id)
+        };
+        if !self.is_connected(source) {
+            return;
+        }
+        match end {
+            JobEnd::Done(Ok(())) => {
+                self.count();
+                source.set_state(SourceState::Ready);
+                // This device is scanned at every start; it reports only what is new.
+                if *source.kind() == SourceKind::Stick || new > 0 {
+                    let kind = NoticeKind::ScanFinished {
+                        name: source.name(),
+                        games: source.game_count(),
+                        new,
+                    };
+                    self.ctx.notices.emit(Notice {
+                        kind,
+                        technical: None,
+                        actions: Vec::new(),
+                    });
+                }
+                scanned();
+            }
+            JobEnd::Done(Err(failure)) => source.set_state(SourceState::Failed(failure)),
+            JobEnd::Panicked(message) => source.set_state(SourceState::Failed(
+                SourceFailure::Unreadable(message.into()),
+            )),
+            JobEnd::Cancelled if !running => source.set_state(SourceState::Ready),
+            JobEnd::Cancelled => {}
+        }
+    }
+
+    /// Stores the user's data of the game when it changes.
+    fn watch(&self, game: &Rc<Game>) {
+        let (this, weak) = (self.this.clone(), Rc::downgrade(game));
+        game.changed().attach(move |change| {
+            let (Some(sync), Some(game)) = (this.upgrade(), weak.upgrade()) else {
+                return;
+            };
+            // The chosen copy follows the copies too; only the user's choice is stored.
+            let stored = match change {
+                GameChange::Favourite | GameChange::PlayCount | GameChange::LastPlayed => true,
+                GameChange::Chosen => game.row().chosen.is_some(),
+                _ => false,
+            };
+            if stored {
+                sync.changed.borrow_mut().push(game);
+                sync.flush_later();
+            }
+        });
+    }
+
+    fn flush_later(&self) {
+        let this = self.this.clone();
+        self.ctx.turn.defer(TurnKey::new(self, 0), move || {
+            if let Some(sync) = this.upgrade() {
+                sync.flush();
+            }
+        });
+    }
+
+    /// Stores the rows of games whose user data changed, writes the Pegasus blocks of those and of
+    /// games with new copies, and counts the games of each source.
+    fn flush(&self) {
+        let changed = self.changed.take();
+        if !changed.is_empty() {
+            let mut rows: Vec<GameRow> = changed.iter().map(|game| game.row()).collect();
+            rows.sort_by_key(|row| row.id);
+            rows.dedup_by_key(|row| row.id);
+            self.ctx.db.write(move |db| db.set_games(&rows));
+        }
+        let mut games = self.found.take();
+        games.extend(changed);
+        games.sort_by_key(|game| *game.id());
+        games.dedup();
+
+        // One block per game and folder of its copies on writable local sources.
+        let sources = self.ctx.library.sources().snapshot();
+        let mut blocks: HashMap<SourceId, (Arc<Path>, Vec<Block>)> = HashMap::new();
+        for game in games {
+            let row = game.row();
+            for variant in game.variants().snapshot() {
+                let place = sources.iter().find_map(|source| {
+                    let local = source.id() == variant.source() && source.writable();
+                    source.root().filter(|_| local)
+                });
+                let Some(root) = place else {
+                    continue;
+                };
+                let names = Block::names(variant.folder(), variant.media());
+                let chosen = names
+                    .first()
+                    .filter(|_| row.chosen == Some(*variant.id()))
+                    .cloned();
+                let list = &mut blocks
+                    .entry(variant.source().clone())
+                    .or_insert_with(|| (root, Vec::new()))
+                    .1;
+                match list
+                    .iter_mut()
+                    .find(|block| block.game == row.id && block.folder == *variant.folder())
+                {
+                    Some(block) => {
+                        block.files.extend(names);
+                        block.data.chosen = chosen.or(block.data.chosen.take());
+                    }
+                    None => list.push(Block {
+                        game: row.id,
+                        folder: variant.folder().clone(),
+                        title: row.title.clone(),
+                        files: names,
+                        data: UserData {
+                            favourite: row.favourite,
+                            play_count: row.play_count,
+                            last_played: row.last_played,
+                            added: Some(row.added),
+                            chosen,
+                        },
+                    }),
+                }
+            }
+        }
+        for (source, (root, blocks)) in blocks {
+            *self.writes.borrow_mut().entry(source.clone()).or_default() += 1;
+            let this = self.this.clone();
+            let done = source.clone();
+            self.ctx.jobs.start(
+                JobSpec::internal(Lane::Disk(source)),
+                Call(move || Block::write(&root, blocks)),
+                |()| {},
+                move |_| {
+                    if let Some(sync) = this.upgrade()
+                        && let Some(count) = sync.writes.borrow_mut().get_mut(&done)
+                    {
+                        *count -= 1;
+                    }
+                },
+            );
+        }
+        self.count();
+    }
+
+    /// Sets the number of games of each source.
+    fn count(&self) {
+        let mut counts: HashMap<SourceId, u32> = HashMap::new();
+        for game in self.ctx.library.games().snapshot() {
+            let variants = game.variants().snapshot();
+            for (at, variant) in variants.iter().enumerate() {
+                // Each source once per game.
+                if variants[..at]
+                    .iter()
+                    .all(|other| other.source() != variant.source())
+                {
+                    *counts.entry(variant.source().clone()).or_default() += 1;
+                }
+            }
+        }
+        for source in self.ctx.library.sources().snapshot() {
+            source.set_game_count(counts.get(source.id()).copied().unwrap_or(0));
+        }
+    }
+}
+
+/// What the database and the Pegasus file know of a copy a scan found.
+struct Known {
+    /// Stored variants that use its files; the first is the copy found again.
+    variants: Vec<VariantId>,
+    key: GameKey,
+    /// The stored game with that key.
+    stored: Option<GameRow>,
+    restored: Option<Restored>,
+}
+
+/// What the Pegasus block of a copy's game says.
+struct Restored {
+    title: String,
+    data: UserData,
+    /// The block names the copy as the one the user chose.
+    chosen: bool,
+}
+
+impl Restored {
+    /// Reads the block that lists one of the game's files from the Pegasus file of its folder;
+    /// `files` keeps the files read before.
+    fn read(
+        files: &mut HashMap<RelPath, PegasusFile>,
+        root: &Path,
+        game: &ScannedGame,
+    ) -> Option<Restored> {
+        let file = files.entry(game.folder.clone()).or_insert_with(|| {
+            let path = root.join(game.folder.as_str()).join(PegasusFile::NAME);
+            PegasusFile::read(&path).unwrap_or_else(|error| {
+                log::warn!("{} cannot be read: {error}", path.display());
+                PegasusFile::new()
+            })
+        });
+        let names = Block::names(&game.folder, &game.media);
+        let group = file.games().nth(Block::find(file, &names)?)?;
+        let data = group.user_data();
+        let chosen = data.chosen.as_deref().is_some_and(|chosen| {
+            names
+                .iter()
+                .any(|name| RelPath::new(name) == RelPath::new(chosen))
+        });
+        Some(Restored {
+            title: group.name().to_owned(),
+            data,
+            chosen,
+        })
+    }
+
+    /// Adds the user's data to a game's row: every copy's block holds the game's data, so the
+    /// larger count and the later time count.
+    fn apply(&self, row: &mut GameRow) {
+        let data = &self.data;
+        row.favourite |= data.favourite;
+        row.play_count = row.play_count.max(data.play_count);
+        row.last_played = row.last_played.max(data.last_played);
+        row.added = data.added.map_or(row.added, |added| row.added.min(added));
+    }
+}
+
+/// What ARL writes into the Pegasus file of a folder for one game: the game's files there and the
+/// user's data.
+struct Block {
+    game: GameId,
+    folder: RelPath,
+    /// For a new block.
+    title: Arc<str>,
+    /// Relative to the folder.
+    files: Vec<String>,
+    data: UserData,
+}
+
+impl Block {
+    /// The files of a copy relative to its folder, as a Pegasus file in that folder names them.
+    fn names(folder: &RelPath, media: &Media) -> Vec<String> {
+        let folder = folder.as_str();
+        media
+            .files()
+            .iter()
+            .map(|file| {
+                let path = file.path.as_str();
+                let below = path.strip_prefix(folder).and_then(|rest| match folder {
+                    "" => Some(rest),
+                    _ => rest.strip_prefix('/'),
+                });
+                below.unwrap_or(path).to_owned()
+            })
+            .collect()
+    }
+
+    /// The place among the game blocks of the block that lists one of the files.
+    fn find(file: &PegasusFile, names: &[String]) -> Option<usize> {
+        let names: Vec<RelPath> = names.iter().map(|name| RelPath::new(name)).collect();
+        file.games().position(|group| {
+            group
+                .list("files")
+                .iter()
+                .any(|listed| names.contains(&RelPath::new(listed)))
+        })
+    }
+
+    /// Writes the blocks into the Pegasus files of their folders below `root`: the game block
+    /// that lists one of the files, else a new one, gets the files and the user's data. A file is
+    /// written only when it changed; failures are logged.
+    fn write(root: &Path, mut blocks: Vec<Block>) {
+        blocks.sort_by(|a, b| a.folder.folded().cmp(b.folder.folded()));
+        for folder in blocks.chunk_by(|a, b| a.folder == b.folder) {
+            let place = root.join(folder[0].folder.as_str());
+            // The game's folder is gone with its stick: no folders are made below a mount point.
+            if !place.is_dir() {
+                continue;
+            }
+            let path = place.join(PegasusFile::NAME);
+            let mut file = match PegasusFile::read(&path) {
+                Ok(file) => file,
+                Err(error) => {
+                    log::warn!("{} cannot be read: {error}", path.display());
+                    continue;
+                }
+            };
+            let before = file.clone();
+            for block in folder {
+                let group = match Block::find(&file, &block.files) {
+                    Some(at) => file.games_mut().nth(at).expect("the block found"),
+                    None => file.add_game(&block.title),
+                };
+                let mut files: Vec<String> =
+                    group.list("files").into_iter().map(str::to_owned).collect();
+                for name in &block.files {
+                    if !files
+                        .iter()
+                        .any(|listed| RelPath::new(listed) == RelPath::new(name))
+                    {
+                        files.push(name.clone());
+                    }
+                }
+                // Pegasus' spelling for one file; an existing entry keeps its own.
+                group.set_list(if files.len() == 1 { "file" } else { "files" }, &files);
+                group.set_user_data(&block.data);
+            }
+            if file != before
+                && let Err(error) = file.write(&path)
+            {
+                log::warn!("{} cannot be written: {error}", path.display());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use arl_model::{
+        DiskImage, FileRef, FloppySet, Format, Hashes, Kind, ParsedName, StickId, Year,
+    };
+
+    use super::*;
+    use crate::context::TestHome;
+
+    fn floppies(folder: &str, files: &[&str]) -> Media {
+        let disks = files
+            .iter()
+            .enumerate()
+            .map(|(index, name)| arl_model::Disk {
+                file: FileRef {
+                    source: SourceId::Stick(StickId([1; 16])),
+                    path: RelPath::new(&format!("{folder}/{name}")),
+                    inner: Vec::new(),
+                    size: 901_120,
+                    mtime: Timestamp(0),
+                },
+                image: DiskImage::Adf,
+                index: index as u8,
+                label: None,
+                volume_name: None,
+                bootable: index == 0,
+                hashes: Hashes::default(),
+            })
+            .collect();
+        Media::Floppies(FloppySet {
+            disks,
+            save_disks: Vec::new(),
+            total: None,
+        })
+    }
+
+    fn block(game: u32, folder: &str, files: &[&str], favourite: bool) -> Block {
+        Block {
+            game: GameId(game),
+            folder: RelPath::new(folder),
+            title: "Delta".into(),
+            files: files.iter().map(|file| file.to_string()).collect(),
+            data: UserData {
+                favourite,
+                play_count: 3,
+                added: Some(Timestamp(1_767_225_600)),
+                ..UserData::default()
+            },
+        }
+    }
+
+    #[test]
+    fn names_are_relative_to_the_folder() {
+        let media = floppies("Games/Delta", &["Delta-1.adf", "Delta-2.adf"]);
+        assert_eq!(
+            Block::names(&RelPath::new("Games/Delta"), &media),
+            ["Delta-1.adf", "Delta-2.adf"]
+        );
+        assert_eq!(
+            Block::names(&RelPath::new(""), &floppies("", &["Delta.adf"])),
+            ["Delta.adf"]
+        );
+        // A folder that only starts like the file's is not its folder.
+        assert_eq!(
+            Block::names(&RelPath::new("Games/Del"), &media)[0],
+            "Games/Delta/Delta-1.adf"
+        );
+    }
+
+    #[test]
+    fn blocks_join_the_game_that_lists_a_file_and_keep_other_entries() {
+        let home = TestHome::new("sync-blocks");
+        let folder = home.path().join("Games");
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(PegasusFile::NAME);
+        fs::write(
+            &path,
+            "collection: Amiga\n\ngame: Delta, the Game\nfile: DELTA-1.ADF\ndeveloper: Someone\nx-other: kept\n",
+        )
+        .unwrap();
+
+        Block::write(
+            home.path(),
+            vec![
+                block(1, "Games", &["Delta-1.adf", "Delta-2.adf"], true),
+                block(2, "Games", &["Epsilon.adf"], false),
+            ],
+        );
+        let file = PegasusFile::read(&path).unwrap();
+        let games: Vec<_> = file.games().collect();
+        assert_eq!(games.len(), 2);
+        assert_eq!(games[0].name(), "Delta, the Game");
+        assert_eq!(games[0].list("files"), ["DELTA-1.ADF", "Delta-2.adf"]);
+        assert_eq!(games[0].text("x-other").as_deref(), Some("kept"));
+        assert_eq!(games[0].text("developer").as_deref(), Some("Someone"));
+        assert!(games[0].user_data().favourite);
+        assert_eq!(games[0].user_data().play_count, 3);
+        assert_eq!(games[1].list("file"), ["Epsilon.adf"]);
+
+        // Unchanged blocks leave the file as it is.
+        let written = fs::metadata(&path).unwrap().modified().unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        Block::write(
+            home.path(),
+            vec![block(2, "Games", &["Epsilon.adf"], false)],
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), written);
+    }
+
+    #[test]
+    fn no_folder_is_made_for_a_block() {
+        let home = TestHome::new("sync-gone");
+        Block::write(home.path(), vec![block(1, "Games", &["Delta-1.adf"], true)]);
+        assert!(!home.path().join("Games").exists());
+    }
+
+    #[test]
+    fn a_block_restores_title_data_and_choice() {
+        let home = TestHome::new("sync-restore");
+        fs::create_dir_all(home.path().join("Games")).unwrap();
+        Block::write(
+            home.path(),
+            vec![Block {
+                data: UserData {
+                    favourite: true,
+                    play_count: 7,
+                    last_played: Some(Timestamp(1_767_000_000)),
+                    added: Some(Timestamp(1_700_000_000)),
+                    chosen: Some("Delta-1.adf".into()),
+                },
+                ..block(1, "Games", &["Delta-1.adf", "Delta-2.adf"], true)
+            }],
+        );
+        let game = ScannedGame {
+            media: floppies("Games", &["delta-1.adf", "delta-2.adf"]),
+            folder: RelPath::new("Games"),
+            name: ParsedName {
+                title: "Delta".into(),
+                year: Some(Year(1990)),
+                ..ParsedName::default()
+            },
+            kind: Kind::Game,
+            texts: Vec::new(),
+            images: Vec::new(),
+            embedded_ids: Vec::new(),
+        };
+        let restored = Restored::read(&mut HashMap::new(), home.path(), &game).unwrap();
+        assert_eq!(restored.title, "Delta");
+        assert!(restored.chosen);
+
+        let mut row = GameRow {
+            id: GameId(1),
+            key: GameKey::Title {
+                key: TitleKey::of("Delta"),
+                year: None,
+                kind: Kind::Game,
+            },
+            title: "Delta".into(),
+            sort_title: "delta".into(),
+            kind: Kind::Game,
+            year: None,
+            genre: None,
+            genres: Arc::from([]),
+            publisher: None,
+            developer: None,
+            players: None,
+            models: Arc::from([]),
+            controls: Arc::from([]),
+            languages: Arc::from([]),
+            formats: Arc::from([Format::Floppy]),
+            rating: None,
+            has_manual: false,
+            cover: Cover::default(),
+            favourite: false,
+            last_played: Some(Timestamp(1_767_100_000)),
+            play_count: 9,
+            added: Timestamp(1_767_225_600),
+            metadata_state: MetadataState::Never,
+            match_state: MatchState::Unknown,
+            chosen: None,
+        };
+        restored.apply(&mut row);
+        assert!(row.favourite);
+        assert_eq!(row.play_count, 9);
+        assert_eq!(row.last_played, Some(Timestamp(1_767_100_000)));
+        assert_eq!(row.added, Timestamp(1_700_000_000));
+
+        let other = ScannedGame {
+            media: floppies("Games", &["Zeta.adf"]),
+            ..game
+        };
+        assert!(Restored::read(&mut HashMap::new(), home.path(), &other).is_none());
+    }
+}

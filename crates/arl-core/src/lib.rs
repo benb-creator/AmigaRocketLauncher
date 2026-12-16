@@ -45,3 +45,4 @@ pub use settings::{
 };
 pub use sources::{EjectRefusal, Sources};
 pub use stick_prep::{PrepObstacle, PrepPlan, PrepResult, StickPrep};
+pub use sync::{Scan, ScanEnd, ScanOrder};

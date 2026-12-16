@@ -1,21 +1,62 @@
-// Stub declarations: remove this line when the bodies are written.
-#![allow(unused_variables, dead_code)]
+//! Volumes to sources: this device and the sticks with their identity, start-up loading, eject,
+//! rescan and the download target. `sync` keeps library, database and Pegasus files in step.
 
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 
-use arl_model::Source;
-use arl_observable::ObservableVec;
+use arl_model::{Source, SourceChange, SourceId, SourceKind, Timestamp};
+use arl_observable::{List, Observable, ObservableVec};
+use arl_platform::{PlatformError, VolumeEvent, VolumeInfo, VolumeWatcher};
+use arl_store::StoreError;
+use arl_store::db::SourceRow;
+use arl_store::stick::{Mounted, MountedSticks, StickIdentity, StickVolume};
 
-use crate::{Context, JobKind};
+use crate::sync::{LibrarySync, Scan, ScanOrder};
+use crate::{Context, DatabasePlace, JobKind, JobSubject, Notice, NoticeKind};
 
 /// This device, the sticks and the online sources; turns volumes into sources and scans them.
 pub struct Sources {
     ctx: Context,
+    sync: Rc<LibrarySync>,
+    /// The stored row of each connected local source.
+    rows: RefCell<HashMap<SourceId, SourceRow>>,
+    watcher: RefCell<Option<VolumeWatcher>>,
+    /// What start-up still waits for.
+    starting: RefCell<Option<Starting>>,
+    /// The stick that holds the database (`DatabasePlace::FirstWritableStick`).
+    database: RefCell<Option<SourceId>>,
+    this: Weak<Sources>,
+}
+
+/// Start-up waits for the known games of this device and of the volumes mounted at the start.
+struct Starting {
+    device: bool,
+    mounts: Vec<PathBuf>,
+    then: Box<dyn FnOnce()>,
+}
+
+/// A change of the volumes; a new volume comes with its stick identity, read on the watcher's thread.
+#[expect(clippy::large_enum_variant, reason = "a few per inserted stick")]
+enum Arrival {
+    Added(VolumeInfo, Result<Mounted, StoreError>),
+    Changed(VolumeInfo),
+    Removed(PathBuf),
 }
 
 impl Sources {
     pub fn new(ctx: &Context) -> Rc<Sources> {
-        Rc::new(Sources { ctx: ctx.clone() })
+        Rc::new_cyclic(|this| Sources {
+            ctx: ctx.clone(),
+            sync: LibrarySync::new(ctx),
+            rows: RefCell::new(HashMap::new()),
+            watcher: RefCell::new(None),
+            starting: RefCell::new(None),
+            database: RefCell::new(None),
+            this: this.clone(),
+        })
     }
 
     /// The same list as `Library::sources()`.
@@ -23,21 +64,429 @@ impl Sources {
         self.ctx.library.sources()
     }
 
-    /// Refused with the reason while a job writes to the source.
+    /// Refused with the reason while a job works on the source or its files are being written.
     pub fn eject(&self, source: &Rc<Source>) -> Result<(), EjectRefusal> {
-        todo!()
+        let subject = JobSubject::Source(source.id().clone());
+        let result = match source.root().filter(|_| source.can_eject()) {
+            None => Err(EjectRefusal::NotEjectable),
+            Some(_) if self.sync.is_writing(source.id()) => {
+                Err(EjectRefusal::Busy(JobKind::Internal))
+            }
+            Some(mount) => {
+                let jobs = self.ctx.jobs.running().snapshot();
+                match jobs.iter().find(|job| *job.subject() == subject) {
+                    Some(job) => Err(EjectRefusal::Busy(*job.kind())),
+                    None => {
+                        self.ctx
+                            .environment
+                            .platform
+                            .eject(&mount)
+                            .map_err(|error| match error {
+                                PlatformError::NotSupported => EjectRefusal::NotEjectable,
+                                error => EjectRefusal::Failed(error.to_string()),
+                            })
+                    }
+                }
+            }
+        };
+        let name = source.name();
+        self.tell(match &result {
+            Ok(()) => {
+                self.disconnect(source);
+                NoticeKind::EjectDone { name }
+            }
+            Err(reason) => NoticeKind::EjectRefused {
+                name,
+                reason: reason.clone(),
+            },
+        });
+        result
     }
 
+    /// Scans a local source again; online sources are updated by `Online`.
     pub fn rescan(&self, source: &Rc<Source>) {
-        todo!()
+        let folders = match source.kind() {
+            SourceKind::Device => self
+                .ctx
+                .settings
+                .library
+                .device_folders
+                .value()
+                .get()
+                .to_vec(),
+            SourceKind::Stick => source
+                .root()
+                .map(|root| root.to_path_buf())
+                .into_iter()
+                .collect(),
+            SourceKind::Online => return,
+        };
+        let (this, weak) = (self.this.clone(), Rc::downgrade(source));
+        self.sync.scan(source, folders, move || {
+            let (Some(sources), Some(source)) = (this.upgrade(), weak.upgrade()) else {
+                return;
+            };
+            if let Some(row) = sources.rows.borrow_mut().get_mut(source.id()) {
+                row.last_scan = Some(Timestamp(sources.ctx.environment.clock.now()));
+            }
+            sources.store(&source);
+        });
     }
 
+    /// Downloads go to this source from now on.
     pub fn set_download_target(&self, source: &Rc<Source>) {
-        todo!()
+        if !source.can_hold_downloads() {
+            return;
+        }
+        let library = &self.ctx.settings.library;
+        library.download_target.set(Some(source.id().clone()));
+        for other in self.list().snapshot() {
+            other.set_download_target(Rc::ptr_eq(&other, source));
+        }
     }
 
+    /// The chosen source while it can hold downloads, else the only one that can; none: ask.
     pub fn download_target(&self) -> Option<Rc<Source>> {
-        todo!()
+        let chosen = self.ctx.settings.library.download_target.value().get();
+        let holding: Vec<Rc<Source>> = self
+            .list()
+            .snapshot()
+            .into_iter()
+            .filter(|source| source.can_hold_downloads())
+            .collect();
+        let target = holding
+            .iter()
+            .find(|source| Some(source.id()) == chosen.as_ref());
+        match (target, holding.as_slice()) {
+            (Some(target), _) => Some(target.clone()),
+            (None, [only]) => Some(only.clone()),
+            (None, _) => None,
+        }
+    }
+
+    /// Replaces the scan task, the `Scanner` (task T28) by default; tests give scripted scans.
+    pub fn set_scanner(&self, scanner: impl Fn(ScanOrder) -> Scan + 'static) {
+        self.sync.set_scanner(scanner);
+    }
+
+    /// Start-up, once the database is open: this device, then the sticks as the volume watcher
+    /// finds them. `then` runs when the known games of this device and of the volumes mounted now
+    /// are in the library; their scans go on.
+    pub(crate) fn load(&self, then: impl FnOnce() + 'static) {
+        let platform = &self.ctx.environment.platform;
+        let mounts = platform.volumes().into_iter().map(|volume| volume.mount);
+        *self.starting.borrow_mut() = Some(Starting {
+            device: false,
+            mounts: mounts.collect(),
+            then: Box::new(then),
+        });
+        // Without writable storage the database is in memory until a writable stick holds it.
+        if self.ctx.environment.database == DatabasePlace::FirstWritableStick {
+            self.ctx.db.open(None, |opened| {
+                if let Err(error) = opened {
+                    log::error!("no database in memory: {error}");
+                }
+            });
+        }
+        let this = self.this.clone();
+        self.sync.start(move || {
+            let Some(sources) = this.upgrade() else {
+                return;
+            };
+            let root = Path::new("/").into();
+            let device = Source::new(
+                SourceId::Device,
+                SourceKind::Device,
+                "".into(),
+                Some(root),
+                None,
+            );
+            device.set_writable(true);
+            sources.connect(device, None);
+            sources.watch();
+            let this = sources.this.clone();
+            let folders = sources.ctx.settings.library.device_folders.value();
+            folders.changed().attach(move |_| {
+                if let Some(sources) = this.upgrade()
+                    && let Some(device) = sources
+                        .list()
+                        .snapshot()
+                        .into_iter()
+                        .find(|source| *source.kind() == SourceKind::Device)
+                {
+                    sources.rescan(&device);
+                }
+            });
+        });
+    }
+
+    /// Starts the volume watcher; it identifies new sticks on its own thread.
+    fn watch(&self) {
+        // Quicker in this crate's tests, which insert and remove sticks.
+        const INTERVAL: Duration = if cfg!(test) {
+            Duration::from_millis(20)
+        } else {
+            VolumeWatcher::INTERVAL
+        };
+        let this = self.this.clone();
+        let feed = self.ctx.jobs.feed(move |arrival: Arrival| {
+            if let Some(sources) = this.upgrade() {
+                sources.arrive(arrival);
+            }
+        });
+        let clock = self.ctx.environment.clock.clone();
+        let mut sticks = MountedSticks::new();
+        let platform = self.ctx.environment.platform.clone();
+        let watcher = VolumeWatcher::start(platform, INTERVAL, move |event| {
+            feed.send(match event {
+                VolumeEvent::Added(volume) => {
+                    let stick = StickVolume {
+                        mount: volume.mount.clone(),
+                        label: volume.label.clone(),
+                        serial: volume.serial.clone(),
+                        capacity: volume.capacity,
+                        read_only: volume.read_only,
+                    };
+                    let mounted = sticks.add(stick, Timestamp(clock.now()));
+                    Arrival::Added(volume, mounted)
+                }
+                VolumeEvent::Changed(volume) => Arrival::Changed(volume),
+                VolumeEvent::Removed(mount) => {
+                    sticks.remove(&mount);
+                    Arrival::Removed(mount)
+                }
+            })
+        });
+        *self.watcher.borrow_mut() = Some(watcher);
+    }
+
+    fn arrive(&self, arrival: Arrival) {
+        match arrival {
+            Arrival::Added(volume, Ok(mounted)) => {
+                // A copy of this stick mounted before gives the id to it and gets a new one.
+                if let Some(copy) = mounted.displaced
+                    && let Some(old) = self.stick_at(&copy.volume.mount)
+                {
+                    let free = old.free_space();
+                    self.disconnect(&old);
+                    self.add_stick(copy, free);
+                }
+                let source = self.add_stick(mounted.stick, Some(volume.free));
+                self.tell(NoticeKind::SourceConnected {
+                    name: source.name(),
+                });
+            }
+            Arrival::Added(volume, Err(error)) => {
+                self.ctx.notices.emit(Notice {
+                    kind: NoticeKind::Other {
+                        what: "stick".into(),
+                    },
+                    technical: Some(format!("{}: {error}", volume.mount.display()).into()),
+                    actions: Vec::new(),
+                });
+                self.settle(Some(&volume.mount));
+            }
+            Arrival::Changed(volume) => {
+                if let Some(source) = self.stick_at(&volume.mount) {
+                    source.set_free_space(Some(volume.free));
+                    source.set_writable(!volume.read_only);
+                }
+            }
+            Arrival::Removed(mount) => {
+                if let Some(source) = self.stick_at(&mount) {
+                    let (name, writing) = (source.name(), self.sync.is_writing(source.id()));
+                    let hidden = self.disconnect(&source);
+                    self.tell(match writing {
+                        false => NoticeKind::SourceRemoved { name, hidden },
+                        true => NoticeKind::SourceRemovedWhileWriting { name },
+                    });
+                }
+                self.settle(Some(&mount));
+            }
+        }
+    }
+
+    /// A connected source for an identified stick.
+    fn add_stick(&self, stick: StickIdentity, free: Option<u64>) -> Rc<Source> {
+        let StickIdentity { volume, id, .. } = stick;
+        // A volume without a label is named after its mount point.
+        let name = match volume.label.as_str() {
+            "" => volume
+                .mount
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+            label => label.to_owned(),
+        };
+        let root = Some(volume.mount.as_path().into());
+        let source = Source::new(
+            SourceId::Stick(id),
+            SourceKind::Stick,
+            name.into(),
+            root,
+            None,
+        );
+        source.set_writable(!volume.read_only);
+        source.set_free_space(free);
+        self.connect(source.clone(), volume.serial);
+        source
+    }
+
+    /// Lists a local source with its stored tick, loads its known games, then scans it.
+    fn connect(&self, source: Rc<Source>, serial: Option<String>) {
+        let id = source.id().clone();
+        let target = self.ctx.settings.library.download_target.value().get();
+        source.set_download_target(target.as_ref() == Some(&id));
+        let (this, weak) = (self.this.clone(), Rc::downgrade(&source));
+        source.changed().attach({
+            let (this, weak) = (this.clone(), weak.clone());
+            move |change| {
+                if let (
+                    SourceChange::Ticked | SourceChange::DownloadTarget,
+                    Some(sources),
+                    Some(source),
+                ) = (change, this.upgrade(), weak.upgrade())
+                {
+                    sources.store(&source);
+                }
+            }
+        });
+        self.ctx.library.sources().push(source.clone());
+        // The database of a device without writable storage goes on the first writable stick; the
+        // calls queued after this one use it.
+        if *source.kind() == SourceKind::Stick
+            && source.writable()
+            && self.ctx.environment.database == DatabasePlace::FirstWritableStick
+            && self.database.borrow().is_none()
+            && let Some(root) = source.root()
+        {
+            *self.database.borrow_mut() = Some(id.clone());
+            self.ctx
+                .db
+                .open(Some(root.join(".arl/library.sqlite")), |opened| {
+                    if let Err(error) = opened {
+                        log::warn!("no database on the stick: {error}");
+                    }
+                });
+            self.sync.start(|| {});
+        }
+        self.ctx.db.read(
+            move |db| db.source(&id),
+            move |stored| {
+                let (Some(sources), Some(source)) = (this.upgrade(), weak.upgrade()) else {
+                    return;
+                };
+                if !sources.sync.is_connected(&source) {
+                    return;
+                }
+                let stored = stored.unwrap_or_else(|error| {
+                    log::warn!("the row of {:?} cannot be read: {error}", source.id());
+                    None
+                });
+                let row = SourceRow {
+                    id: source.id().clone(),
+                    name: source.name(),
+                    serial,
+                    last_seen: Timestamp(sources.ctx.environment.clock.now()),
+                    ticked: stored.as_ref().is_none_or(|row| row.ticked),
+                    download_target: source.download_target(),
+                    last_scan: stored.and_then(|row| row.last_scan),
+                };
+                source.set_ticked(row.ticked);
+                sources.rows.borrow_mut().insert(row.id.clone(), row);
+                sources.store(&source);
+                let (this, weak) = (sources.this.clone(), Rc::downgrade(&source));
+                sources.sync.load(&source, move || {
+                    let (Some(sources), Some(source)) = (this.upgrade(), weak.upgrade()) else {
+                        return;
+                    };
+                    let root = source.root();
+                    sources.settle(match source.kind() {
+                        SourceKind::Device => None,
+                        SourceKind::Stick | SourceKind::Online => root.as_deref(),
+                    });
+                    if sources.sync.is_connected(&source) {
+                        sources.rescan(&source);
+                    }
+                });
+            },
+        );
+    }
+
+    /// Removes a local source with its copies; gives the number of games that leave with it.
+    fn disconnect(&self, source: &Rc<Source>) -> u32 {
+        let id = source.id();
+        self.sync.stop(source);
+        let games = self.ctx.library.games().snapshot();
+        let hidden = games.iter().filter(|game| {
+            let variants = game.variants().snapshot();
+            !variants.is_empty() && variants.iter().all(|variant| variant.source() == id)
+        });
+        let hidden = hidden.count() as u32;
+        self.ctx.library.remove_source(id);
+        if let Some(row) = self.rows.borrow_mut().get_mut(id) {
+            row.last_seen = Timestamp(self.ctx.environment.clock.now());
+        }
+        self.store(source);
+        self.rows.borrow_mut().remove(id);
+        // The database on this stick goes with it; until another writable stick comes, it is in memory.
+        if self.database.borrow().as_ref() == Some(id) {
+            *self.database.borrow_mut() = None;
+            self.ctx.db.open(None, |_| {});
+        }
+        hidden
+    }
+
+    /// Writes the row of a local source with its tick and download target.
+    fn store(&self, source: &Source) {
+        let Some(mut row) = self.rows.borrow().get(source.id()).cloned() else {
+            return;
+        };
+        row.ticked = source.ticked();
+        row.download_target = source.download_target();
+        self.ctx.db.write(move |db| db.set_source(&row));
+    }
+
+    /// Start-up: the known games of this device (`None`) or of a volume mounted at the start are
+    /// loaded, or the volume is gone or could not be read.
+    fn settle(&self, mount: Option<&Path>) {
+        let then = {
+            let mut starting = self.starting.borrow_mut();
+            let Some(start) = starting.as_mut() else {
+                return;
+            };
+            match mount {
+                None => start.device = true,
+                Some(mount) => start.mounts.retain(|other| other != mount),
+            }
+            // A stick pulled out before the watcher saw it is never reported.
+            if !start.mounts.is_empty() {
+                let volumes = self.ctx.environment.platform.volumes();
+                start
+                    .mounts
+                    .retain(|mount| volumes.iter().any(|volume| volume.mount == *mount));
+            }
+            if !start.device || !start.mounts.is_empty() {
+                return;
+            }
+            starting.take().map(|start| start.then)
+        };
+        if let Some(then) = then {
+            then();
+        }
+    }
+
+    fn stick_at(&self, mount: &Path) -> Option<Rc<Source>> {
+        self.list().snapshot().into_iter().find(|source| {
+            *source.kind() == SourceKind::Stick && source.root().is_some_and(|root| *root == *mount)
+        })
+    }
+
+    fn tell(&self, kind: NoticeKind) {
+        self.ctx.notices.emit(Notice {
+            kind,
+            technical: None,
+            actions: Vec::new(),
+        });
     }
 }
 
@@ -48,4 +497,629 @@ pub enum EjectRefusal {
     NotEjectable,
     /// The technical text.
     Failed(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::fs;
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::time::Instant;
+
+    use arl_model::{
+        Disk, DiskImage, FileRef, FloppySet, Game, Hashes, Kind, Media, ParsedName, RelPath,
+        ScanUpdate, ScannedGame, SourceState,
+    };
+    use arl_platform::FakePlatform;
+    use arl_store::CacheDb;
+    use arl_store::pegasus::PegasusFile;
+    use arl_testkit::StickTree;
+
+    use super::*;
+    use crate::context::TestHome;
+    use crate::sync::ScanEnd;
+    use crate::{App, Environment, Startup, Task, TaskContext};
+
+    const GAMES: [(&str, &str); 2] = [("Games/Alpha.adf", "Alpha"), ("Games/Beta.adf", "Beta")];
+
+    /// Holds scripted scans until it is opened.
+    #[derive(Default)]
+    struct Gate {
+        open: Mutex<bool>,
+        changed: Condvar,
+    }
+
+    impl Gate {
+        fn closed() -> Arc<Gate> {
+            Arc::new(Gate::default())
+        }
+
+        fn opened() -> Arc<Gate> {
+            let gate = Gate::closed();
+            gate.open();
+            gate
+        }
+
+        fn open(&self) {
+            *self.open.lock().unwrap() = true;
+            self.changed.notify_all();
+        }
+    }
+
+    /// What a scripted scan of the stick reports.
+    #[derive(Clone, Default)]
+    struct Script {
+        found: Vec<(&'static str, &'static str)>,
+        gone: Vec<&'static str>,
+    }
+
+    /// A scan that reports its script for the stick at `root` once the gate is open.
+    struct Scripted {
+        order: ScanOrder,
+        root: PathBuf,
+        script: Script,
+        gate: Arc<Gate>,
+    }
+
+    impl Task for Scripted {
+        type Update = ScanUpdate;
+        type Done = ScanEnd;
+
+        fn run(self: Box<Self>, ctx: &TaskContext<ScanUpdate>) -> ScanEnd {
+            let mut open = self.gate.open.lock().unwrap();
+            while !*open {
+                if ctx.checkpoint().is_err() {
+                    return Ok(());
+                }
+                open = (self.gate.changed)
+                    .wait_timeout(open, Duration::from_millis(10))
+                    .unwrap()
+                    .0;
+            }
+            drop(open);
+            if self.order.root != self.root {
+                return Ok(());
+            }
+            let source = &self.order.source;
+            let found = self.script.found.iter();
+            let found = found
+                .map(|(path, title)| floppy(source, path, title))
+                .collect();
+            ctx.send(ScanUpdate::Found(found));
+            let gone = self.script.gone.iter().map(|path| RelPath::new(path));
+            ctx.send(ScanUpdate::Gone(gone.collect()));
+            Ok(())
+        }
+    }
+
+    fn floppy(source: &SourceId, path: &str, title: &str) -> ScannedGame {
+        let path = RelPath::new(path);
+        let disk = Disk {
+            file: FileRef {
+                source: source.clone(),
+                path: path.clone(),
+                inner: Vec::new(),
+                size: 901_120,
+                mtime: Timestamp(1_700_000_000),
+            },
+            image: DiskImage::Adf,
+            index: 0,
+            label: None,
+            volume_name: None,
+            bootable: true,
+            hashes: Hashes::default(),
+        };
+        ScannedGame {
+            media: Media::Floppies(FloppySet {
+                disks: vec![disk],
+                save_disks: Vec::new(),
+                total: None,
+            }),
+            folder: path.parent(),
+            name: ParsedName {
+                title: title.into(),
+                ..ParsedName::default()
+            },
+            kind: Kind::Game,
+            texts: Vec::new(),
+            images: Vec::new(),
+            embedded_ids: Vec::new(),
+        }
+    }
+
+    /// A home with a stick folder and a database file; each `App` started over it is one run of
+    /// the program.
+    struct World {
+        home: TestHome,
+        stick: PathBuf,
+        database: PathBuf,
+    }
+
+    impl World {
+        fn new(name: &str) -> World {
+            let home = TestHome::new(name);
+            let stick = home.path().join("stick");
+            for (path, _) in GAMES {
+                let file = stick.join(path);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, [0u8; 64]).unwrap();
+            }
+            World {
+                database: home.path().join("data/library.sqlite"),
+                stick,
+                home,
+            }
+        }
+
+        fn volume(&self) -> VolumeInfo {
+            FakePlatform::stick(&self.stick, "GAMES")
+        }
+
+        /// A run with these volumes mounted at its start, whose scans of the stick report the
+        /// script once the gate is open.
+        fn start(
+            &self,
+            volumes: Vec<VolumeInfo>,
+            script: Script,
+            gate: &Arc<Gate>,
+        ) -> (Rc<App>, Arc<FakePlatform>) {
+            let platform = Arc::new(FakePlatform::new(self.home.path()));
+            platform.set_volumes(volumes);
+            let app = App::new(Environment {
+                platform: platform.clone(),
+                database: DatabasePlace::File(self.database.clone()),
+                ..Environment::for_tests(self.home.path())
+            });
+            let (root, gate) = (self.stick.clone(), gate.clone());
+            app.sources().set_scanner(move |order| {
+                Scan::new(Scripted {
+                    order,
+                    root: root.clone(),
+                    script: script.clone(),
+                    gate: gate.clone(),
+                })
+            });
+            (app, platform)
+        }
+    }
+
+    /// Pumps until `done` holds; fails after five seconds.
+    fn pump_until(app: &App, done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done() {
+            assert!(Instant::now() < deadline, "timed out");
+            app.wait(Some(Duration::from_millis(10)));
+            app.pump(Duration::from_secs(1));
+        }
+    }
+
+    fn source(app: &App, kind: SourceKind) -> Option<Rc<Source>> {
+        let sources = app.sources().list().snapshot();
+        sources.into_iter().find(|source| *source.kind() == kind)
+    }
+
+    fn is_ready(app: &App, kind: SourceKind) -> bool {
+        source(app, kind).is_some_and(|source| source.state() == SourceState::Ready)
+    }
+
+    /// Pumps until the stick is scanned and its Pegasus files are written.
+    fn pump_until_written(app: &App) {
+        pump_until(app, || is_ready(app, SourceKind::Stick));
+        let stick = source(app, SourceKind::Stick).unwrap();
+        pump_until(app, || !app.sources().sync.is_writing(stick.id()));
+    }
+
+    fn titles(app: &App) -> Vec<String> {
+        let mut titles: Vec<String> = app
+            .library()
+            .games()
+            .snapshot()
+            .iter()
+            .map(|game| game.title().to_string())
+            .collect();
+        titles.sort();
+        titles
+    }
+
+    fn game(app: &App, title: &str) -> Rc<Game> {
+        let games = app.library().games().snapshot();
+        games
+            .into_iter()
+            .find(|game| &*game.title() == title)
+            .unwrap()
+    }
+
+    fn notices(app: &App) -> (Rc<RefCell<Vec<NoticeKind>>>, arl_observable::Subscription) {
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let subscription = app.notices().events().subscribe({
+            let seen = seen.clone();
+            move |notice: &Notice| seen.borrow_mut().push(notice.kind.clone())
+        });
+        (seen, subscription)
+    }
+
+    fn found() -> Script {
+        Script {
+            found: GAMES.to_vec(),
+            gone: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn known_games_appear_before_the_scan_ends() {
+        let world = World::new("sources-known");
+        let (app, _) = world.start(vec![world.volume()], found(), &Gate::opened());
+        pump_until_written(&app);
+        assert_eq!(titles(&app), ["Alpha", "Beta"]);
+        let ids = [*game(&app, "Alpha").id(), *game(&app, "Beta").id()];
+        app.shutdown();
+        drop(app);
+
+        // The next run: the stick comes after the start; its scan waits.
+        let gate = Gate::closed();
+        let (app, platform) = world.start(Vec::new(), found(), &gate);
+        pump_until(&app, || app.startup().get() == Startup::Ready);
+        assert!(app.library().games().is_empty());
+        let (seen, _subscription) = notices(&app);
+        platform.set_volumes(vec![world.volume()]);
+        pump_until(&app, || app.library().games().len() == 2);
+        let stick = source(&app, SourceKind::Stick).unwrap();
+        assert_ne!(stick.state(), SourceState::Ready);
+        pump_until(&app, || {
+            matches!(stick.state(), SourceState::Scanning { .. })
+        });
+        assert_eq!(app.library().games().len(), 2);
+        assert_eq!(stick.game_count(), 2);
+        assert_eq!(&*stick.name(), "GAMES");
+        assert!(
+            matches!(&seen.borrow()[0], NoticeKind::SourceConnected { name } if &**name == "GAMES")
+        );
+
+        gate.open();
+        pump_until(&app, || stick.state() == SourceState::Ready);
+        assert_eq!(titles(&app), ["Alpha", "Beta"]);
+        assert_eq!(
+            [*game(&app, "Alpha").id(), *game(&app, "Beta").id()],
+            ids,
+            "copies found again keep their games"
+        );
+        assert!(seen.borrow().iter().any(|notice| matches!(
+            notice,
+            NoticeKind::ScanFinished {
+                games: 2,
+                new: 0,
+                ..
+            }
+        )));
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_removed_stick_takes_its_games_along() {
+        let world = World::new("sources-removed");
+        let (app, platform) = world.start(vec![world.volume()], found(), &Gate::opened());
+        pump_until_written(&app);
+        let (seen, _subscription) = notices(&app);
+        platform.set_volumes(Vec::new());
+        pump_until(&app, || source(&app, SourceKind::Stick).is_none());
+        app.pump(Duration::ZERO);
+        assert!(app.library().games().is_empty());
+        assert!(matches!(
+            &seen.borrow()[..],
+            [NoticeKind::SourceRemoved { hidden: 2, .. }]
+        ));
+        assert!(source(&app, SourceKind::Device).is_some());
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_new_run_restores_favourites_and_play_data() {
+        let world = World::new("sources-restore");
+        let played = Some(Timestamp(1_767_000_000));
+        let (app, _) = world.start(vec![world.volume()], found(), &Gate::opened());
+        pump_until_written(&app);
+        let alpha = game(&app, "Alpha");
+        alpha.set_favourite(true);
+        alpha.set_play_count(3);
+        alpha.set_last_played(played);
+        app.shutdown();
+        drop(app);
+        let check = |app: &App| {
+            assert_eq!(titles(app), ["Alpha", "Beta"]);
+            let (alpha, beta) = (game(app, "Alpha"), game(app, "Beta"));
+            assert!(alpha.favourite());
+            assert_eq!(alpha.play_count(), 3);
+            assert_eq!(alpha.last_played(), played);
+            assert!(!beta.favourite());
+            assert_eq!(beta.play_count(), 0);
+        };
+
+        // From the database: the games are there when start-up is done.
+        let (app, _) = world.start(vec![world.volume()], Script::default(), &Gate::opened());
+        pump_until(&app, || app.startup().get() == Startup::Ready);
+        check(&app);
+        app.shutdown();
+        drop(app);
+
+        // From the Pegasus files alone.
+        let pegasus = PegasusFile::read(&world.stick.join("Games").join(PegasusFile::NAME));
+        let names: Vec<String> = pegasus
+            .unwrap()
+            .games()
+            .map(|game| game.name().into())
+            .collect();
+        assert_eq!(names, ["Alpha", "Beta"]);
+        fs::remove_file(&world.database).unwrap();
+        let (app, _) = world.start(vec![world.volume()], found(), &Gate::opened());
+        pump_until(&app, || is_ready(&app, SourceKind::Stick));
+        check(&app);
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_vanished_file_takes_its_copy_along() {
+        let world = World::new("sources-gone");
+        let (app, _) = world.start(vec![world.volume()], found(), &Gate::opened());
+        pump_until_written(&app);
+        app.shutdown();
+        drop(app);
+
+        let script = Script {
+            found: Vec::new(),
+            gone: vec!["Games/Beta.adf"],
+        };
+        let (app, _) = world.start(vec![world.volume()], script, &Gate::opened());
+        pump_until(&app, || is_ready(&app, SourceKind::Stick));
+        app.pump(Duration::ZERO);
+        assert_eq!(titles(&app), ["Alpha"]);
+        assert_eq!(source(&app, SourceKind::Stick).unwrap().game_count(), 1);
+        app.shutdown();
+        drop(app);
+
+        let (app, _) = world.start(vec![world.volume()], Script::default(), &Gate::opened());
+        pump_until(&app, || app.startup().get() == Startup::Ready);
+        assert_eq!(titles(&app), ["Alpha"], "gone from the database too");
+        app.shutdown();
+    }
+
+    #[test]
+    fn eject_is_refused_while_the_stick_is_written() {
+        let world = World::new("sources-eject");
+        let gate = Gate::closed();
+        let (app, platform) = world.start(vec![world.volume()], found(), &gate);
+        pump_until(&app, || {
+            source(&app, SourceKind::Stick)
+                .is_some_and(|stick| matches!(stick.state(), SourceState::Scanning { .. }))
+        });
+        let stick = source(&app, SourceKind::Stick).unwrap();
+        let (seen, _subscription) = notices(&app);
+        assert_eq!(
+            app.sources().eject(&stick),
+            Err(EjectRefusal::Busy(JobKind::Scan))
+        );
+        assert!(matches!(
+            &seen.borrow()[..],
+            [NoticeKind::EjectRefused {
+                reason: EjectRefusal::Busy(JobKind::Scan),
+                ..
+            }]
+        ));
+
+        gate.open();
+        pump_until_written(&app);
+        game(&app, "Alpha").set_favourite(true);
+        // The end of the turn queues the Pegasus write.
+        app.pump(Duration::ZERO);
+        assert_eq!(
+            app.sources().eject(&stick),
+            Err(EjectRefusal::Busy(JobKind::Internal))
+        );
+        pump_until(&app, || !app.sources().sync.is_writing(stick.id()));
+
+        let device = source(&app, SourceKind::Device).unwrap();
+        assert_eq!(
+            app.sources().eject(&device),
+            Err(EjectRefusal::NotEjectable)
+        );
+        assert_eq!(app.sources().eject(&stick), Ok(()));
+        assert_eq!(platform.ejected(), std::slice::from_ref(&world.stick));
+        assert!(source(&app, SourceKind::Stick).is_none());
+        app.pump(Duration::ZERO);
+        assert!(app.library().games().is_empty());
+        assert!(matches!(
+            seen.borrow().last(),
+            Some(NoticeKind::EjectDone { .. })
+        ));
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_copied_stick_gets_its_own_id_when_the_original_comes() {
+        let world = World::new("sources-copy");
+        let (app, _) = world.start(vec![world.volume()], Script::default(), &Gate::opened());
+        pump_until(&app, || is_ready(&app, SourceKind::Stick));
+        let original = source(&app, SourceKind::Stick).unwrap().id().clone();
+        app.shutdown();
+        drop(app);
+
+        // A copy of all files, marker included, on a volume with another serial.
+        let copy = world.home.path().join("copy");
+        for path in [".arl/stick.json", "Games/Alpha.adf"] {
+            fs::create_dir_all(copy.join(path).parent().unwrap()).unwrap();
+            fs::copy(world.stick.join(path), copy.join(path)).unwrap();
+        }
+        let copied = VolumeInfo {
+            mount: copy.clone(),
+            serial: Some("C0FF-EE00".into()),
+            ..world.volume()
+        };
+        let (app, platform) = world.start(vec![copied.clone()], Script::default(), &Gate::opened());
+        pump_until(&app, || app.startup().get() == Startup::Ready);
+        let alone = source(&app, SourceKind::Stick).unwrap();
+        assert_eq!(*alone.id(), original, "a copy mounted alone keeps the id");
+
+        platform.set_volumes(vec![copied, world.volume()]);
+        let sticks = || {
+            let sources = app.sources().list().snapshot();
+            let sticks = sources
+                .into_iter()
+                .filter(|source| *source.kind() == SourceKind::Stick);
+            sticks
+                .map(|source| (source.root().unwrap().to_path_buf(), source.id().clone()))
+                .collect::<Vec<_>>()
+        };
+        pump_until(&app, || sticks().len() == 2);
+        let sticks = sticks();
+        let id_at = |mount: &Path| {
+            sticks
+                .iter()
+                .find(|(root, _)| root == mount)
+                .unwrap()
+                .1
+                .clone()
+        };
+        assert_eq!(id_at(&world.stick), original);
+        assert_ne!(id_at(&copy), original);
+        app.shutdown();
+    }
+
+    #[test]
+    fn this_device_is_scanned_again_when_its_folders_change() {
+        let home = TestHome::new("sources-device");
+        let app = App::new(Environment::for_tests(home.path()));
+        let orders = Arc::new(Mutex::new(Vec::new()));
+        app.sources().set_scanner({
+            let orders = orders.clone();
+            move |order: ScanOrder| {
+                orders.lock().unwrap().push(order.clone());
+                Scan::new(Scripted {
+                    order,
+                    root: PathBuf::new(),
+                    script: Script::default(),
+                    gate: Gate::opened(),
+                })
+            }
+        });
+        pump_until(&app, || is_ready(&app, SourceKind::Device));
+        let folders = [home.path().join("games"), home.path().join("more games")];
+        app.settings()
+            .library
+            .device_folders
+            .set(Arc::from(folders.clone()));
+        pump_until(&app, || orders.lock().unwrap().len() == 2);
+
+        let orders = orders.lock().unwrap();
+        assert_eq!(orders[0].source, SourceId::Device);
+        assert_eq!(orders[0].root, Path::new("/"));
+        assert_eq!(orders[0].folders, [home.path().join("data/games")]);
+        assert_eq!(orders[1].folders, folders);
+        app.shutdown();
+    }
+
+    #[test]
+    fn the_download_target_is_the_chosen_or_the_only_writable_source() {
+        let world = World::new("sources-target");
+        let (app, _) = world.start(vec![world.volume()], Script::default(), &Gate::opened());
+        pump_until(&app, || is_ready(&app, SourceKind::Stick));
+        let (device, stick) = (
+            source(&app, SourceKind::Device).unwrap(),
+            source(&app, SourceKind::Stick).unwrap(),
+        );
+        assert_eq!(
+            app.sources().download_target(),
+            None,
+            "two can hold downloads: ask"
+        );
+        app.sources().set_download_target(&stick);
+        assert_eq!(app.sources().download_target(), Some(stick.clone()));
+        assert!(stick.download_target() && !device.download_target());
+        stick.set_ticked(false);
+        app.shutdown();
+        drop(app);
+
+        let (app, _) = world.start(vec![world.volume()], Script::default(), &Gate::opened());
+        pump_until(&app, || app.startup().get() == Startup::Ready);
+        let stick = source(&app, SourceKind::Stick).unwrap();
+        assert!(stick.download_target());
+        assert!(!stick.ticked(), "the tick is stored");
+        app.shutdown();
+    }
+
+    #[test]
+    fn without_writable_storage_the_database_goes_on_the_first_writable_stick() {
+        let world = World::new("sources-on-stick");
+        let start = || {
+            let platform = Arc::new(FakePlatform::new(world.home.path()));
+            platform.set_volumes(vec![world.volume()]);
+            let app = App::new(Environment {
+                platform,
+                database: DatabasePlace::FirstWritableStick,
+                ..Environment::for_tests(world.home.path())
+            });
+            let root = world.stick.clone();
+            app.sources().set_scanner(move |order| {
+                Scan::new(Scripted {
+                    order,
+                    root: root.clone(),
+                    script: found(),
+                    gate: Gate::opened(),
+                })
+            });
+            app
+        };
+        let app = start();
+        pump_until_written(&app);
+        let stick = source(&app, SourceKind::Stick).unwrap().id().clone();
+        app.shutdown();
+        drop(app);
+
+        let database = CacheDb::open(&world.stick.join(".arl/library.sqlite")).unwrap();
+        assert_eq!(database.games_on(&stick, None, 10).unwrap().len(), 2);
+        assert!(!world.database.exists());
+        drop(database);
+        let app = start();
+        pump_until(&app, || app.startup().get() == Startup::Ready);
+        assert_eq!(
+            titles(&app),
+            ["Alpha", "Beta"],
+            "known from the stick's database"
+        );
+        app.shutdown();
+    }
+
+    /// The `Scanner` of task T28 finds the games of a generated stick; a new run after the database
+    /// is deleted restores the user's data from the Pegasus files it wrote.
+    #[test]
+    #[ignore = "needs the Scanner of task T28"]
+    fn a_real_scan_restores_favourites_from_pegasus_files() {
+        let home = TestHome::new("sources-scanner");
+        let tree = StickTree::at(&home.path().join("stick"));
+        tree.add_sample();
+        let database = home.path().join("data/library.sqlite");
+        let start = || {
+            let platform = Arc::new(FakePlatform::new(home.path()));
+            platform.set_volumes(vec![FakePlatform::stick(tree.root(), "SAMPLE")]);
+            App::new(Environment {
+                platform,
+                database: DatabasePlace::File(database.clone()),
+                ..Environment::for_tests(home.path())
+            })
+        };
+        let app = start();
+        pump_until(&app, || is_ready(&app, SourceKind::Stick));
+        assert!(app.library().games().len() >= 9);
+        let favourite = game(&app, "Delta");
+        favourite.set_favourite(true);
+        favourite.set_play_count(2);
+        app.shutdown();
+        drop(app);
+
+        fs::remove_file(&database).unwrap();
+        let app = start();
+        pump_until(&app, || is_ready(&app, SourceKind::Stick));
+        let delta = game(&app, "Delta");
+        assert!(delta.favourite());
+        assert_eq!(delta.play_count(), 2);
+        app.shutdown();
+    }
 }
