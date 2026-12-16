@@ -1,6 +1,7 @@
 # Builds the packages of packaging/README.md on each system's own runner: Linux in Debian bookworm and Ubuntu 22.04
 # containers (their glibc is the oldest the packages run on) and in a current Arch Linux container (rolling), Windows
-# and macOS on their runners. Each package is
+# and macOS on their runners. The Linux images are Docker's official images, pulled from Amazon ECR Public's mirror
+# (public.ecr.aws/docker/library, no login) instead of Docker Hub. Each package is
 # installed or unpacked and started once. A tag v* publishes them as a release, with the source archives of the GPL
 # programs they contain.
 #
@@ -34,12 +35,12 @@ jobs:
       matrix:
         include:
           # Raspberry Pi OS and Debian, one package per release, each built in that release; arm64 natively.
-          - { kind: deb, dist: bookworm, arch: arm64, runner: ubuntu-24.04-arm, image: "debian:bookworm" }
-          - { kind: deb, dist: trixie, arch: arm64, runner: ubuntu-24.04-arm, image: "debian:trixie" }
-          - { kind: deb, dist: bookworm, arch: amd64, runner: ubuntu-24.04, image: "debian:bookworm" }
-          - { kind: deb, dist: trixie, arch: amd64, runner: ubuntu-24.04, image: "debian:trixie" }
+          - { kind: deb, dist: bookworm, arch: arm64, runner: ubuntu-24.04-arm, image: "public.ecr.aws/docker/library/debian:bookworm" }
+          - { kind: deb, dist: trixie, arch: arm64, runner: ubuntu-24.04-arm, image: "public.ecr.aws/docker/library/debian:trixie" }
+          - { kind: deb, dist: bookworm, arch: amd64, runner: ubuntu-24.04, image: "public.ecr.aws/docker/library/debian:bookworm" }
+          - { kind: deb, dist: trixie, arch: amd64, runner: ubuntu-24.04, image: "public.ecr.aws/docker/library/debian:trixie" }
           # Other Linux with glibc 2.35 or later, as Amiberry's AppImage.
-          - { kind: tar, dist: any, arch: x86_64, runner: ubuntu-24.04, image: "ubuntu:22.04" }
+          - { kind: tar, dist: any, arch: x86_64, runner: ubuntu-24.04, image: "public.ecr.aws/docker/library/ubuntu:22.04" }
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
     steps:
@@ -115,7 +116,7 @@ jobs:
   arch:
     name: Linux pacman arch x86_64
     runs-on: ubuntu-24.04
-    container: archlinux:base-devel
+    container: public.ecr.aws/docker/library/archlinux:base-devel
     steps:
       # As the deb jobs; Arch's packages carry their headers.
       - name: Build tools and SDL's development files
