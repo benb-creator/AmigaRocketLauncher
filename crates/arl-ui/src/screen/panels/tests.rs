@@ -21,7 +21,7 @@ use crate::screen::library::LibraryScreen;
 use crate::screen::{Navigator, Overlay, Transition};
 use crate::texture::tests::Folder;
 use crate::widget::index_bar::{IndexBar, JumpRequest};
-use crate::{HeadlessDisplay, Ui};
+use crate::{Ending, HeadlessDisplay, Ui};
 
 fn stick() -> SourceId {
     SourceId::Stick(StickId([1; 16]))
@@ -415,12 +415,11 @@ fn rows_that_do_not_apply_are_absent() {
     for tree in ["Favourites", "Recently played", "Players", "Publishers"] {
         assert!(!trees.iter().any(|row| row == tree), "{tree} in {trees:?}");
     }
-    // Menu: without a focused game no game rows; without sticks or online sources none of theirs;
-    // what is not built yet is there but disabled.
+    // Menu: without a focused game no game rows; without sticks none of theirs (the online
+    // sources are on by default); what is not built yet is there but disabled.
     let menu = MenuPanel::new(&mut bench.ui, None);
     for row in [
         "Add to favourites",
-        "Update online lists",
         "Prepare stick for THEA1200…",
         "Eject drive",
     ] {
@@ -472,6 +471,16 @@ fn the_first_switch_to_online_games_asks() {
     assert!(bench.app().browser().visibility().show_online().get());
     view.act(&Action::Accept, &mut bench.ui);
     assert!(!bench.app().browser().visibility().show_online().get());
+}
+
+#[test]
+fn quit_in_the_menu_ends_the_loop() {
+    let mut bench = Bench::new("panels-quit", six_games);
+    let mut menu = MenuPanel::new(&mut bench.ui, None);
+    menu.enter(&mut bench.ui);
+    assert_eq!(menu.row("Quit").map(|row| row.2), Some(true));
+    bench.choose(&mut menu, "Quit");
+    assert_eq!(bench.ui.run().unwrap(), Ending::Quit);
 }
 
 #[test]

@@ -33,5 +33,5 @@ pub use text::{CrossFade, Label, Picture, Stage};
 pub use texts::{Texts, Word};
 pub use texture::{Budget, DiskCache, MediaPool, Texture, TextureCache};
 pub use texture::{ImageHandle, ImagePriority, ImageRequest, ImageSource, ImageState};
-pub use ui::Ui;
+pub use ui::{Ending, Ui};
 pub use widget::{Direction, FocusMove, Handled, Widget};

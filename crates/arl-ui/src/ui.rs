@@ -2,7 +2,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use arl_core::{App, DeviceClass, Environment, Launch, LaunchPhase};
+use arl_core::{App, DeviceClass, Environment, Launch, LaunchPhase, PowerAction};
 use arl_media::FontSet;
 use arl_media::text::FontError;
 use arl_observable::Subscriptions;
@@ -21,6 +21,14 @@ use crate::texture::{Budget, DiskCache, MediaPool, TextureCache};
 use crate::widget::notice_view::NoticeView;
 use crate::widget::tile::TileLook;
 use crate::{Action, Display, DisplayError, GamepadInfo, InputEvent, Scene};
+
+/// How the user ended the program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    Quit,
+    /// Shut down or restart the device (Menu on a kiosk device).
+    Power(PowerAction),
+}
 
 /// The UI: owns the display, the scene and the UI services; runs the main loop.
 pub struct Ui {
@@ -52,6 +60,8 @@ pub struct Ui {
     log: Box<dyn Fn() -> Vec<String>>,
     /// The launch whose screen has gone dark: the loop gives it the display.
     handing_over: Option<Rc<Launch>>,
+    /// Asked for by a screen; the loop returns it after the pass.
+    ending: Option<Ending>,
     /// Keeps the watches informed.
     _subscriptions: Subscriptions,
 }
@@ -111,6 +121,7 @@ impl Ui {
             launched,
             log: Box::new(Vec::new),
             handing_over: None,
+            ending: None,
             _subscriptions: subscriptions,
         };
         ui.set_wakers();
@@ -118,10 +129,10 @@ impl Ui {
         Ok(ui)
     }
 
-    /// The main loop (`architecture.md` 6.1); returns when the user quits, or with the error of a display that
-    /// did not come back after a game. The splash shows until the database is open, then the first start
+    /// The main loop (`architecture.md` 6.1); returns how the user ended the program, or the error of a display
+    /// that did not come back after a game. The splash shows until the database is open, then the first start
     /// while ROMs or games are missing, else the library.
-    pub fn run(&mut self) -> Result<(), DisplayError> {
+    pub fn run(&mut self) -> Result<Ending, DisplayError> {
         const UPLOADS: usize = 2;
         let mut events = Vec::new();
         let mut actions = Vec::new();
@@ -208,7 +219,7 @@ impl Ui {
             events.clear();
             for action in actions.drain(..) {
                 if action == Action::Quit {
-                    return Ok(());
+                    return Ok(Ending::Quit);
                 }
                 if let Some(sound) = Sound::of(&action) {
                     self.play(sound);
@@ -217,7 +228,15 @@ impl Ui {
                     navigator.act(&action, self);
                 }
             }
+            if let Some(ending) = self.ending.take() {
+                return Ok(ending);
+            }
         }
+    }
+
+    /// Ends the loop after this pass; the program shuts the app down, then the device if asked.
+    pub fn request_quit(&mut self, ending: Ending) {
+        self.ending = Some(ending);
     }
 
     /// The launch screen has gone dark: the loop gives the display to the game after this pass's updates.
@@ -541,9 +560,11 @@ mod tests {
         let (mut ui, probe) = ui(&home.0, 1920, 1080, 0);
         let (open, gate) = mpsc::channel();
         let notices = ui.app().notices().clone();
-        ui.app()
-            .jobs()
-            .start(JobSpec::internal(Lane::Cpu), Gate(gate), |_| {}, move |_| {
+        ui.app().jobs().start(
+            JobSpec::internal(Lane::Cpu),
+            Gate(gate),
+            |_| {},
+            move |_| {
                 notices.emit(Notice {
                     kind: NoticeKind::SourceConnected {
                         name: "GAMES-1".into(),
@@ -551,7 +572,8 @@ mod tests {
                     technical: None,
                     actions: Vec::new(),
                 })
-            });
+            },
+        );
         let driver = thread::spawn(move || {
             open.send(()).unwrap();
             // The splash gives way to the library, which shows the toast.

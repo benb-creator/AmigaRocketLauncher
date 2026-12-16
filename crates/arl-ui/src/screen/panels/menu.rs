@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use arl_core::{App, EjectRefusal, JobKind, PrepObstacle, PrepPlan};
+use arl_core::{App, EjectRefusal, JobKind, PowerAction, PrepObstacle, PrepPlan};
 use arl_model::{Game, Source, SourceId, SourceKind};
 use arl_observable::{List, Observable, Subscriptions};
 
@@ -17,7 +17,7 @@ use crate::screen::{Hint, Overlay, Transition};
 use crate::texts::{Texts, Word};
 use crate::widget::dialog::Dialog;
 use crate::widget::panel::Side;
-use crate::{Action, NodeId, Ui};
+use crate::{Action, Ending, NodeId, Ui};
 
 /// The Menu panel; right, 520 wide, opened with MENU.
 pub struct MenuPanel {
@@ -260,10 +260,10 @@ impl MenuPanel {
             items.push(line(Key::Eject, Word::EjectDrive).more().row());
         }
         items.push(line(Key::Help, Word::Help).row());
-        items.push(line(Key::Quit, Word::Quit).enabled(false).row());
+        items.push(line(Key::Quit, Word::Quit).row());
         if capabilities.power {
-            items.push(line(Key::ShutDown, Word::ShutDown).enabled(false).row());
-            items.push(line(Key::Restart, Word::Restart).enabled(false).row());
+            items.push(line(Key::ShutDown, Word::ShutDown).row());
+            items.push(line(Key::Restart, Word::Restart).row());
         }
         items
     }
@@ -331,10 +331,10 @@ impl MenuPanel {
             | Key::ChangeMatch
             | Key::Refetch
             | Key::Identify
-            | Key::Quit
-            | Key::ShutDown
-            | Key::Restart
             | Key::Obstacle(_) => {}
+            Key::Quit => ui.request_quit(Ending::Quit),
+            Key::ShutDown => ui.request_quit(Ending::Power(PowerAction::ShutDown)),
+            Key::Restart => ui.request_quit(Ending::Power(PowerAction::Restart)),
         }
         Transition::Stay
     }

@@ -15,7 +15,7 @@ use arl_core::{App, Arguments, DisplayBackend, Environment};
 #[cfg(feature = "sdl3")]
 use arl_display_sdl3::{Sdl3Display, Sdl3Options};
 use arl_media::Ilbm;
-use arl_ui::{Display, DisplayError, Ui};
+use arl_ui::{Display, DisplayError, Ending, Ui};
 
 use crate::arguments::{Command, CommandLine};
 use crate::cli::Cli;
@@ -81,42 +81,47 @@ impl Program {
     }
 
     fn run(self, command: &Command) -> ExitCode {
-        let code = match command {
-            Command::Scan => Cli::new(self.app.clone()).scan(),
-            Command::List => Cli::new(self.app.clone()).list(),
-            Command::Play(game) => Cli::new(self.app.clone()).play(game),
-            _ => self.launcher(),
+        let (code, ending) = match command {
+            Command::Scan => (Cli::new(self.app.clone()).scan(), Ending::Quit),
+            Command::List => (Cli::new(self.app.clone()).list(), Ending::Quit),
+            Command::Play(game) => (Cli::new(self.app.clone()).play(game), Ending::Quit),
+            _ => match self.launcher() {
+                Some(ending) => (ExitCode::SUCCESS, ending),
+                None => (ExitCode::FAILURE, Ending::Quit),
+            },
         };
         self.app.shutdown();
+        // The device goes down once everything is written.
+        let code = match ending {
+            Ending::Power(action) => match self.app.power(action) {
+                Ok(()) => code,
+                Err(error) => {
+                    log::error!("cannot {action:?} the device: {error}");
+                    ExitCode::FAILURE
+                }
+            },
+            Ending::Quit => code,
+        };
         log::logger().flush();
         code
     }
 
-    /// The launcher with its UI.
-    fn launcher(&self) -> ExitCode {
-        let display = match self.open_display() {
-            Ok(display) => display,
-            Err(error) => {
-                log::error!("no display: {error}");
-                return ExitCode::FAILURE;
-            }
-        };
-        let mut ui = match Ui::new(self.app.clone(), display, &self.environment) {
-            Ok(ui) => ui,
-            Err(error) => {
-                log::error!("the fonts cannot be loaded: {error}");
-                return ExitCode::FAILURE;
-            }
-        };
+    /// The launcher with its UI: how the user ended it, or none after a failure (logged).
+    fn launcher(&self) -> Option<Ending> {
+        let display = self
+            .open_display()
+            .inspect_err(|error| log::error!("no display: {error}"))
+            .ok()?;
+        let mut ui = Ui::new(self.app.clone(), display, &self.environment)
+            .inspect_err(|error| log::error!("the fonts cannot be loaded: {error}"))
+            .ok()?;
         let logger = self.logger;
         ui.set_log(move || logger.lines());
-        match ui.run() {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                log::error!("the display did not come back after the game: {error}");
-                ExitCode::FAILURE
-            }
-        }
+        ui.run()
+            .inspect_err(|error| {
+                log::error!("the display did not come back after the game: {error}")
+            })
+            .ok()
     }
 
     /// The display backend that the device profile names, SDL3 if it names none.
