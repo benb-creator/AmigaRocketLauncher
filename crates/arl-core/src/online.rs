@@ -847,6 +847,7 @@ impl Listed for CatalogEntry {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1040,10 +1041,14 @@ mod tests {
         ) -> World {
             let clock = Arc::new(FakeClock::new(START));
             clock.advance(Duration::from_secs(days * DAY));
+            let mut environment = Environment::for_tests(home);
+            // What a test puts there, not the repository's snapshots: `Metadata` took seconds to
+            // read those in a test build, and longer than `pump_until` waits on a busy machine.
+            environment.install.data = home.join("install");
             let ctx = Context::new(Environment {
                 clock,
                 database: DatabasePlace::File(home.join("library.sqlite")),
-                ..Environment::for_tests(home)
+                ..environment
             });
             ctx.db.open(Some(home.join("library.sqlite")), |opened| {
                 opened.unwrap();
@@ -1208,6 +1213,15 @@ mod tests {
     #[test]
     fn online_games_have_the_genre_of_their_entry_before_they_are_enriched() {
         let home = TestHome::new("online-genres");
+        // The genres alone, which map the entry's labels.
+        let db = home.path().join("install/db");
+        fs::create_dir_all(&db).unwrap();
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        fs::copy(
+            repository.join("assets/db/genres.json"),
+            db.join("genres.json"),
+        )
+        .unwrap();
         let mut tetris = entry("game/think/Tetris.lha", "Tetris", None);
         tetris.record.genre_labels = vec!["Thinking game".into(), "about:Tetris clone".into()];
         let client = Scripted::new(vec![whole(vec![tetris])]);
@@ -1215,7 +1229,12 @@ mod tests {
         world.pump_until(|| world.aminet().state() == SourceState::Ready);
         assert_eq!(world.game("Tetris").unwrap().genre(), None);
         let metadata = crate::Metadata::new(&world.ctx);
-        metadata.load(|| {});
+        let loaded = Rc::new(Cell::new(false));
+        metadata.load({
+            let loaded = loaded.clone();
+            move || loaded.set(true)
+        });
+        world.pump_until(|| loaded.get());
         world.pump_until(|| world.game("Tetris").unwrap().genre().is_some());
         assert_eq!(
             world.game("Tetris").unwrap().genre(),
