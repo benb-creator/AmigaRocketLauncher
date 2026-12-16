@@ -10,8 +10,8 @@ use arl_observable::{Subscription, Subscriptions, Turn, Value};
 use arl_platform::AppPaths;
 use arl_store::files::SettingsFile;
 
-use crate::Jobs;
 use crate::jobs::file::DeviceFile;
+use crate::{Jobs, Notices};
 
 /// One setting: a key, an observable value and the values it allows.
 pub struct Setting<T> {
@@ -391,8 +391,14 @@ impl Settings {
 
     /// The settings of `<config>/settings.json` over the defaults; each change is saved at the end
     /// of its turn. Values that are not allowed are skipped; unknown keys are kept in the file.
-    pub fn open(paths: &AppPaths, kiosk: bool, turn: &Rc<Turn>, jobs: &Rc<Jobs>) -> Rc<Settings> {
-        let file = DeviceFile::new(paths.config.join(SettingsFile::NAME), turn, jobs);
+    pub fn open(
+        paths: &AppPaths,
+        kiosk: bool,
+        turn: &Rc<Turn>,
+        jobs: &Rc<Jobs>,
+        notices: &Rc<Notices>,
+    ) -> Rc<Settings> {
+        let file = DeviceFile::new(paths.config.join(SettingsFile::NAME), turn, jobs, notices);
         let stored = SettingsFile::read(file.path()).unwrap_or_else(|error| {
             log::warn!("{}: {error}; using the defaults", file.path().display());
             SettingsFile::default()
@@ -654,7 +660,7 @@ mod tests {
         )
         .unwrap();
         let (turn, jobs) = (Turn::new(), Jobs::new(&environment));
-        let settings = Settings::open(&environment.paths, false, &turn, &jobs);
+        let settings = Settings::open(&environment.paths, false, &turn, &jobs, &Notices::new());
         assert_eq!(settings.screen.motion.value().get(), Motion::Reduced);
         assert_eq!(settings.screen.fit.value().get(), 0);
         assert!(settings.library.fetch_new.value().get());

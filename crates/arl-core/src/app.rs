@@ -44,7 +44,12 @@ impl App {
             capabilities: context.environment.platform.capabilities(),
             startup: Value::new(Startup::OpeningDatabase),
             network: Value::new(Network::Online),
-            session: Session::open(&context.environment.paths, &context.turn, &context.jobs),
+            session: Session::open(
+                &context.environment.paths,
+                &context.turn,
+                &context.jobs,
+                &context.notices,
+            ),
             browser: OnceCell::new(),
             sources: Sources::new(&context),
             roms: Roms::new(&context),

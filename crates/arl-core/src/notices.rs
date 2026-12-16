@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -116,6 +117,10 @@ pub enum NoticeKind {
     },
     WhdloadFetchFailed {
         reason: WhdloadFailure,
+    },
+    /// ARL's own file (settings, session) could not be written.
+    NotSaved {
+        path: Arc<Path>,
     },
     Other {
         what: Arc<str>,

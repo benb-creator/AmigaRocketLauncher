@@ -188,15 +188,17 @@ impl Context {
     pub fn new(environment: Environment) -> Context {
         let turn = Turn::new();
         let jobs = Jobs::new(&environment);
+        let notices = Notices::new();
         Context {
             settings: Settings::open(
                 &environment.paths,
                 environment.platform.capabilities().kiosk,
                 &turn,
                 &jobs,
+                &notices,
             ),
             library: Library::new(&turn),
-            notices: Notices::new(),
+            notices,
             roms: RomSet::new(),
             db: Db::new(&jobs),
             ids: Rc::new(Ids {

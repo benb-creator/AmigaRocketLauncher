@@ -6,8 +6,8 @@ use arl_observable::Turn;
 use arl_platform::AppPaths;
 use arl_store::files::SessionFile;
 
-use crate::Jobs;
 use crate::jobs::file::DeviceFile;
+use crate::{Jobs, Notices};
 
 /// The UI session (Memento): browser state, focused entry, and an opaque part the UI owns.
 pub struct Session {
@@ -26,8 +26,13 @@ impl Session {
 
     /// The session of `<config>/session.json`; each change is saved at the end of its turn. A part
     /// that cannot be read starts empty.
-    pub fn open(paths: &AppPaths, turn: &Rc<Turn>, jobs: &Rc<Jobs>) -> Rc<Session> {
-        let file = DeviceFile::new(paths.config.join(SessionFile::NAME), turn, jobs);
+    pub fn open(
+        paths: &AppPaths,
+        turn: &Rc<Turn>,
+        jobs: &Rc<Jobs>,
+        notices: &Rc<Notices>,
+    ) -> Rc<Session> {
+        let file = DeviceFile::new(paths.config.join(SessionFile::NAME), turn, jobs, notices);
         let state = SessionFile::read(file.path()).unwrap_or_else(|error| {
             log::warn!(
                 "{}: {error}; starting an empty session",

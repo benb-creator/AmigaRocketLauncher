@@ -605,6 +605,8 @@ words! {
     FolderMissing => "There is no folder at {}",
     /// A stick without ARL's marker on a desktop.
     StickOffered => "{} is left untouched",
+    /// ARL's settings or session file.
+    NotSaved => "{} could not be saved. Is its folder writable?",
     /// The toast's action, and the row in Settings.
     LookForGames => "Look for games on {}",
     AllSticks => "Look for games on all USB sticks",

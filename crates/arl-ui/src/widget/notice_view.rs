@@ -95,7 +95,9 @@ impl NoticeView {
             NoticeKind::ScanFinished { .. } | NoticeKind::DownloadFinished { .. } => {
                 (Icon::CheckCircle, theme::OK)
             }
-            NoticeKind::DownloadFailed { .. } => (Icon::Error, theme::ERROR),
+            NoticeKind::DownloadFailed { .. } | NoticeKind::NotSaved { .. } => {
+                (Icon::Error, theme::ERROR)
+            }
             NoticeKind::EjectDone { .. } => (Icon::Eject, theme::TEXT),
             NoticeKind::RomFound { .. } | NoticeKind::Thea1200Roms => (Icon::Chip, theme::TEXT),
             NoticeKind::SourceOffline { .. } => (Icon::CloudOff, theme::TEXT_DIM),
@@ -146,6 +148,7 @@ impl NoticeView {
             }
             NoticeKind::Thea1200Roms => texts.get(Word::Thea1200Roms).to_owned(),
             NoticeKind::SourceOffline { name } => texts.fill(Word::SourceOffline, &[&**name]),
+            NoticeKind::NotSaved { path } => texts.fill(Word::NotSaved, &[&Texts::path(path)]),
             NoticeKind::DownloadFinished { .. } | NoticeKind::DownloadFailed { .. } => {
                 return DownloadWords::new(texts).toast(notice);
             }
@@ -271,6 +274,12 @@ mod tests {
         let toast = |kind| NoticeView::toast(&texts, &notice(kind)).unwrap_or_default();
         let connected = toast(NoticeKind::SourceConnected { name: stick() });
         assert!(connected.contains("GAMES-2") && connected.contains("scanning"));
+        let path = std::path::Path::new("/opt/arl/config/settings.json");
+        let unsaved = toast(NoticeKind::NotSaved { path: path.into() });
+        assert!(
+            unsaved.contains("settings.json could not be saved"),
+            "{unsaved}"
+        );
         let scanned = toast(NoticeKind::ScanFinished {
             name: stick(),
             games: 412,

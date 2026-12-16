@@ -1908,3 +1908,10 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `Downloads::delete_files` | 4.8 | Deletes the copy's files, its block with its `x-arl-written` files and the download's folders left empty, no longer the whole folder; files the user put there stay | Never delete what ARL did not write |
 | `HostConfig::environment` | K (T19) | `XDG_DATA_HOME` = `<data>/amiberry/settings` as `XDG_CONFIG_HOME` (Linux) | Amiberry made `~/.local/share/amiberry/{InputRecordings,Ripper,Videos}` at each start |
 | `MediaPlace::existing` | – | Returns whether the picture was copied from the previous place | A copied picture is ARL's |
+
+### K.65 fix-portable-settings: settings saved at once, also while a scan runs
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `Lane` (T20) | F | New `Lane::Files`, one thread: `settings.json` and `session.json` (`DeviceFile`) are written there at the end of the turn of a change. They were written on `Disk(SourceId::Device)`, behind the scan of the game folders that holds it for minutes, so a folder chosen on the first start reached the file only when the scan ended or a clean quit cancelled it; Ctrl+C, a kill or a quit that waited more than 5 s lost it, in every mode (portable or not, all platforms) | User: "arl portable does not remember the folder chosen" |
+| `DeviceFile`, `Settings::open(…, notices)`, `Session::open(…, notices)` | F | A failed write is logged as an error and told: `NoticeKind::NotSaved { path }`, a toast "…/settings.json could not be saved. Is its folder writable?" (`Word::NotSaved`) | Failures were only a warning in the log |

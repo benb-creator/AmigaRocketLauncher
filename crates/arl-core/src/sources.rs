@@ -672,7 +672,7 @@ mod tests {
         Kind, Media, ParsedName, RelPath, RomFound, RomIdentity, RomRole, ScanUpdate, ScannedGame,
         SettingKey, SettingValue, SourceState, VariantId,
     };
-    use arl_platform::{Capabilities, FakePlatform, Platform};
+    use arl_platform::{AppPaths, Capabilities, FakePlatform, Platform};
     use arl_store::CacheDb;
     use arl_store::pegasus::PegasusFile;
     use arl_store::stick::StickMarker;
@@ -1371,6 +1371,61 @@ mod tests {
         pump_until(&app, || is_ready(&app, SourceKind::Device));
         assert_eq!(chosen.value().get(), mine);
         app.shutdown();
+    }
+
+    #[test]
+    fn a_chosen_folder_is_kept_though_its_scan_runs_and_the_program_is_killed() {
+        for portable in [true, false] {
+            let home = TestHome::new(&format!("sources-kept-{portable}"));
+            let environment = || {
+                let mut environment = Environment::for_tests(home.path());
+                if !portable {
+                    environment.paths = AppPaths::linux(home.path(), |_| None);
+                }
+                environment
+            };
+            let folder = home.path().join("Amiga games");
+            fs::create_dir_all(&folder).unwrap();
+            // The scan of the folder does not end: it holds this device's disk lane.
+            let gate = Gate::closed();
+            let app = App::new(environment());
+            app.sources().set_scanner({
+                let gate = gate.clone();
+                move |order: ScanOrder| {
+                    let gate = match order.folders.is_empty() {
+                        true => Gate::opened(),
+                        false => gate.clone(),
+                    };
+                    let root = order.root.clone();
+                    Scan::new(Scripted {
+                        order,
+                        root,
+                        script: Script::default(),
+                        gate,
+                    })
+                }
+            });
+            pump_until(&app, || is_ready(&app, SourceKind::Device));
+            app.settings().library.add_folders([folder.clone()]);
+            let file = environment().paths.config.join("settings.json");
+            pump_until(&app, || {
+                fs::read_to_string(&file).is_ok_and(|text| text.contains("Amiga games"))
+            });
+            assert!(
+                app.jobs()
+                    .running()
+                    .snapshot()
+                    .iter()
+                    .any(|job| *job.kind() == JobKind::Scan)
+            );
+            // Gone without ending (Ctrl+C), then started again.
+            drop(app);
+            let app = App::new(environment());
+            let folders = app.settings().library.device_folders.value().get();
+            assert_eq!(&*folders, [folder], "portable: {portable}");
+            gate.open();
+            app.shutdown();
+        }
     }
 
     #[test]

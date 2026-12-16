@@ -39,6 +39,9 @@ pub enum Lane {
     Db,
     /// One thread that waits for the emulator process.
     Emulator,
+    /// One thread for ARL's own small files (settings, session): never behind a scan, which holds
+    /// its source's disk lane for minutes.
+    Files,
 }
 
 /// Which queued task runs first.

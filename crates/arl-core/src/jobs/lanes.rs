@@ -182,6 +182,7 @@ impl Lanes {
             Lane::Cpu => ("cpu", self.cpu_threads),
             Lane::Db => ("db", 1),
             Lane::Emulator => ("emulator", 1),
+            Lane::Files => ("files", 1),
         };
         let kind = mem::discriminant(lane);
         let threads = queue.threads.entry(kind).or_default();
