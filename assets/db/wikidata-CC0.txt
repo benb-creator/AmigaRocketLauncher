@@ -1,0 +1,5 @@
+wikidata-amiga.json: data from Wikidata (https://www.wikidata.org/), all items with a
+Hall of Light id, as fetched by ARL's Wikidata provider on 2026-12-16.
+
+Wikidata's structured data is released under the Creative Commons CC0 1.0 Universal
+Public Domain Dedication: https://creativecommons.org/publicdomain/zero/1.0/

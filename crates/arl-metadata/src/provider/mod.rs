@@ -1,12 +1,22 @@
 //! Metadata providers: one Adapter per site or data file.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arl_model::{
-    Credit, Format, Hashes, ImageRef, KnownId, MetadataRecord, ParsedName, ProviderId, Year,
+    Credit, Format, Hashes, ImageRef, KnownId, Language, MetadataRecord, ParsedName, ProviderId,
+    Year,
 };
-use arl_net::{Cancelled, Http, HttpError, Proceed, Request, WorkContext};
+use arl_net::{Cancelled, HttpError, Proceed, Request, WorkContext};
+
+use crate::Reference;
+use amigavision::AmigaVision;
+use catalog::OnlineCatalog;
+use libretro::LibretroThumbnails;
+use whdload_db::WhdloadDb;
+use whdload_de::WhdloadDe;
+use wikidata::Wikidata;
+use wikipedia::Wikipedia;
 
 pub mod amigavision;
 pub mod catalog;
@@ -32,14 +42,20 @@ pub trait Provider: Send + Sync {
         ctx: &dyn WorkContext,
     ) -> Result<Option<MetadataRecord>, ProviderError>;
     /// Fetches a remote image of a record into a file. Default: plain download, or a copy of a local file.
-    fn image(&self, reference: &ImageRef, into: &Path, ctx: &dyn WorkContext) -> Result<(), ProviderError> {
+    fn image(
+        &self,
+        reference: &ImageRef,
+        into: &Path,
+        ctx: &dyn WorkContext,
+    ) -> Result<(), ProviderError> {
         match reference {
             ImageRef::Remote(address) => {
                 let progress = |_: u64, _: Option<u64>| match ctx.checkpoint() {
                     Ok(()) => Proceed::Continue,
                     Err(Cancelled) => Proceed::Stop,
                 };
-                ctx.http().download(&Request::new(address.as_str()), into, &progress)?;
+                ctx.http()
+                    .download(&Request::new(address.as_str()), into, &progress)?;
             }
             ImageRef::File(path) => {
                 std::fs::copy(path, into)?;
@@ -97,13 +113,84 @@ impl From<Cancelled> for ProviderError {
     }
 }
 
-/// The factory of providers.
-pub struct Providers;
+/// The providers shared by all games; `LocalFiles` is made per copy.
+pub struct Providers {
+    pub amigavision: Arc<AmigaVision>,
+    pub whdload_db: Arc<WhdloadDb>,
+    pub wikidata: Arc<Wikidata>,
+    pub wikipedia: Arc<Wikipedia>,
+    pub catalog: Arc<OnlineCatalog>,
+    pub libretro: Arc<LibretroThumbnails>,
+    pub whdload_de: Arc<WhdloadDe>,
+}
 
 impl Providers {
-    /// `install` is the data folder of the installation (`data/db/`).
-    pub fn all(http: Arc<dyn Http>, install: &Path) -> Vec<Arc<dyn Provider>> {
-        let _ = (http, install);
-        todo!()
+    /// `data` is the installation's data folder, with the shipped snapshots in `db/`; `cache`
+    /// keeps what a refresh fetched; `whdboot` are Amiberry's WHDBooter folders, the user's first.
+    pub fn all(data: &Path, cache: &Path, whdboot: &[PathBuf], language: Language) -> Providers {
+        let (snapshots, saved) = (data.join("db"), cache.join("db"));
+        let wikidata = Arc::new(Wikidata::open(
+            &snapshots.join(Wikidata::FILE),
+            saved.join(Wikidata::FILE),
+        ));
+        Providers {
+            amigavision: Arc::new(AmigaVision::open(
+                &snapshots.join(AmigaVision::FILE),
+                saved.join(AmigaVision::FILE),
+            )),
+            whdload_db: Arc::new(WhdloadDb::open(whdboot)),
+            wikipedia: Arc::new(Wikipedia::new(wikidata.clone(), language)),
+            wikidata,
+            catalog: Arc::new(OnlineCatalog::new()),
+            libretro: Arc::new(LibretroThumbnails::open(
+                saved.join(LibretroThumbnails::FILE),
+            )),
+            whdload_de: Arc::new(WhdloadDe),
+        }
+    }
+
+    /// The providers that answer from data in memory, in the order of the titles' merge.
+    pub fn offline(&self) -> [Arc<dyn Provider>; 4] {
+        [
+            self.amigavision.clone(),
+            self.wikidata.clone(),
+            self.catalog.clone(),
+            self.whdload_db.clone(),
+        ]
+    }
+
+    /// The providers that ask a site for each game.
+    pub fn online(&self) -> [Arc<dyn Provider>; 3] {
+        [
+            self.whdload_de.clone(),
+            self.wikipedia.clone(),
+            self.libretro.clone(),
+        ]
+    }
+
+    /// The providers with bulk data that a refresh fetches anew.
+    pub fn bulk(&self) -> [Arc<dyn Provider>; 3] {
+        [
+            self.amigavision.clone(),
+            self.wikidata.clone(),
+            self.libretro.clone(),
+        ]
+    }
+
+    /// The bulk data for the reference index.
+    pub fn references(&self) -> Vec<Reference> {
+        let mut references = self.amigavision.references();
+        references.extend(self.whdload_db.references());
+        references.extend(self.wikidata.references());
+        references
+    }
+
+    /// The credit of a shared provider.
+    pub fn credit(&self, id: &ProviderId) -> Option<Credit> {
+        self.offline()
+            .into_iter()
+            .chain(self.online())
+            .find(|provider| provider.id() == *id)
+            .map(|provider| provider.credit())
     }
 }

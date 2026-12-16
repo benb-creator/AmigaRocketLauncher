@@ -168,6 +168,7 @@ impl App {
             app.online.load(move || {
                 if let Some(app) = this.upgrade() {
                     app.startup.set(Startup::Ready);
+                    app.metadata.load(|| {});
                 }
             });
         });

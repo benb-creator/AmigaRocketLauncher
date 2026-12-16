@@ -8,7 +8,10 @@ use arl_model::{
 
 use crate::provider::catalog::OnlineCatalog;
 use crate::provider::local::LocalFiles;
-use crate::{AmigaVision, GenreMapper, GenreTree, WhdloadDb};
+use crate::{
+    AmigaVision, GenreMapper, GenreTree, LibretroThumbnails, WhdloadDb, WhdloadDe, Wikidata,
+    Wikipedia,
+};
 
 /// A field of the merged metadata that has its own order of providers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -48,24 +51,21 @@ impl MergePolicy {
     /// language first. The file name of 4.5 is `LocalFiles`, which is also last for the genre (a
     /// genre in a Pegasus file of another tool).
     pub fn standard(language: Language) -> MergePolicy {
-        // The providers of T42.
-        const WIKIDATA: &str = "wikidata";
-        const WIKIPEDIA: &str = "wikipedia";
-        const WHDLOAD_DE: &str = "whdload-de";
-        const LIBRETRO: &str = "libretro";
         let (user, local, catalog) = (Self::USER, LocalFiles::ID, OnlineCatalog::ID);
         let (amigavision, whdload_db) = (AmigaVision::ID, WhdloadDb::ID);
+        let (wikidata, wikipedia) = (Wikidata::ID, Wikipedia::ID);
+        let (whdload_de, libretro) = (WhdloadDe::ID, LibretroThumbnails::ID);
         let ids = |list: &[&str]| list.iter().map(|&id| ProviderId(id.into())).collect();
         let names = [
             user,
             amigavision,
-            WIKIDATA,
+            wikidata,
             catalog,
             whdload_db,
-            WHDLOAD_DE,
+            whdload_de,
             local,
         ];
-        let images = [user, local, catalog, LIBRETRO];
+        let images = [user, local, catalog, libretro];
         use MetadataField::*;
         MergePolicy::new(
             vec![
@@ -74,19 +74,19 @@ impl MergePolicy {
                 (Publisher, ids(&names)),
                 (Developer, ids(&names)),
                 (Players, ids(&names)),
-                (Description, ids(&[user, catalog, local, WIKIPEDIA])),
+                (Description, ids(&[user, catalog, local, wikipedia])),
                 (Cover, ids(&images)),
                 (Images, ids(&images)),
-                (Genre, ids(&[user, amigavision, catalog, WIKIDATA, local])),
+                (Genre, ids(&[user, amigavision, catalog, wikidata, local])),
                 (
                     Controls,
-                    ids(&[user, whdload_db, amigavision, WHDLOAD_DE, local]),
+                    ids(&[user, whdload_db, amigavision, whdload_de, local]),
                 ),
                 // `architecture.md` 4.11: the user, game databases, a catalog's machine hint,
                 // guesses.
                 (
                     Settings,
-                    ids(&[user, amigavision, whdload_db, catalog, local]),
+                    ids(&[user, amigavision, whdload_db, whdload_de, catalog, local]),
                 ),
             ],
             Some(language),
@@ -444,7 +444,14 @@ mod tests {
             ),
             (
                 Settings,
-                &["user", "amigavision", "whdload-db", "catalog", "local"],
+                &[
+                    "user",
+                    "amigavision",
+                    "whdload-db",
+                    "whdload-de",
+                    "catalog",
+                    "local",
+                ],
             ),
         ];
         for (field, order) in fields {

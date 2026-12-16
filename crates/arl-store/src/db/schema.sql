@@ -118,6 +118,8 @@ CREATE TABLE job_history (
 -- The tables of the metadata service (T43), the online service (T47) and the reference index
 -- (T40), as appendix H outlines them; their tasks define the contents.
 
+-- What each provider said about the games of a key (the text form of `GameKey`), so a merge can
+-- be repeated without fetching. The user's edits are the records of the provider "user".
 CREATE TABLE metadata_record (
     game_key TEXT NOT NULL,
     provider TEXT NOT NULL,
@@ -126,9 +128,22 @@ CREATE TABLE metadata_record (
     PRIMARY KEY (game_key, provider)
 ) WITHOUT ROWID;
 
+-- The merged full form of a game for its details page.
 CREATE TABLE details (
     game INTEGER PRIMARY KEY REFERENCES game (id) ON DELETE CASCADE,
     details TEXT NOT NULL
+);
+
+-- The pictures and texts a scan found with a variant.
+CREATE TABLE found_media (
+    variant INTEGER PRIMARY KEY REFERENCES variant (id) ON DELETE CASCADE,
+    media TEXT NOT NULL
+);
+
+-- The user's answer to the match of a game: a known game, or none of the candidates.
+CREATE TABLE match_choice (
+    game INTEGER PRIMARY KEY REFERENCES game (id) ON DELETE CASCADE,
+    choice TEXT NOT NULL
 );
 
 -- The entries of the online lists by the key of their source ("aminet"): the catalog entry and

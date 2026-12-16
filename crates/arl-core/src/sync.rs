@@ -10,11 +10,13 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use arl_model::{
-    Game, GameChange, GameId, GameKey, GameRow, Media, RelPath, ScanUpdate, ScannedGame, Source,
-    SourceFailure, SourceId, SourceKind, SourceState, Timestamp, TitleKey, VariantId, VariantRow,
+    Game, GameChange, GameId, GameKey, GameRow, KnownId, Media, RelPath, ScanUpdate, ScannedGame,
+    Source, SourceFailure, SourceId, SourceKind, SourceState, Timestamp, TitleKey, VariantId,
+    VariantRow,
 };
 use arl_observable::{List, ListChange, Observable, TurnKey};
 use arl_store::db::Fingerprints;
+use arl_store::db::metadata::FoundMedia;
 use arl_store::files::UserData;
 use arl_store::pegasus::PegasusFile;
 
@@ -405,6 +407,7 @@ impl LibrarySync {
         // A new game is named after its first copy; the one the library would choose comes first.
         found.sort_by_key(|(game, _)| game.media.format() as u8);
         let (mut rows, mut variants, mut stale) = (Vec::new(), Vec::new(), Vec::new());
+        let mut media = Vec::new();
         let mut used = HashSet::new();
         for (game, known) in found {
             // The copies in one archive or ISO share its path: a stored copy is this one only if
@@ -446,6 +449,17 @@ impl LibrarySync {
                     row
                 }
             };
+            let mut embedded_ids = game.embedded_ids;
+            if let Some(restored) = &known.restored {
+                embedded_ids.extend(restored.ids.iter().cloned());
+            }
+            media.push((
+                id,
+                FoundMedia {
+                    images: game.images,
+                    texts: game.texts,
+                },
+            ));
             let variant = VariantRow {
                 id,
                 source: source.id().clone(),
@@ -455,7 +469,7 @@ impl LibrarySync {
                 name: game.name,
                 licence: None,
                 hashes_known: false,
-                embedded_ids: game.embedded_ids,
+                embedded_ids,
                 // The user's settings of a copy found again stay.
                 settings: old.map_or_else(Vec::new, |(_, variant)| variant.settings().layers()),
             };
@@ -476,6 +490,7 @@ impl LibrarySync {
         self.ctx.db.write(move |db| {
             db.set_games(&rows)?;
             db.set_variants(&variants)?;
+            db.set_found_media(&media)?;
             db.remove_variants(&stale)
         });
         self.flush_later();
@@ -750,6 +765,8 @@ struct Restored {
     data: UserData,
     /// The block names the copy as the one the user chose.
     chosen: bool,
+    /// The game's ids at other sites (`x-arl-id-<site>`), for the matcher's first step.
+    ids: Vec<KnownId>,
 }
 
 impl Restored {
@@ -779,6 +796,7 @@ impl Restored {
             title: group.name().to_owned(),
             data,
             chosen,
+            ids: group.known_ids(),
         })
     }
 
@@ -795,7 +813,7 @@ impl Restored {
 
 /// What ARL writes into the Pegasus file of a folder for one game: the game's files there and the
 /// user's data.
-struct Block {
+pub(crate) struct Block {
     game: GameId,
     folder: RelPath,
     /// For a new block.
@@ -807,7 +825,7 @@ struct Block {
 
 impl Block {
     /// The files of a copy relative to its folder, as a Pegasus file in that folder names them.
-    fn names(folder: &RelPath, media: &Media) -> Vec<String> {
+    pub(crate) fn names(folder: &RelPath, media: &Media) -> Vec<String> {
         let folder = folder.as_str();
         media
             .files()
@@ -824,7 +842,7 @@ impl Block {
     }
 
     /// The place among the game blocks of the block that lists one of the files.
-    fn find(file: &PegasusFile, names: &[String]) -> Option<usize> {
+    pub(crate) fn find(file: &PegasusFile, names: &[String]) -> Option<usize> {
         let names: Vec<RelPath> = names.iter().map(|name| RelPath::new(name)).collect();
         file.games().position(|group| {
             group

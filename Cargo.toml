@@ -31,6 +31,7 @@ arl-model = { path = "crates/arl-model" }
 arl-formats = { path = "crates/arl-formats" }
 arl-net = { path = "crates/arl-net" }
 arl-online = { path = "crates/arl-online" }
+arl-metadata = { path = "crates/arl-metadata" }
 arl-store = { path = "crates/arl-store" }
 arl-emulator = { path = "crates/arl-emulator" }
 arl-platform = { path = "crates/arl-platform" }
