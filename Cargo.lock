@@ -112,6 +112,7 @@ dependencies = [
  "arl-formats",
  "arl-model",
  "arl-net",
+ "arl-testkit",
  "log",
  "serde",
  "serde_json",

@@ -1,0 +1,940 @@
+{
+ "schema_version": 2,
+ "source": "https://github.com/HoraceAndTheSpider/Amiberry-XML-Builder",
+ "generated": "2026-10-27T13:48:28Z",
+ "upstream_timestamp": "2026-10-26 at 02:00:03",
+ "game_count": 20,
+ "games": [
+  {
+   "filename": "Odyssey_v1.1_Alcatraz",
+   "sha1": "ea0c89b220e3f6d0512b3f8e81959e76aa240c29",
+   "name": "Odyssey",
+   "subpath": "Odyssey",
+   "variant_uuid": "edeac83a-3e01-5763-b44e-c5f5cbaa6de3",
+   "slave_count": 1,
+   "slave_default": "Odyssey.Slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "Odyssey.Slave",
+     "datapath": ""
+    }
+   ],
+   "hardware": {
+    "primary_control": "joystick",
+    "port0": "joy",
+    "port1": "joy",
+    "screen_autoheight": true,
+    "screen_width": 640,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   },
+   "custom_controls": [
+    "joyport1_amiberry_custom_none_b=Joy2 Up",
+    "joyport1_amiberry_custom_none_x=Help",
+    "joyport1_amiberry_custom_none_y=Space",
+    "joyport1_amiberry_custom_none_start=P"
+   ]
+  },
+  {
+   "filename": "Rampage_v1.0_TheElectronicKnights",
+   "sha1": "cc108d31e5b72b51e7c37e788b962f9ab0ef3101",
+   "name": "Rampage",
+   "subpath": "Rampage",
+   "variant_uuid": "0e5fb067-99cc-5bbb-a789-38d14c23d653",
+   "slave_count": 1,
+   "slave_default": "Rampage.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "Rampage.slave",
+     "datapath": ""
+    }
+   ],
+   "hardware": {
+    "primary_control": "joystick",
+    "port0": "joy",
+    "port1": "joy",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   },
+   "custom_controls": [
+    "joyport1_amiberry_custom_none_b=Joy2 Up",
+    "joyport1_amiberry_custom_none_x=Return",
+    "joyport1_amiberry_custom_none_y=1",
+    "joyport1_amiberry_custom_none_leftshoulder=2",
+    "joyport1_amiberry_custom_none_rightshoulder=3",
+    "joyport1_amiberry_custom_none_start=ESC"
+   ]
+  },
+  {
+   "filename": "Agony_v2.1_0960",
+   "sha1": "e7d8b1b2e11c0cfe8a54c1f90d89450b14172214",
+   "name": "Agony",
+   "subpath": "Agony",
+   "variant_uuid": "16c9f04a-523c-56f9-ad78-3c12953edb85",
+   "slave_count": 1,
+   "slave_default": "Agony.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "Agony.slave",
+     "datapath": "",
+     "custom_fields": [
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "Infinite lives",
+       "bit": 0
+      },
+      {
+       "slot": 2,
+       "type": "bit",
+       "label": "Full power",
+       "bit": 0
+      },
+      {
+       "slot": 3,
+       "type": "bit",
+       "label": "Skip introduction (PAL only)",
+       "bit": 0
+      }
+     ]
+    }
+   ],
+   "hardware": {
+    "primary_control": "joystick",
+    "port0": "joy",
+    "port1": "joy",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "Agony_v2.1_NTSC_2701",
+   "sha1": "f8ac25895ea2a84fcf3e1105c8f9b724636ab15d",
+   "name": "Agony (NTSC)",
+   "subpath": "AgonyNTSC",
+   "variant_uuid": "25afe5bc-2271-58f7-bfb3-dbbe86c1a292",
+   "slave_count": 1,
+   "slave_default": "AgonyNTSC.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "AgonyNTSC.slave",
+     "datapath": "",
+     "custom_fields": [
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "Infinite lives",
+       "bit": 0
+      },
+      {
+       "slot": 2,
+       "type": "bit",
+       "label": "Full power",
+       "bit": 0
+      },
+      {
+       "slot": 3,
+       "type": "bit",
+       "label": "Skip introduction (PAL only)",
+       "bit": 0
+      }
+     ]
+    }
+   ],
+   "hardware": {
+    "ntsc": true,
+    "primary_control": "joystick",
+    "port0": "joy",
+    "port1": "joy",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "Blobz_v1.0_AGA",
+   "sha1": "19dbbb154e494eba79f952d9bf73f7ac2f250ff4",
+   "name": "Blobz [AGA]",
+   "subpath": "BlobzAGA",
+   "variant_uuid": "595311d2-d393-58d6-ad80-cefea428635a",
+   "slave_count": 1,
+   "slave_default": "BlobzAGA.Slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "BlobzAGA.Slave",
+     "datapath": "data"
+    }
+   ],
+   "hardware": {
+    "chipset": "aga",
+    "jit": true,
+    "primary_control": "joystick",
+    "port0": "joy",
+    "port1": "joy",
+    "screen_autoheight": false,
+    "screen_height": 524,
+    "screen_width": 720,
+    "screen_centerh": "smart",
+    "screen_centerv": "none",
+    "screen_offsetv": 18
+   }
+  },
+  {
+   "filename": "Gloom_v1.4_AGA_0124",
+   "sha1": "20d8f71c882860a4bc5151de436391cda6e2258d",
+   "name": "Gloom [AGA]",
+   "subpath": "GloomAGA",
+   "variant_uuid": "4276b6fe-4690-5b15-90c7-3c8abdbbe3d0",
+   "slave_count": 1,
+   "slave_default": "GloomAGA.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "GloomAGA.slave",
+     "datapath": "data",
+     "custom_fields": [
+      {
+       "slot": 1,
+       "type": "bool",
+       "caption": "Unlimited energy"
+      },
+      {
+       "slot": 2,
+       "type": "bool",
+       "caption": "Activate cheat mode"
+      }
+     ]
+    }
+   ],
+   "hardware": {
+    "chipset": "aga",
+    "clock": "max",
+    "primary_control": "joystick",
+    "port0": "cd32",
+    "port1": "cd32",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "Lotus2_v1.13_CD32",
+   "sha1": "d558d9e0814047c598bb72ccfd9274bd17fce499",
+   "name": "Lotus 2 [CD32]",
+   "subpath": "Lotus2CD32",
+   "variant_uuid": "21c03d87-80a6-5d2c-8caf-d8d468b55a6b",
+   "slave_count": 1,
+   "slave_default": "Lotus2CD32.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "Lotus2CD32.slave",
+     "datapath": "",
+     "custom_fields": [
+      {
+       "slot": 1,
+       "type": "bool",
+       "caption": "Save Game Configuration"
+      },
+      {
+       "slot": 2,
+       "type": "bool",
+       "caption": "Save Highscores"
+      },
+      {
+       "slot": 3,
+       "type": "bool",
+       "caption": "change 2P keys ZX to AS"
+      }
+     ]
+    }
+   ],
+   "hardware": {
+    "chipset": "aga",
+    "primary_control": "joystick",
+    "port0": "cd32",
+    "port1": "cd32",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "MonkeyIsland2_v1.3_0020",
+   "sha1": "cca9d2dd5eceeb9a13ea2ae08d9125eb2e80267a",
+   "name": "Monkey Island 2 - LeChuck's Revenge",
+   "subpath": "MonkeyIsland2",
+   "variant_uuid": "a3d360ed-39f4-5be9-971f-e14dc459eb9a",
+   "slave_count": 1,
+   "slave_default": "MonkeyIsland2.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "MonkeyIsland2.slave",
+     "datapath": "data"
+    }
+   ],
+   "hardware": {
+    "primary_control": "mouse",
+    "port0": "mouse",
+    "port1": "joy",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   },
+   "custom_controls": [
+    "joyport1_amiberry_custom_none_a=Return",
+    "joyport1_amiberry_custom_none_b=Tab",
+    "joyport1_amiberry_custom_none_x=ESC",
+    "joyport1_amiberry_custom_none_y=F5",
+    "joyport1_amiberry_custom_none_dpup=Cursor Up",
+    "joyport1_amiberry_custom_none_dpdown=Cursor Down",
+    "joyport1_amiberry_custom_none_dpleft=Cursor Left",
+    "joyport1_amiberry_custom_none_dpright=Cursor Right",
+    "joyport1_amiberry_custom_none_leftshoulder=Numpad Minus",
+    "joyport1_amiberry_custom_none_rightshoulder=Numpad Plus",
+    "joyport1_amiberry_custom_none_start=Space"
+   ]
+  },
+  {
+   "filename": "OutRunAmigaEdition_v1.4_AGA",
+   "sha1": "dba82138915b03de5518bd4437602fb1add1ac70",
+   "name": "Out Run Amiga Edition [AGA]",
+   "subpath": "OutRunAmigaEditionAGA",
+   "variant_uuid": "6db1858e-83a7-5e6e-91a1-2d8af012c207",
+   "slave_count": 1,
+   "slave_default": "OutRunAmigaEditionAGA.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "OutRunAmigaEditionAGA.slave",
+     "datapath": "data"
+    }
+   ],
+   "hardware": {
+    "chipset": "aga",
+    "cpu": "68030",
+    "cpu_24bitaddressing": false,
+    "primary_control": "joystick",
+    "port0": "joy",
+    "port1": "joy",
+    "screen_autoheight": false,
+    "screen_height": 524,
+    "screen_width": 720,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart",
+    "z3_ram": 16
+   }
+  },
+  {
+   "filename": "PinballFantasies_v3.2_AGA_0047",
+   "sha1": "2dfab1d9808a7fabf06f70d5cc3ede6cbf4e4972",
+   "name": "Pinball Fantasies [AGA]",
+   "subpath": "PinballFntsiesAGA",
+   "variant_uuid": "5d2350c0-30ff-5fef-962e-d6b388a85780",
+   "slave_count": 1,
+   "slave_default": "PinballFntsiesAGA.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "PinballFntsiesAGA.slave",
+     "datapath": "data",
+     "custom_fields": [
+      {
+       "slot": 1,
+       "type": "bool",
+       "caption": "skip introduction (CD32)"
+      }
+     ]
+    }
+   ],
+   "hardware": {
+    "chipset": "aga",
+    "primary_control": "mouse",
+    "port0": "mouse",
+    "port1": "cd32",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "PinballFantasies_v3.2_AGA_NTSC_2025",
+   "sha1": "c3629c00d90cff7583c5e1b85ceb957696afc86e",
+   "name": "Pinball Fntsies [AGA] (NTSC)",
+   "subpath": "PinballFntsiesAGANTSC",
+   "variant_uuid": "dc211993-26e2-574b-b25b-72d81e09c374",
+   "slave_count": 1,
+   "slave_default": "PinballFntsiesAGANTSC.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "PinballFntsiesAGANTSC.slave",
+     "datapath": "data",
+     "custom_fields": [
+      {
+       "slot": 1,
+       "type": "bool",
+       "caption": "skip introduction (CD32)"
+      }
+     ]
+    }
+   ],
+   "hardware": {
+    "chipset": "aga",
+    "ntsc": true,
+    "primary_control": "joystick",
+    "port0": "cd32",
+    "port1": "cd32",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "SWIV_v1.9_0038",
+   "sha1": "900ec4043e9760f774da577d88ae8b312bee7879",
+   "name": "SWIV",
+   "subpath": "SWIV",
+   "variant_uuid": "f4794c74-f57d-551e-98d9-878b172ffa0c",
+   "slave_count": 1,
+   "slave_default": "SWIV.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "SWIV.slave",
+     "datapath": "",
+     "custom_fields": [
+      {
+       "slot": 1,
+       "type": "bool",
+       "caption": "Disable Jump Control (if 2nd button pressed)"
+      },
+      {
+       "slot": 2,
+       "type": "bool",
+       "caption": "Unlimited Lives"
+      },
+      {
+       "slot": 3,
+       "type": "list",
+       "caption": "Weapon Power",
+       "options": [
+        "Default",
+        "1=min",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6=max"
+       ]
+      },
+      {
+       "slot": 4,
+       "type": "list",
+       "caption": "Weapon Speed",
+       "options": [
+        "Default",
+        "1=faster",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "0",
+        "11",
+        "12=normal"
+       ]
+      }
+     ]
+    }
+   ],
+   "hardware": {
+    "primary_control": "joystick",
+    "port0": "cd32",
+    "port1": "cd32",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "SuperOffRoad_v1.3a_NTSC",
+   "sha1": "8f0ea64bd198a7c529e8389b737a30f712bdd6a7",
+   "name": "Super Off Road (NTSC)",
+   "subpath": "SuperOffRoadNTSC",
+   "variant_uuid": "0164612d-36f8-5932-9c05-bffb2ca76596",
+   "slave_count": 1,
+   "slave_default": "SuperOffRoadNTSC.Slave",
+   "slave_libraries": true,
+   "slaves": [
+    {
+     "filename": "SuperOffRoadNTSC.Slave",
+     "datapath": ""
+    }
+   ],
+   "hardware": {
+    "cpu": "68020",
+    "ntsc": true,
+    "primary_control": "joystick",
+    "port0": "joy",
+    "port1": "joy",
+    "screen_autoheight": false,
+    "screen_height": 480,
+    "screen_width": 720,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   },
+   "custom_controls": [
+    "joyport1_amiberry_custom_none_b=Joy2 Up",
+    "joyport1_amiberry_custom_none_start=Help",
+    "joyport0_amiberry_custom_none_b=Joy1 Up"
+   ]
+  },
+  {
+   "filename": "Turrican2_v2.2_0029",
+   "sha1": "256185084db3d42d845acb180fbe8782ed93acd3",
+   "name": "Turrican II - The Final Fight",
+   "subpath": "Turrican2",
+   "variant_uuid": "9c64e60e-be01-5462-ad06-d6a3db8355db",
+   "slave_count": 1,
+   "slave_default": "Turrican2.Slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "Turrican2.Slave",
+     "datapath": "data",
+     "custom_fields": [
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite lives",
+       "bit": 0
+      },
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite smartbombs",
+       "bit": 1
+      },
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite super smartbombs",
+       "bit": 2
+      },
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite time",
+       "bit": 3
+      },
+      {
+       "slot": 2,
+       "type": "bit",
+       "label": "second button for jump",
+       "bit": 0
+      },
+      {
+       "slot": 2,
+       "type": "bit",
+       "label": "yellow button for super smartbomb",
+       "bit": 1
+      },
+      {
+       "slot": 3,
+       "type": "bool",
+       "caption": "skip introduction"
+      },
+      {
+       "slot": 4,
+       "type": "list",
+       "caption": "start level",
+       "options": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
+       ]
+      }
+     ]
+    }
+   ],
+   "hardware": {
+    "primary_control": "joystick",
+    "port0": "cd32",
+    "port1": "cd32",
+    "screen_autoheight": false,
+    "screen_height": 432,
+    "screen_width": 720,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "Turrican2_v2.3_0029",
+   "sha1": "70b5008ab299f80eff372e0727e483c755b648aa",
+   "name": "Turrican II - The Final Fight",
+   "subpath": "Turrican2",
+   "variant_uuid": "55aa0498-498d-5c85-a188-2ea621e3af6c",
+   "slave_count": 1,
+   "slave_default": "Turrican2.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "Turrican2.slave",
+     "datapath": "data",
+     "custom_fields": [
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite lives",
+       "bit": 0
+      },
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite smartbombs",
+       "bit": 1
+      },
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite super smartbombs",
+       "bit": 2
+      },
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite time",
+       "bit": 3
+      },
+      {
+       "slot": 2,
+       "type": "bit",
+       "label": "second button for jump",
+       "bit": 0
+      },
+      {
+       "slot": 2,
+       "type": "bit",
+       "label": "yellow button for super smartbomb",
+       "bit": 1
+      },
+      {
+       "slot": 3,
+       "type": "bool",
+       "caption": "skip introduction"
+      },
+      {
+       "slot": 4,
+       "type": "list",
+       "caption": "start level",
+       "options": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
+       ]
+      }
+     ]
+    }
+   ],
+   "hardware": {
+    "primary_control": "joystick",
+    "port0": "cd32",
+    "port1": "cd32",
+    "screen_autoheight": false,
+    "screen_height": 432,
+    "screen_width": 720,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "Turrican2_v2.3_CDTV",
+   "sha1": "816a655fedd98ffe0ee6b293b4b647c96fa711e1",
+   "name": "Turrican 2 [CDTV]",
+   "subpath": "Turrican2CDTV",
+   "variant_uuid": "78135571-0bf9-5696-9634-d92fc0163e43",
+   "slave_count": 1,
+   "slave_default": "Turrican2CDTV.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "Turrican2CDTV.slave",
+     "datapath": "data",
+     "custom_fields": [
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite lives",
+       "bit": 0
+      },
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite smartbombs",
+       "bit": 1
+      },
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite super smartbombs",
+       "bit": 2
+      },
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite time",
+       "bit": 3
+      },
+      {
+       "slot": 2,
+       "type": "bit",
+       "label": "second button for jump",
+       "bit": 0
+      },
+      {
+       "slot": 2,
+       "type": "bit",
+       "label": "yellow button for super smartbomb",
+       "bit": 1
+      },
+      {
+       "slot": 4,
+       "type": "list",
+       "caption": "start level",
+       "options": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
+       ]
+      }
+     ]
+    }
+   ],
+   "hardware": {
+    "primary_control": "joystick",
+    "port0": "joy",
+    "port1": "joy",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "Turrican3_v1.6_Files_2633",
+   "sha1": "7835bd6a52f0f95204aee36453fac0291918b983",
+   "name": "Turrican 3 (Files)",
+   "subpath": "Turrican3Files",
+   "variant_uuid": "224e4112-a64c-535d-8339-fbca64311f07",
+   "slave_count": 1,
+   "slave_default": "Turrican3Files.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "Turrican3Files.slave",
+     "datapath": "",
+     "custom_fields": [
+      {
+       "slot": 1,
+       "type": "bool",
+       "caption": "Active Trainers"
+      },
+      {
+       "slot": 2,
+       "type": "bool",
+       "caption": "Unlimited Energy"
+      },
+      {
+       "slot": 3,
+       "type": "bit",
+       "label": "Enable Golden Armor",
+       "bit": 0
+      },
+      {
+       "slot": 3,
+       "type": "bit",
+       "label": "Enable High Jump",
+       "bit": 1
+      },
+      {
+       "slot": 3,
+       "type": "bit",
+       "label": "Auto-Fire",
+       "bit": 2
+      },
+      {
+       "slot": 4,
+       "type": "list",
+       "caption": "3rd button (joystick)",
+       "options": [
+        "Pause",
+        "Bomb",
+        "Rope"
+       ]
+      },
+      {
+       "slot": 5,
+       "type": "bool",
+       "caption": "Remove BlitWait Fixes"
+      }
+     ]
+    }
+   ],
+   "hardware": {
+    "primary_control": "joystick",
+    "port0": "joy",
+    "port1": "joy",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "Turrican_v2.1_0092",
+   "sha1": "4954583294aa00a89cad205c26fbf83c9f0b10a2",
+   "name": "Turrican",
+   "subpath": "Turrican",
+   "variant_uuid": "8059e01e-923d-50c8-8b95-3b149db1ae8b",
+   "slave_count": 1,
+   "slave_default": "Turrican.Slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "Turrican.Slave",
+     "datapath": "data",
+     "custom_fields": [
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite lives",
+       "bit": 0
+      },
+      {
+       "slot": 1,
+       "type": "bit",
+       "label": "trainer infinite time and specials",
+       "bit": 1
+      },
+      {
+       "slot": 2,
+       "type": "bit",
+       "label": "second button for jump",
+       "bit": 0
+      },
+      {
+       "slot": 4,
+       "type": "list",
+       "caption": "Start level",
+       "options": [
+        "1",
+        "2",
+        "3",
+        "4"
+       ]
+      },
+      {
+       "slot": 5,
+       "type": "list",
+       "caption": "Start sublevel",
+       "options": [
+        "A",
+        "B",
+        "C"
+       ]
+      }
+     ]
+    }
+   ],
+   "hardware": {
+    "primary_control": "joystick",
+    "port0": "cd32",
+    "port1": "cd32",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "Turrican2_v1.21_AGA",
+   "sha1": "4b83bc865283f7c028ea649a9f88fefabba1e874",
+   "name": "Turrican 2 [AGA]",
+   "subpath": "Turrican2AGA",
+   "variant_uuid": "62bec8d9-39a4-5ca0-a68b-e7c9c01622e7",
+   "slave_count": 1,
+   "slave_default": "Turrican2AGA.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "Turrican2AGA.slave",
+     "datapath": "Data"
+    }
+   ],
+   "hardware": {
+    "chipset": "aga",
+    "primary_control": "joystick",
+    "port0": "joy",
+    "port1": "joy",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  },
+  {
+   "filename": "Lotus96k-WHDL",
+   "sha1": "ba8b2be91c6943133849d3db0169d30f8ffb3dc6",
+   "name": "Lotus 96k",
+   "subpath": "Lotus96k",
+   "variant_uuid": "972e7bbb-6213-587f-9bd7-3b4b8a29d571",
+   "slave_count": 5,
+   "slave_default": "GenericKick31.slave",
+   "slave_libraries": false,
+   "slaves": [
+    {
+     "filename": "GenericKick31.slave",
+     "datapath": "data"
+    },
+    {
+     "filename": "Workbench13.Slave",
+     "datapath": "data"
+    },
+    {
+     "filename": "Workbench31_1.Slave",
+     "datapath": "data"
+    },
+    {
+     "filename": "Workbench31_32.Slave",
+     "datapath": "data"
+    },
+    {
+     "filename": "Workbench31_4.Slave",
+     "datapath": "data"
+    }
+   ],
+   "hardware": {
+    "primary_control": "joystick",
+    "port0": "joy",
+    "port1": "joy",
+    "screen_autoheight": true,
+    "screen_centerh": "smart",
+    "screen_centerv": "smart"
+   }
+  }
+ ]
+}

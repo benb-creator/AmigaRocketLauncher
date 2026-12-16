@@ -7,7 +7,9 @@ pub mod merge;
 pub mod provider;
 
 pub use genre::{GenreMapper, GenreTree};
+pub use index::Reference;
 pub use index::ReferenceIndex;
 pub use matcher::Matcher;
 pub use merge::{MergePolicy, MergedMetadata, Merger, MetadataField};
 pub use provider::{Clues, KnownGame, Provider, ProviderError, Providers};
+pub use provider::{amigavision::AmigaVision, whdload_db::WhdloadDb};
