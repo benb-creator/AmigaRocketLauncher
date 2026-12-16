@@ -674,6 +674,48 @@ fn the_activity_panel_shows_jobs_with_progress_and_cancels_them() {
     );
 }
 
+/// Texts that change while they show leave nothing behind and lie over no other text or icon:
+/// the activity in the top bar, the marquee, the rows of the Activity panel as the job counts up.
+#[test]
+fn texts_that_change_lie_over_nothing() {
+    let mut bench = Bench::new("panels-overlaps", six_games);
+    let spec = JobSpec {
+        kind: JobKind::Scan,
+        subject: JobSubject::Source(SourceId::Device),
+        lane: Lane::Cpu,
+        priority: Priority::Normal,
+        visible: true,
+        can_pause: true,
+        can_cancel: true,
+    };
+    let job = bench.app().jobs().start(spec, Counting, |()| {}, |_| {});
+    let mut panel = ActivityPanel::new(&mut bench.ui);
+    let mut seen = Vec::new();
+    for open in [false, true] {
+        if open {
+            panel.enter(&mut bench.ui);
+        }
+        // A few different counts, each drawn after the one before.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while seen.len() < 3 * (1 + usize::from(open)) {
+            assert!(Instant::now() < deadline, "no progress: {seen:?}");
+            thread::sleep(Duration::from_millis(20));
+            bench.update(&mut panel);
+            let done = job.progress().done;
+            if seen.last() == Some(&done) {
+                continue;
+            }
+            seen.push(done);
+            for _ in 0..2 {
+                bench.ui.settle();
+                bench.update(&mut panel);
+            }
+            assert_eq!(bench.ui.scene().overlapping_texts(), [], "at {done}");
+        }
+    }
+    job.cancel();
+}
+
 #[test]
 fn home_on_the_search_goes_back_to_the_library_and_its_tabs() {
     let mut bench = Bench::new("panels-home", six_games);

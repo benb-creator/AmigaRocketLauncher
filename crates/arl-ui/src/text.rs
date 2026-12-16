@@ -219,6 +219,11 @@ impl Label {
 
     /// Shows the text once its texture is ready; the widget calls it from its `update()`. True if the scene changed.
     pub fn update(&mut self, stage: &mut impl Stage) -> bool {
+        // A text that cannot be made shows nothing, not the text before it.
+        if self.faded.pending.is_some() && self.faded.state() == Some(ImageState::Failed) {
+            self.faded.clear(stage.scene());
+            return true;
+        }
         self.faded.update(stage)
     }
 
@@ -599,6 +604,26 @@ mod tests {
         label.set_text(&mut kit, "", None);
         assert_eq!(label.size(), (0.0, 0.0));
         assert!(!kit.scene.get(label.node()).unwrap().visible);
+    }
+
+    #[test]
+    fn a_text_that_cannot_be_made_leaves_no_old_text_behind() {
+        let mut kit = Kit::new("failed-text", 1 << 20);
+        let root = kit.scene.root();
+        let mut label = Label::new(&mut kit.scene, root, theme::BODY, Fit::default());
+        label.set_text(&mut kit, "252 KB of 252 KB", None);
+        kit.run();
+        assert!(label.update(&mut kit));
+        // Nothing to draw: its texture fails.
+        label.set_text(&mut kit, "\u{200b}", None);
+        kit.run();
+        assert_eq!(label.faded.state(), Some(ImageState::Failed));
+        assert!(label.update(&mut kit));
+        assert!(
+            !kit.scene.get(label.node()).unwrap().visible,
+            "the old text is gone"
+        );
+        assert_eq!(kit.scene.overlapping_texts(), []);
     }
 
     #[test]

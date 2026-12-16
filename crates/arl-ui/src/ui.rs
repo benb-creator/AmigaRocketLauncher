@@ -454,6 +454,21 @@ impl Ui {
 }
 
 #[cfg(test)]
+impl Ui {
+    /// Makes the texts asked for and plays the animations to their end; a screen's next update
+    /// shows the texts.
+    pub(crate) fn settle(&mut self) {
+        if let Some(display) = self.display.as_deref_mut() {
+            self.textures.upload(display, usize::MAX);
+        }
+        let now = Instant::now();
+        self.animator.advance(now, &mut self.scene);
+        self.animator
+            .advance(now + Duration::from_secs(5), &mut self.scene);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::mpsc;

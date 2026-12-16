@@ -248,11 +248,12 @@ impl NoticeView {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::Instant;
 
     use arl_model::{Kickstart, KickstartVersion, Language};
 
     use super::*;
-    use crate::screen::tests::TestHost;
+    use crate::screen::tests::{TestHost, finish};
     use crate::screen::{Hint, Screen};
     use crate::{Action, NodeId, NodeKind};
 
@@ -380,6 +381,13 @@ mod tests {
         assert!(toasts[0].contains("removed"));
         view.update(&mut host, &mut navigator);
         assert_eq!(navigator.toasts().count(), 1, "each notice shows once");
+        // Drawn, the toast that took the place lies over nothing of the ones before.
+        for _ in 0..2 {
+            host.kit.run();
+            navigator.update(&mut host, Instant::now());
+        }
+        finish(&mut host.kit);
+        assert_eq!(host.kit.scene.overlapping_texts(), []);
         // Pulled out while saving: a dialog, no toast.
         notices.emit(notice(NoticeKind::SourceRemovedWhileWriting {
             name: stick(),

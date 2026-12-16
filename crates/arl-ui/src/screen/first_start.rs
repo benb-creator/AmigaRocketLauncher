@@ -1083,9 +1083,19 @@ mod tests {
         let status = first.games.status.text().to_string();
         assert_eq!(status, "1 game in 2 folders and 1 stick so far · scanning");
         assert!(bench.ui.scene().get(first.progress).unwrap().visible);
+        // Once drawn, the line as it changes lies over no other text or icon.
+        let overlaps = |bench: &mut Bench, first: &mut FirstStart| {
+            for _ in 0..2 {
+                bench.ui.settle();
+                bench.pass(first);
+            }
+            bench.ui.scene().overlapping_texts()
+        };
+        assert_eq!(overlaps(&mut bench, &mut first), []);
         add(app.library(), 2, "Turrican", None);
         bench.pass(&mut first);
         assert!(first.games.status.text().starts_with("2 games in"));
+        assert_eq!(overlaps(&mut bench, &mut first), []);
         source.set_state(SourceState::Ready);
         // The scan of the folders ends too.
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -1098,6 +1108,7 @@ mod tests {
             first.games.status.text(),
             "2 games in 2 folders and 1 stick"
         );
+        assert_eq!(overlaps(&mut bench, &mut first), []);
         let scene = bench.ui.scene();
         let (status, bar) = (
             scene.get(first.games.status.root()).unwrap(),

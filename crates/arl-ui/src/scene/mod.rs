@@ -132,32 +132,13 @@ impl Scene {
         sprites: &mut Sprites,
     ) {
         let node = &self.nodes[id];
-        let opacity = parent.opacity * node.opacity;
-        if !node.visible || opacity <= 0.0 {
+        let Some((area, frame)) = parent.place(node) else {
             return;
+        };
+        if node.clip {
+            display.clip(frame.clip);
         }
-        let scale = parent.scale * node.scale;
-        // Scaling keeps the origin point in place.
-        let x =
-            parent.x + parent.scale * (node.x + node.origin.0 * node.width * (1.0 - node.scale));
-        let y =
-            parent.y + parent.scale * (node.y + node.origin.1 * node.height * (1.0 - node.scale));
-        let area = PixelRect {
-            x,
-            y,
-            width: node.width * scale,
-            height: node.height * scale,
-        };
-        let clip = if node.clip {
-            let clip = parent.clip.map_or(area, |clip| clip.intersect(&area));
-            if clip.is_empty() {
-                return;
-            }
-            display.clip(Some(clip));
-            Some(clip)
-        } else {
-            parent.clip
-        };
+        let (x, y, scale, opacity) = (frame.x, frame.y, frame.scale, frame.opacity);
         match node.kind {
             NodeKind::Group => {}
             NodeKind::Rect(colour) => {
@@ -256,13 +237,6 @@ impl Scene {
                 }
             }
         }
-        let frame = Frame {
-            x,
-            y,
-            scale,
-            opacity,
-            clip,
-        };
         for &child in &node.children {
             self.draw_node(child, &frame, unit, display, sprites);
         }
@@ -270,6 +244,92 @@ impl Scene {
             display.clip(parent.clip);
         }
     }
+}
+
+#[cfg(test)]
+impl Scene {
+    /// Pairs of nodes where words are drawn over other words or an icon, by the areas `draw` gives
+    /// them: two labels in one place, an old text left over, an icon under a line. What an opaque
+    /// surface drawn later covers (a panel, a dialog) does not count.
+    pub(crate) fn overlapping_texts(&self) -> Vec<(NodeId, NodeId)> {
+        // Glyph boxes may touch; a real overlap covers more.
+        const SLACK: f32 = 2.0;
+        let mut inked = Vec::new();
+        let screen = Frame {
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+            opacity: 1.0,
+            clip: None,
+        };
+        self.ink(self.root, &screen, &mut inked);
+        let mut shown: Vec<(NodeId, Ink, PixelRect)> = Vec::new();
+        for (node, ink, area) in inked {
+            if ink == Ink::Cover {
+                shown.retain(|(_, _, below)| below.intersect(&area) != *below);
+            } else {
+                shown.push((node, ink, area));
+            }
+        }
+        let mut pairs = Vec::new();
+        for (at, (node, ink, area)) in shown.iter().enumerate() {
+            for (other, other_ink, other_area) in &shown[at + 1..] {
+                let shared = area.intersect(other_area);
+                let words = *ink == Ink::Words || *other_ink == Ink::Words;
+                if words && shared.width > SLACK && shared.height > SLACK {
+                    pairs.push((*node, *other));
+                }
+            }
+        }
+        pairs
+    }
+
+    /// Collects in drawing order the texts, icons and opaque surfaces below `id` with their areas.
+    fn ink(&self, id: NodeId, parent: &Frame, inked: &mut Vec<(NodeId, Ink, PixelRect)>) {
+        let node = &self.nodes[id];
+        let Some((area, frame)) = parent.place(node) else {
+            return;
+        };
+        let relative = frame.scale / self.nodes[self.root].scale;
+        let opaque = |colour: Colour| colour.a == 255 && frame.opacity >= 1.0;
+        let drawn = match node.kind {
+            NodeKind::Text(text) => Some((
+                Ink::Words,
+                PixelRect {
+                    x: area.x.round(),
+                    y: area.y.round(),
+                    width: text.size.0 as f32 * relative,
+                    height: text.size.1 as f32 * relative,
+                },
+            )),
+            NodeKind::Icon(_) => Some((Ink::Icon, area)),
+            NodeKind::Rect(colour) if opaque(colour) => Some((Ink::Cover, area)),
+            NodeKind::Shape(ShapeNode {
+                shape: Shape::Fill,
+                tint,
+                ..
+            }) if opaque(tint) => Some((Ink::Cover, area)),
+            _ => None,
+        };
+        if let Some((ink, area)) = drawn {
+            let area = frame.clip.map_or(area, |clip| clip.intersect(&area));
+            if !area.is_empty() {
+                inked.push((id, ink, area));
+            }
+        }
+        for &child in &node.children {
+            self.ink(child, &frame, inked);
+        }
+    }
+}
+
+/// What `Scene::ink` finds.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ink {
+    Words,
+    Icon,
+    Cover,
 }
 
 impl Default for Scene {
@@ -285,6 +345,42 @@ struct Frame {
     scale: f32,
     opacity: f32,
     clip: Option<PixelRect>,
+}
+
+impl Frame {
+    /// The area of `node` in this frame, in pixels, and the frame of the node and its children;
+    /// none when it is hidden, transparent or clipped away.
+    fn place(&self, node: &Node) -> Option<(PixelRect, Frame)> {
+        let opacity = self.opacity * node.opacity;
+        if !node.visible || opacity <= 0.0 {
+            return None;
+        }
+        let scale = self.scale * node.scale;
+        // Scaling keeps the origin point in place.
+        let x = self.x + self.scale * (node.x + node.origin.0 * node.width * (1.0 - node.scale));
+        let y = self.y + self.scale * (node.y + node.origin.1 * node.height * (1.0 - node.scale));
+        let area = PixelRect {
+            x,
+            y,
+            width: node.width * scale,
+            height: node.height * scale,
+        };
+        let clip = match node.clip {
+            true => Some(self.clip.map_or(area, |clip| clip.intersect(&area))),
+            false => self.clip,
+        };
+        if clip.is_some_and(|clip| clip.is_empty()) {
+            return None;
+        }
+        let frame = Frame {
+            x,
+            y,
+            scale,
+            opacity,
+            clip,
+        };
+        Some((area, frame))
+    }
 }
 
 /// One node: position relative to the parent, size, scale, opacity, clip, and what it shows.

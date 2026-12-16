@@ -1563,8 +1563,9 @@ pub(crate) mod tests {
 
     use arl_core::Environment;
     use arl_model::{
-        Cover, FileRef, Game, GameId, GameKey, GameRow, HardFile, Library, MatchState, Media,
-        MetadataState, ParsedName, RelPath, StickId, Timestamp, VariantId, VariantRow, Year,
+        Availability, Cover, DownloadPhase, FileRef, Game, GameId, GameKey, GameRow, HardFile,
+        Library, MatchState, Media, MetadataState, ParsedName, RelPath, StickId, Timestamp,
+        VariantId, VariantRow, Year,
     };
     use arl_observable::Turn;
 
@@ -1953,6 +1954,25 @@ pub(crate) mod tests {
         );
         bench.focus_on("Nebula Run");
         assert_eq!(bench.screen.marquee.facts(), "Online · Amigaland · 1.2 MB");
+        // The fact line follows the download; drawn, it lies over no other text or icon.
+        let entries = bench.screen.view.entries().snapshot();
+        let copy = entries.iter().find_map(|entry| match entry {
+            Entry::Game(game) if &*game.title() == "Nebula Run" => game.variants().get(0),
+            _ => None,
+        });
+        for phase in [DownloadPhase::Downloading, DownloadPhase::Adding] {
+            let downloading = Availability::Downloading {
+                progress: 0.42,
+                phase,
+            };
+            copy.as_ref().unwrap().set_availability(downloading);
+            for _ in 0..3 {
+                bench.ui.settle();
+                bench.pass();
+            }
+            assert!(!bench.screen.marquee.facts().starts_with("Online"));
+            assert_eq!(bench.ui.scene().overlapping_texts(), [], "{phase:?}");
+        }
         // Once the jobs of the start have ended, the top bar shows no activity.
         let deadline = Instant::now() + Duration::from_secs(5);
         while !bench.app().jobs().running().is_empty() {

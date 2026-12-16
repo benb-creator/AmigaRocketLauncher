@@ -242,7 +242,9 @@ struct Nodes {
     play: Button,
     /// The other buttons of the row, after Play, with their words.
     extras: Vec<(Extra, String, Button)>,
-    /// The line of where the game is, after the icon of its drive.
+    /// The line of where the game is, after the icon of its drive; both in `source_row`, which
+    /// hides while the download button shows its own line there.
+    source_row: NodeId,
     source: Label,
     source_icon: NodeId,
     /// In place of Play and the source line while an online game is not on a drive here.
@@ -426,7 +428,8 @@ impl DetailsScreen {
             lines: 1,
             ..Fit::default()
         };
-        let mut source_line = Label::new(scene, page, theme::META, line.clone());
+        let source_row = scene.add(page, NodeKind::Group);
+        let mut source_line = Label::new(scene, source_row, theme::META, line.clone());
         source_line.set_colour(scene, theme::TEXT_DIM);
         let source_x = theme::SAFE_X + theme::ICON_SMALL + 8.0;
         set_position(scene, source_line.root(), source_x, Self::SOURCE_Y);
@@ -434,7 +437,7 @@ impl DetailsScreen {
         let at = (theme::SAFE_X, icon_y);
         let source_icon = add_icon(
             scene,
-            page,
+            source_row,
             Icon::Usb,
             theme::TEXT_DIM,
             at,
@@ -579,6 +582,7 @@ impl DetailsScreen {
             description_ring,
             play,
             extras: Vec::new(),
+            source_row,
             source: source_line,
             source_icon,
             download,
@@ -1615,7 +1619,7 @@ impl<U: DetailsHost + 'static> Screen<U> for DetailsScreen {
             download.update(ui);
             let local = !download.is_shown();
             let scene = ui.scene();
-            for node in [nodes.play.root(), nodes.source.root()]
+            for node in [nodes.play.root(), nodes.source_row]
                 .into_iter()
                 .chain(nodes.extras.iter().map(|(_, _, button)| button.root()))
             {
@@ -1756,7 +1760,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::anim::Animator;
     use crate::bind::Frames;
-    use crate::screen::tests::TestHost;
+    use crate::screen::tests::{TestHost, finish};
     use crate::screen::{Host, Navigator};
     use crate::text::Stage;
     use crate::texts::Texts;
@@ -2186,16 +2190,28 @@ pub(crate) mod tests {
             .find(|hint| hint.action == Action::Accept);
         assert_eq!(accept.unwrap().label, "Download and play");
         let nodes = screen.nodes.as_ref().unwrap();
-        let (play, source) = (nodes.play.root(), nodes.source.root());
+        let (play, source) = (nodes.play.root(), nodes.source_row);
         assert!(!player.scene().get(play).unwrap().visible);
         assert!(!player.scene().get(source).unwrap().visible);
+        // Once the texts are made and the fades are over, no words lie over others or an icon.
+        let drawn = |screen: &mut DetailsScreen, player: &mut TestPlayer| {
+            for _ in 0..2 {
+                player.host.kit.run();
+                Screen::<TestPlayer>::update(screen, player);
+            }
+            finish(&mut player.host.kit);
+            player.scene().overlapping_texts()
+        };
+        assert_eq!(drawn(&mut screen, &mut player), []);
 
-        copy.set_availability(arl_model::Availability::Downloading {
-            progress: 1.0,
-            phase: arl_model::DownloadPhase::Adding,
-        });
-        app.pump(Duration::ZERO);
-        Screen::<TestPlayer>::update(&mut screen, &mut player);
+        for (progress, phase) in [
+            (0.0, arl_model::DownloadPhase::Downloading),
+            (1.0, arl_model::DownloadPhase::Adding),
+        ] {
+            copy.set_availability(arl_model::Availability::Downloading { progress, phase });
+            app.pump(Duration::ZERO);
+            assert_eq!(drawn(&mut screen, &mut player), [], "{phase:?}");
+        }
         // The scan of the download adds a local copy: Play is back and pressed by itself.
         let local = copy_row(
             901,
@@ -2207,6 +2223,7 @@ pub(crate) mod tests {
         Screen::<TestPlayer>::update(&mut screen, &mut player);
         assert!(player.scene().get(play).unwrap().visible);
         assert!(player.scene().get(source).unwrap().visible);
+        assert_eq!(drawn(&mut screen, &mut player), []);
         let started = Screen::<TestPlayer>::next(&mut screen, &mut player);
         assert!(
             matches!(started, Transition::Open(_)),
