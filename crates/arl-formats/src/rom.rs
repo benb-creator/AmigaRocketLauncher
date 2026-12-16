@@ -1,5 +1,5 @@
 //! Kickstart ROM identification (`platforms.md` 6): size and header, `AMIROMTYPE1` decoding,
-//! CRC-32 and SHA-1 against the ROM table.
+//! CRC-32 and SHA-1 against the ROM table, else the version in the header.
 
 use arl_model::{AmigaModel, Kickstart, KickstartVersion, RomIdentity, RomRole};
 use sha1::{Digest, Sha1};
@@ -13,13 +13,20 @@ pub struct RomImage {
     pub sha1: [u8; 20],
     /// The file has the `AMIROMTYPE1` header and needs `rom.key`.
     pub encoded: bool,
+    /// Exec version and revision from the header of a Kickstart ROM; none for other ROMs:
+    /// extended, boot and expansion ROMs, AROS, a file decoded with the wrong key.
+    pub kickstart: Option<(u16, u16)>,
 }
 
-/// Why a ROM file could not be read.
+/// Why a ROM file is no Kickstart ROM to use.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RomError {
     #[error("the ROM is encoded and no rom.key was found")]
     KeyMissing,
+    #[error("not a Kickstart ROM")]
+    NotKickstart,
+    #[error("Kickstart {0}.{1} is a pre-release")]
+    PreRelease(u16, u16),
 }
 
 impl RomImage {
@@ -67,7 +74,45 @@ impl RomImage {
             crc32: crc32fast::hash(&rom),
             sha1: Sha1::digest(&rom).into(),
             encoded,
+            kickstart: RomImage::header(&rom),
         })
+    }
+
+    /// The exec version and revision of a Kickstart ROM of 256 or 512 KiB: it starts as one, its
+    /// checksum is right, it holds exec.library and it is not AROS. The header has the version at
+    /// 12; Kickstart 1.0 and 1.1 have only that of exec, at 16.
+    fn header(rom: &[u8]) -> Option<(u16, u16)> {
+        let word = |at: usize| u16::from_be_bytes([rom[at], rom[at + 1]]);
+        let long = |at: usize| u32::from_be_bytes([rom[at], rom[at + 1], rom[at + 2], rom[at + 3]]);
+        let start: u32 = match rom.len() {
+            0x40000 => 0x1111_4EF9,
+            0x80000 => 0x1114_4EF9,
+            _ => return None,
+        };
+        if long(0) != start || rom[24..].starts_with(b"AROS") {
+            return None;
+        }
+        // The sum of all longwords with end-around carry is 0xFFFFFFFF.
+        let sum = rom.as_chunks::<4>().0.iter().fold(0u32, |sum, &bytes| {
+            let (sum, carry) = sum.overflowing_add(u32::from_be_bytes(bytes));
+            sum + u32::from(carry)
+        });
+        if sum != 0xFFFF_FFFF {
+            return None;
+        }
+        // A resident tag: 4AFC, its own address, ..., at 14 the address of its name. Extended,
+        // boot and expansion ROMs hold no exec.
+        let base = 0x0100_0000 - rom.len() as u32;
+        let exec = (0..rom.len() - 26).step_by(2).any(|at| {
+            word(at) == 0x4AFC
+                && long(at + 2) == base + at as u32
+                && long(at + 14)
+                    .checked_sub(base)
+                    .and_then(|name| rom.get(name as usize..)?.get(..13))
+                    == Some(b"exec.library\0")
+        });
+        let at = if word(12) == 0xFFFF { 16 } else { 12 };
+        exec.then(|| (word(at), word(at + 2)))
     }
 }
 
@@ -150,11 +195,26 @@ impl RomTable {
         &self.roms
     }
 
-    /// The known ROM with the image's CRC-32 and SHA-1.
-    pub fn identify(&self, rom: &RomImage) -> Option<&RomIdentity> {
-        self.roms
-            .iter()
-            .find(|known| known.crc32 == rom.crc32 && known.sha1 == rom.sha1)
+    /// The known ROM with the image's CRC-32 and SHA-1, else a Kickstart by the version in its
+    /// header, for no model in particular: the header names none.
+    pub fn identify(&self, rom: &RomImage) -> Result<RomIdentity, RomError> {
+        let known =
+            (self.roms.iter()).find(|known| known.crc32 == rom.crc32 && known.sha1 == rom.sha1);
+        if let Some(known) = known {
+            return Ok(known.clone());
+        }
+        let revision = rom.kickstart.ok_or(RomError::NotKickstart)?;
+        Ok(RomIdentity {
+            kickstart: Kickstart {
+                version: KickstartVersion::of(revision)
+                    .ok_or(RomError::PreRelease(revision.0, revision.1))?,
+                revision,
+            },
+            models: Vec::new(),
+            role: RomRole::Kickstart,
+            crc32: rom.crc32,
+            sha1: rom.sha1,
+        })
     }
 }
 
@@ -212,14 +272,66 @@ mod tests {
             sha1: rom.sha1,
         };
         let table = RomTable::new(vec![identity.clone()]);
-        assert_eq!(table.identify(&rom), Some(&identity));
+        assert_eq!(table.identify(&rom), Ok(identity));
         let other = RomImage {
             sha1: [0; 20],
             ..rom.clone()
         };
-        assert_eq!(table.identify(&other), None);
+        assert_eq!(table.identify(&other), Err(RomError::NotKickstart));
         // A synthetic ROM is never a real one.
-        assert_eq!(RomTable::standard().identify(&rom), None);
+        assert!(RomTable::standard().identify(&rom).is_err());
+    }
+
+    #[test]
+    fn a_kickstart_missing_from_the_table_is_known_by_its_header() {
+        let table = RomTable::standard();
+        let file = RomBuilder::new(40, 70).exec().build();
+        let rom = RomImage::new(&file, None).unwrap();
+        assert_eq!(rom.kickstart, Some((40, 70)));
+        let identity = table.identify(&rom).unwrap();
+        assert_eq!(identity.kickstart.version, KickstartVersion::V3_1);
+        assert_eq!(identity.kickstart.revision, (40, 70));
+        assert_eq!(identity.role, RomRole::Kickstart);
+        assert!(identity.models.is_empty());
+
+        // Also encoded, and 256 KiB.
+        let key = RomKey::generated(2);
+        let small = key.encode(&RomBuilder::new(34, 5).small().seed(1).exec().build());
+        let rom = RomImage::new(&small, Some(key.bytes())).unwrap();
+        let version = table.identify(&rom).map(|rom| rom.kickstart.version);
+        assert_eq!(version, Ok(KickstartVersion::V1_3));
+        // Decoded with the wrong key, it is none.
+        let wrong = RomImage::new(&small, Some(RomKey::generated(3).bytes())).unwrap();
+        assert_eq!(table.identify(&wrong), Err(RomError::NotKickstart));
+
+        // Cloanto's 3.X; the Walker's pre-release.
+        let x = RomImage::new(&RomBuilder::new(45, 57).exec().build(), None).unwrap();
+        let version = table.identify(&x).map(|rom| rom.kickstart.version);
+        assert_eq!(version, Ok(KickstartVersion::V3X));
+        let walker = RomImage::new(&RomBuilder::new(43, 1).exec().build(), None).unwrap();
+        assert_eq!(table.identify(&walker), Err(RomError::PreRelease(43, 1)));
+    }
+
+    #[test]
+    fn other_roms_are_no_kickstarts() {
+        let table = RomTable::standard();
+        let identify = |file: &[u8]| table.identify(&RomImage::new(file, None).unwrap());
+        // Without exec: an extended ROM, a boot or expansion ROM.
+        assert_eq!(
+            identify(&RomBuilder::new(40, 60).build()),
+            Err(RomError::NotKickstart)
+        );
+        assert_eq!(
+            identify(&RomBuilder::new(46, 12).exec().aros().build()),
+            Err(RomError::NotKickstart)
+        );
+        // A wrong checksum, odd sizes, no header.
+        let mut broken = RomBuilder::new(40, 68).exec().build();
+        broken[1000] ^= 1;
+        assert_eq!(identify(&broken), Err(RomError::NotKickstart));
+        let boot = &RomBuilder::new(40, 68).exec().build()[..8192];
+        assert_eq!(identify(boot), Err(RomError::NotKickstart));
+        assert_eq!(identify(&[0u8; 262_144]), Err(RomError::NotKickstart));
     }
 
     #[test]
@@ -247,36 +359,20 @@ mod tests {
             return;
         };
         let table = RomTable::standard();
+        use AmigaModel::{A500, A600, A1200, A4000, Cd32};
+        use KickstartVersion::{V1_1, V1_3, V3_0, V3_1};
+        // A model from the table; ROMs missing from it by their header, for no model.
         let expected = [
-            (
-                "amiga-os-130.rom",
-                Some((KickstartVersion::V1_3, AmigaModel::A500)),
-            ),
-            (
-                "amiga-os-300-a1200.rom",
-                Some((KickstartVersion::V3_0, AmigaModel::A1200)),
-            ),
-            (
-                "amiga-os-300-a4000.rom",
-                Some((KickstartVersion::V3_0, AmigaModel::A4000)),
-            ),
-            (
-                "amiga-os-310-a600.rom",
-                Some((KickstartVersion::V3_1, AmigaModel::A600)),
-            ),
-            (
-                "amiga-os-310-a1200.rom",
-                Some((KickstartVersion::V3_1, AmigaModel::A1200)),
-            ),
-            (
-                "amiga-os-310-a4000.rom",
-                Some((KickstartVersion::V3_1, AmigaModel::A4000)),
-            ),
-            (
-                "amiga-os-310-cd32.rom",
-                Some((KickstartVersion::V3_1, AmigaModel::Cd32)),
-            ),
-            ("amiga-os-110-pal.rom", None),
+            ("amiga-os-130.rom", Some((V1_3, Some(A500)))),
+            ("amiga-os-300-a1200.rom", Some((V3_0, Some(A1200)))),
+            ("amiga-os-300-a4000.rom", Some((V3_0, Some(A4000)))),
+            ("amiga-os-310-a600.rom", Some((V3_1, Some(A600)))),
+            ("amiga-os-310-a1200.rom", Some((V3_1, Some(A1200)))),
+            ("amiga-os-310-a4000.rom", Some((V3_1, Some(A4000)))),
+            ("amiga-os-310-cd32.rom", Some((V3_1, Some(Cd32)))),
+            ("amiga-os-110-pal.rom", Some((V1_1, None))),
+            ("amiga-os-110-ntsc.rom", Some((V1_1, None))),
+            ("amiga-crt-310-cd32-fmv.rom", None),
         ];
         for (name, known) in expected {
             let Ok(file) = std::fs::read(folder.join(name)) else {
@@ -284,16 +380,15 @@ mod tests {
             };
             assert!(RomImage::fits(&file[..64], file.len() as u64), "{name}");
             let rom = RomImage::new(&file, Some(&key)).unwrap();
-            let found = table
-                .identify(&rom)
-                .map(|r| (r.kickstart.version, r.models.clone()));
-            match known {
-                Some((version, model)) => {
-                    let (found_version, models) = found.expect(name);
-                    assert_eq!(found_version, version, "{name}");
-                    assert!(models.contains(&model), "{name}");
+            let found = table.identify(&rom);
+            match (known, found) {
+                (Some((version, model)), Ok(found)) => {
+                    assert_eq!(found.kickstart.version, version, "{name}");
+                    let models = &found.models;
+                    assert!(model.map_or(models.is_empty(), |model| models.contains(&model)));
                 }
-                None => assert!(found.is_none(), "{name}"),
+                (None, found) => assert!(found.is_err(), "{name}"),
+                (Some(_), Err(error)) => panic!("{name}: {error}"),
             }
         }
     }

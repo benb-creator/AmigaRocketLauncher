@@ -52,14 +52,44 @@ pub struct Kickstart {
 /// A Kickstart version as a user names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum KickstartVersion {
+    V1_0,
+    V1_1,
     V1_2,
     V1_3,
+    /// The A3000's pre-release of 2.0.
+    V1_4,
     V2_04,
     V2_05,
     V3_0,
     V3_1,
+    /// Cloanto's 3.X, built on 3.1.
+    V3X,
     V3_1_4,
     V3_2,
+}
+
+impl KickstartVersion {
+    /// The release of a Kickstart with this exec version and revision, as its ROM header gives
+    /// them; none for pre-releases such as the Walker's 43.1 (versions:
+    /// https://cloanto.com/amiga/roms/help/version.html, WinUAE's `rommgr.cpp`).
+    pub fn of((version, revision): (u16, u16)) -> Option<KickstartVersion> {
+        use KickstartVersion::*;
+        Some(match version {
+            30 => V1_0,
+            31 | 32 => V1_1,
+            33 => V1_2,
+            34 => V1_3,
+            36 => V1_4,
+            37 if revision < 299 => V2_04,
+            37 => V2_05,
+            39 => V3_0,
+            40 => V3_1,
+            45 => V3X,
+            46 => V3_1_4,
+            47 => V3_2,
+            _ => return None,
+        })
+    }
 }
 
 /// PAL or NTSC.

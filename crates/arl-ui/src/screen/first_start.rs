@@ -8,10 +8,9 @@ use std::rc::Rc;
 
 use arl_core::App;
 use arl_media::text::Fit;
-use arl_model::{KickstartVersion, SourceId, SourceKind, SourceState};
+use arl_model::{RomRole, SourceId, SourceKind, SourceState};
 use arl_observable::{List, Subscriptions};
 
-use super::details::Named;
 use super::library::{Captions, LibraryScreen};
 use super::{Hint, Screen, Transition, canvas_width};
 use crate::anim::{Animation, Target};
@@ -365,16 +364,6 @@ impl FirstStart {
         names.join(", ")
     }
 
-    /// "a", "a and b", "a, b and c".
-    fn and_list(texts: &Texts, items: &[String]) -> String {
-        match items.split_last() {
-            Some((last, rest)) if !rest.is_empty() => {
-                texts.fill(Word::Both, &[&rest.join(", "), last])
-            }
-            _ => items.concat(),
-        }
-    }
-
     /// Shows the state of ROMs, games and online games in the cards.
     fn show(&mut self, ui: &mut Ui) {
         self.show_roms(ui);
@@ -407,7 +396,9 @@ impl FirstStart {
     fn show_roms(&mut self, ui: &mut Ui) {
         let texts = &self.texts;
         let roms = self.app.roms();
-        let found = roms.set().list().snapshot();
+        // Extended ROMs alone are no Kickstart.
+        let mut found = roms.set().list().snapshot();
+        found.retain(|rom| rom.identity.role != RomRole::Extended);
         let folders = !self
             .app
             .settings()
@@ -426,14 +417,6 @@ impl FirstStart {
             }
             (true, false) => (State::Missing, texts.get(Word::RomsMissing).to_string()),
             (false, _) => {
-                let mut versions: Vec<KickstartVersion> = (found.iter())
-                    .map(|rom| rom.identity.kickstart.version)
-                    .collect();
-                versions.sort();
-                versions.dedup();
-                let versions: Vec<String> = (versions.iter())
-                    .map(|version| version.name().into())
-                    .collect();
                 // "on GAMES-1", or the folder of ROMs found outside sticks: "in ~/Amiga/ROMs".
                 let mut places: Vec<String> = Vec::new();
                 for rom in &found {
@@ -448,11 +431,10 @@ impl FirstStart {
                         places.push(place);
                     }
                 }
-                let kickstart = texts.fill(Word::Kickstart, &[&Self::and_list(texts, &versions)]);
-                let places = Self::and_list(texts, &places);
+                let places = texts.and_list(&places);
                 (
                     State::Done,
-                    texts.fill(Word::RomFound, &[&kickstart, &places]),
+                    texts.fill(Word::RomFound, &[&texts.kickstarts(&found), &places]),
                 )
             }
         };
@@ -535,11 +517,11 @@ impl FirstStart {
             (true, _) => String::new(),
             (false, true) => texts.fill(
                 Word::FoundInSoFar,
-                &[&self.captions.games(games), &Self::and_list(texts, &places)],
+                &[&self.captions.games(games), &texts.and_list(&places)],
             ),
             (false, false) => texts.fill(
                 Word::FoundIn,
-                &[&self.captions.games(games), &Self::and_list(texts, &places)],
+                &[&self.captions.games(games), &texts.and_list(&places)],
             ),
         };
         self.games.status.set_text(ui, &status, None);
@@ -867,7 +849,8 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use arl_model::{
-        AmigaModel, Kickstart, KickstartRom, OnlineKey, RomIdentity, RomRole, Source, StickId,
+        AmigaModel, Kickstart, KickstartRom, KickstartVersion, OnlineKey, RomIdentity, RomRole,
+        Source, StickId,
     };
 
     use super::*;
@@ -942,7 +925,7 @@ mod tests {
         assert!(!bench.ui.scene().get(first.progress).unwrap().visible);
         assert_eq!(
             first.roms.text.text(),
-            "Kickstart 1.3 and 3.1 found on GAMES-1 and in /roms"
+            "Kickstart 1.3 (A1200) and 3.1 (A1200) found on GAMES-1 and in /roms"
         );
         assert_eq!(first.items(), [Item::Online, Item::Start], "Get ROMs goes");
 
@@ -1089,7 +1072,10 @@ mod tests {
             .list()
             .push(rom(KickstartVersion::V3_1, SourceId::Device));
         bench.pass(&mut first);
-        assert_eq!(first.roms.text.text(), "Kickstart 3.1 found in /roms");
+        assert_eq!(
+            first.roms.text.text(),
+            "Kickstart 3.1 (A1200) found in /roms"
+        );
         assert!(!first.items().contains(&Item::GetRoms));
         assert_eq!(first.choose_roms.text(), "Change …");
     }

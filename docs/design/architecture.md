@@ -394,8 +394,8 @@ Small pictures and texts found inside a single-game archive are copied to the ga
 
 ### 4.10 ROMs (`arl-core::roms`)
 
-- Places, in this order: each stick (`Kickstarts/`, the root, `THEA1200/Kickstarts/`, `roms/`), `<data>/roms`, the folders `Platform::rom_folders()` gives (Amiga Forever paths and `AMIGAFOREVERDATA` on Windows, Amiberry's ROM folder), a folder set in the settings.
-- Identification: size, then header bytes, then CRC-32 against `RomTable` (facts from `platforms.md` 6, built into the program). Files with the `AMIROMTYPE1` header are decoded in memory with the `rom.key` beside them to compute the checksum; the file itself is passed to Amiberry as it is.
+- Places, in this order: each stick (`Kickstarts/`, the root, `THEA1200/Kickstarts/`, `roms/`), `<data>/roms`, the folders `Platform::rom_folders()` gives (Amiga Forever paths and `AMIGAFOREVERDATA` on Windows, Amiberry's ROM folder), a folder set in the settings, or the first folder below it with Kickstarts (Amiga Forever's folder holds them in `rom/`).
+- Identification: size, then header bytes, then CRC-32 against `RomTable` (facts from `platforms.md` 6, built into the program); a Kickstart missing from the table by its header (start, checksum, exec.library's resident tag, not AROS): its version and revision, no model. Files with the `AMIROMTYPE1` header are decoded in memory with the `rom.key` beside them to compute the checksum; the file itself is passed to Amiberry as it is. Other files are logged and skipped.
 - `RomSet` (model) holds the list and chooses: `best_for(&Machine) -> Option<Rc<KickstartRom>>`, `needed_and_found(&Machine)`. `Roms` (service) searches the places and fills the set: `set()`, **scanning**, `check_again()`, the constants for the shop address and the folder name `Kickstarts`.
 - ROM files are never copied, moved or uploaded. ROMs found in `THEA1200/Kickstarts/` raise a one-time notice about their licence.
 

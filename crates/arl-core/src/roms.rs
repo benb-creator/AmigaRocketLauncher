@@ -424,7 +424,7 @@ enum Places {
     /// The root of a stick.
     Stick(Arc<Path>),
     /// `<data>/roms`, the platform's ROM folders (Amiga Forever, Amiberry), the folder of the
-    /// settings.
+    /// settings or the first folder below it with Kickstarts.
     Device {
         roms: PathBuf,
         platform: Arc<dyn Platform>,
@@ -440,8 +440,8 @@ struct RomSearch {
 }
 
 impl RomSearch {
-    /// The folders in the order of `architecture.md` 4.10, each with whether it is a THEA1200
-    /// stick's. Folders below them are not searched.
+    /// The folders in the order of `architecture.md` 4.10 but the chosen one, each with whether it
+    /// is a THEA1200 stick's. Folders below them are not searched.
     fn folders(&self) -> Vec<(PathBuf, bool)> {
         match &self.places {
             Places::Stick(root) => {
@@ -475,16 +475,9 @@ impl RomSearch {
                     })
                     .collect()
             }
-            Places::Device {
-                roms,
-                platform,
-                chosen,
-            } => {
+            Places::Device { roms, platform, .. } => {
                 let mut folders: Vec<(PathBuf, bool)> = Vec::new();
-                for folder in iter::once(roms.clone())
-                    .chain(platform.rom_folders())
-                    .chain(chosen.clone())
-                {
+                for folder in iter::once(roms.clone()).chain(platform.rom_folders()) {
                     if !folders.iter().any(|(known, _)| *known == folder) {
                         folders.push((folder, false));
                     }
@@ -534,17 +527,15 @@ impl RomSearch {
             {
                 continue;
             }
-            match RomImage::new(&content, key.as_deref()) {
-                Ok(image) => match table.identify(&image) {
-                    Some(identity) => roms.push(KickstartRom {
-                        identity: identity.clone(),
-                        source: source.clone(),
-                        path: path.into(),
-                        encoded: image.encoded,
-                        from_thea1200,
-                    }),
-                    None => log::info!("{}: not a known Kickstart ROM", path.display()),
-                },
+            let image = RomImage::new(&content, key.as_deref());
+            match image.and_then(|image| Ok((table.identify(&image)?, image.encoded))) {
+                Ok((identity, encoded)) => roms.push(KickstartRom {
+                    identity,
+                    source: source.clone(),
+                    path: path.into(),
+                    encoded,
+                    from_thea1200,
+                }),
                 Err(error) => log::info!("{}: {error}", path.display()),
             }
         }
@@ -558,16 +549,31 @@ impl Task for RomSearch {
 
     fn run(self: Box<Self>, ctx: &TaskContext<()>) -> Vec<KickstartRom> {
         let mut roms = Vec::new();
-        for (folder, from_thea1200) in self.folders() {
+        let folders = self.folders();
+        for (folder, from_thea1200) in &folders {
             if ctx.checkpoint().is_err() {
                 break;
             }
-            let Ok(entries) = fs::read_dir(&folder) else {
+            let Ok(entries) = fs::read_dir(folder) else {
                 continue;
             };
             let files = entries.flatten().map(|entry| entry.path()).collect();
-            let found = Self::identify(&self.table, &self.source, files, from_thea1200, ctx);
+            let found = Self::identify(&self.table, &self.source, files, *from_thea1200, ctx);
             roms.extend(found);
+        }
+        // The folder the user chose may hold the ROMs in a folder below it, as Amiga Forever's
+        // folder holds `rom` (`Shared/rom` on Windows).
+        if let Places::Device {
+            chosen: Some(chosen),
+            ..
+        } = &self.places
+            && !folders.iter().any(|(folder, _)| folder == chosen)
+        {
+            let walk = RomWalk {
+                roots: vec![chosen.clone()],
+                table: self.table.clone(),
+            };
+            roms.extend(walk.first(ctx).map_or_else(Vec::new, |(_, found)| found));
         }
         roms
     }
@@ -581,17 +587,15 @@ struct RomWalk {
     table: RomTable,
 }
 
-impl Task for RomWalk {
-    type Update = ();
-    type Done = Option<PathBuf>;
-
-    fn run(self: Box<Self>, ctx: &TaskContext<()>) -> Option<PathBuf> {
+impl RomWalk {
+    /// The first folder with a Kickstart ROM, and the ROMs in it.
+    fn first(&self, ctx: &TaskContext<()>) -> Option<(PathBuf, Vec<KickstartRom>)> {
         const DEPTH: usize = 4;
         const FOLDERS: usize = 2000;
         const TIME: Duration = Duration::from_millis(1500);
         let start = Instant::now();
         let mut queue: VecDeque<(PathBuf, usize)> =
-            self.roots.into_iter().map(|root| (root, 0)).collect();
+            self.roots.iter().map(|root| (root.clone(), 0)).collect();
         let mut seen = 0;
         while let Some((folder, depth)) = queue.pop_front() {
             if seen == FOLDERS || start.elapsed() > TIME || ctx.checkpoint().is_err() {
@@ -618,12 +622,21 @@ impl Task for RomWalk {
                 .iter()
                 .any(|rom| rom.identity.role == RomRole::Kickstart)
             {
-                return Some(folder);
+                return Some((folder, roms));
             }
             folders.sort();
             queue.extend(folders.into_iter().map(|folder| (folder, depth + 1)));
         }
         None
+    }
+}
+
+impl Task for RomWalk {
+    type Update = ();
+    type Done = Option<PathBuf>;
+
+    fn run(self: Box<Self>, ctx: &TaskContext<()>) -> Option<PathBuf> {
+        self.first(ctx).map(|(folder, _)| folder)
     }
 }
 
@@ -1159,5 +1172,82 @@ mod tests {
                 assert_eq!(*best.path, folder.join(file));
             }
         }
+    }
+
+    #[test]
+    fn an_amiga_forever_folder_yields_its_kickstarts_among_other_files() {
+        let [.., ks31] = test_roms();
+        let key = RomKey::generated(9);
+        let home = TestHome::new("roms-forever");
+        let files = StickTree::at(home.path());
+        let rom =
+            |name: &str, content: &[u8]| files.add_file(&format!("Forever/rom/{name}"), content);
+        rom("rom.key", key.bytes());
+        rom("amiga-os-310-a1200.rom", &key.encode(&ks31.file));
+        // Missing from the table: known by the header.
+        let ks11 = RomBuilder::new(31, 34).small().exec().build();
+        rom("amiga-os-110-pal.rom", &key.encode(&ks11));
+        rom(
+            "amiga-os-3x0-a1200.rom",
+            &key.encode(&RomBuilder::new(45, 66).exec().build()),
+        );
+        // A pre-release, an extended ROM, boot and expansion ROMs, AROS, random and broken files.
+        rom(
+            "amiga-os-320-walker.rom",
+            &key.encode(&RomBuilder::new(43, 1).exec().build()),
+        );
+        rom(
+            "amiga-os-310-cd32-ext.rom",
+            &key.encode(&RomBuilder::new(40, 60).build()),
+        );
+        rom("amiga-boot-a1000.rom", &key.encode(&ks11[..8192]));
+        rom("amiga-crt-310-cd32-fmv.rom", &key.encode(&[0x5A; 262_144]));
+        rom(
+            "aros-20250422.rom",
+            &RomBuilder::new(46, 12).exec().aros().build(),
+        );
+        rom("logica-dialoga-200.rom", &[0xD0; 32_768]);
+        rom("amiga-os-204.rom", &b"AMIROMTYPE1"[..]);
+        rom("amiga-os-120.rom", &ks11[..200_000]);
+        let mut broken = ks11.clone();
+        broken[1000] ^= 1;
+        rom("amiga-os-100.rom", &broken);
+        fs::create_dir_all(files.path("Forever/rom/mt32-roms.rom")).unwrap();
+        files.add_file(
+            "Forever/adf/aros-rom.bin",
+            &RomBuilder::new(46, 12).exec().aros().build(),
+        );
+
+        let ctx = context(&home, &[]);
+        let roms = Roms::with_table(&ctx, table(&test_roms()));
+        settle(&ctx, &roms);
+        // The folder above `rom` is chosen.
+        let chosen = home.path().join("Forever");
+        ctx.settings.emulation.rom_folder.set(Some(chosen.clone()));
+        settle(&ctx, &roms);
+        assert_eq!(
+            ctx.settings.emulation.rom_folder.value().get(),
+            Some(chosen)
+        );
+        let names: Vec<String> = (paths(&ctx).iter())
+            .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "amiga-os-110-pal.rom",
+                "amiga-os-310-a1200.rom",
+                "amiga-os-3x0-a1200.rom"
+            ]
+        );
+        let list = ctx.roms.list().snapshot();
+        let versions: Vec<KickstartVersion> = (list.iter())
+            .map(|rom| rom.identity.kickstart.version)
+            .collect();
+        use KickstartVersion::{V1_1, V3_1, V3X};
+        assert_eq!(versions, [V1_1, V3_1, V3X]);
+        assert_eq!(list[0].identity.kickstart.revision, (31, 34));
+        assert!(list.iter().all(|rom| rom.encoded));
+        assert_eq!(list[1].identity, ks31.identity);
     }
 }

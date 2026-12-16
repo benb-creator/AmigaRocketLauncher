@@ -91,14 +91,18 @@ impl RomSet {
     pub fn needed_and_found(&self, machine: &Machine) -> (Vec<Kickstart>, Vec<Kickstart>) {
         // Exec version and revision of each release (`platforms.md` 6); 3.1 differs per model.
         let revision = match (machine.kickstart, machine.model) {
+            (KickstartVersion::V1_0, _) => (30, 0),
+            (KickstartVersion::V1_1, _) => (31, 34),
             (KickstartVersion::V1_2, _) => (33, 180),
             (KickstartVersion::V1_3, _) => (34, 5),
+            (KickstartVersion::V1_4, _) => (36, 16),
             (KickstartVersion::V2_04, _) => (37, 175),
             (KickstartVersion::V2_05, _) => (37, 299),
             (KickstartVersion::V3_0, _) => (39, 106),
             (KickstartVersion::V3_1, AmigaModel::Cd32) => (40, 60),
             (KickstartVersion::V3_1, AmigaModel::A1200 | AmigaModel::A4000) => (40, 68),
             (KickstartVersion::V3_1, _) => (40, 63),
+            (KickstartVersion::V3X, _) => (45, 57),
             (KickstartVersion::V3_1_4, _) => (46, 143),
             (KickstartVersion::V3_2, _) => (47, 96),
         };

@@ -11,6 +11,8 @@ pub struct RomBuilder {
     revision: u16,
     size: usize,
     seed: u32,
+    exec: bool,
+    text: &'static [u8],
 }
 
 impl RomBuilder {
@@ -21,6 +23,8 @@ impl RomBuilder {
             revision,
             size: 512 * 1024,
             seed: 0,
+            exec: false,
+            text: b"Synthetic test ROM, not a Kickstart\0",
         }
     }
 
@@ -33,6 +37,19 @@ impl RomBuilder {
     /// Changes the generated content, so two images of one version differ.
     pub fn seed(mut self, seed: u32) -> RomBuilder {
         self.seed = seed;
+        self
+    }
+
+    /// With exec.library's resident tag, as Kickstarts have it: then the image passes for a
+    /// Kickstart by its header.
+    pub fn exec(mut self) -> RomBuilder {
+        self.exec = true;
+        self
+    }
+
+    /// Laid out like AROS's ROM, which tells itself by "AROS" where Kickstarts have their name.
+    pub fn aros(mut self) -> RomBuilder {
+        self.text = b"AROS ROM\0";
         self
     }
 
@@ -51,8 +68,15 @@ impl RomBuilder {
             set_u16(&mut rom, at + 2, self.revision);
         }
         set_u32(&mut rom, 20, 0xFFFF_FFFF);
-        let text = b"Synthetic test ROM, not a Kickstart\0";
-        rom[24..24 + text.len()].copy_from_slice(text);
+        rom[24..24 + self.text.len()].copy_from_slice(self.text);
+        if self.exec {
+            // A resident tag at 0x100: 4AFC, its own address, at 14 the address of its name.
+            let base = 0x0100_0000 - size as u32;
+            set_u16(&mut rom, 0x100, 0x4AFC);
+            set_u32(&mut rom, 0x102, base + 0x100);
+            set_u32(&mut rom, 0x10E, base + 0x140);
+            rom[0x140..0x14D].copy_from_slice(b"exec.library\0");
+        }
         // End: checksum, ROM size, the eight autovector numbers 0x18..0x1F.
         set_u32(&mut rom, size - 0x18, 0);
         set_u32(&mut rom, size - 0x14, size as u32);
@@ -115,6 +139,15 @@ mod tests {
         assert_eq!(rom.len(), 262_144);
         assert_eq!(&rom[..4], &[0x11, 0x11, 0x4E, 0xF9]);
         assert_eq!(&rom[12..16], &[0, 34, 0, 5]);
+        assert_eq!(sum_with_carry(&rom), 0xFFFF_FFFF);
+    }
+
+    #[test]
+    fn exec_and_aros_keep_the_checksum() {
+        let rom = RomBuilder::new(40, 68).exec().aros().build();
+        assert_eq!(&rom[0x100..0x102], &[0x4A, 0xFC]);
+        assert_eq!(long(&rom, 0x102), 0x00F8_0100);
+        assert_eq!(&rom[24..28], b"AROS");
         assert_eq!(sum_with_carry(&rom), 0xFFFF_FFFF);
     }
 

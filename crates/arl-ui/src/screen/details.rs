@@ -80,12 +80,16 @@ impl Named for Chipset {
 impl Named for KickstartVersion {
     fn name(self) -> &'static str {
         match self {
+            KickstartVersion::V1_0 => "1.0",
+            KickstartVersion::V1_1 => "1.1",
             KickstartVersion::V1_2 => "1.2",
             KickstartVersion::V1_3 => "1.3",
+            KickstartVersion::V1_4 => "1.4",
             KickstartVersion::V2_04 => "2.04",
             KickstartVersion::V2_05 => "2.05",
             KickstartVersion::V3_0 => "3.0",
             KickstartVersion::V3_1 => "3.1",
+            KickstartVersion::V3X => "3.X",
             KickstartVersion::V3_1_4 => "3.1.4",
             KickstartVersion::V3_2 => "3.2",
         }

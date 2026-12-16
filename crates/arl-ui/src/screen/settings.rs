@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 use arl_core::{AnySetting, App, SettingText, SettingValue, Settings};
 use arl_media::text::Fit;
-use arl_model::{Language, MachineProfile, ProviderId, Source, SourceId, SourceKind};
+use arl_model::{
+    KickstartRom, Language, MachineProfile, ProviderId, RomRole, Source, SourceId, SourceKind,
+};
 use arl_observable::{List, Subscriptions};
 
 use super::controllers::{ControllersScreen, RemapScreen};
@@ -538,28 +540,27 @@ impl SettingsScreen {
         texts.get(word).to_string()
     }
 
-    /// One line per Kickstart ROM found, with where it is.
+    /// One line per place with Kickstart ROMs: the versions and where they are.
     fn roms_found(&self) -> String {
         let texts = &self.texts;
         let roms = self.app.roms();
-        let found: Vec<String> = roms
-            .set()
-            .list()
-            .snapshot()
-            .iter()
-            .map(|rom| {
-                let version = rom.identity.kickstart.version.name();
-                let rom_name = match rom.identity.models.first() {
-                    Some(model) => texts.fill(Word::KickstartFor, &[version, model.name()]),
-                    None => texts.fill(Word::Kickstart, &[version]),
-                };
-                // ROMs outside sticks by their folder.
-                let place = match &rom.source {
-                    SourceId::Device => rom.path.parent().map_or_else(String::new, Texts::path),
-                    id => self.captions.place(id),
-                };
-                texts.fill(Word::RomAt, &[&rom_name, &place])
-            })
+        let mut places: Vec<(String, Vec<Rc<KickstartRom>>)> = Vec::new();
+        for rom in roms.set().list().snapshot() {
+            if rom.identity.role == RomRole::Extended {
+                continue;
+            }
+            // ROMs outside sticks by their folder.
+            let place = match &rom.source {
+                SourceId::Device => rom.path.parent().map_or_else(String::new, Texts::path),
+                id => self.captions.place(id),
+            };
+            match places.iter_mut().find(|(known, _)| *known == place) {
+                Some((_, found)) => found.push(rom),
+                None => places.push((place, vec![rom])),
+            }
+        }
+        let found: Vec<String> = (places.iter())
+            .map(|(place, found)| texts.fill(Word::RomAt, &[&texts.kickstarts(found), place]))
             .collect();
         match (found.is_empty(), roms.scanning().get()) {
             (false, _) => found.join("\n"),

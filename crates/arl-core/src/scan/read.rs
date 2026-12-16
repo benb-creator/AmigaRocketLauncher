@@ -306,8 +306,8 @@ impl Scanner {
         false
     }
 
-    /// The ROM in a file of the source if the table knows it; an encoded one is decoded with the
-    /// `rom.key` of its folder.
+    /// The Kickstart ROM in a file of the source, known by the table or its header; an encoded one
+    /// is decoded with the `rom.key` of its folder.
     fn rom(&self, folder: &Folder, entry: &ListingEntry) -> Option<RomFound> {
         let path = self.order.root.join(entry.file.path.as_str());
         let content = fs::read(&path)
@@ -320,18 +320,18 @@ impl Scanner {
             .find(|file| file.path.name().eq_ignore_ascii_case("rom.key"))
             .filter(|_| content.starts_with(RomImage::ENCODED))
             .and_then(|file| fs::read(self.order.root.join(file.path.as_str())).ok());
-        let image = RomImage::new(&content, key.as_deref())
-            .inspect_err(|error| log::info!("{}: {error}", path.display()))
-            .ok()?;
-        let Some(identity) = self.roms.identify(&image) else {
-            log::info!("{}: not a known Kickstart ROM", path.display());
-            return None;
-        };
-        Some(RomFound {
-            path,
-            identity: identity.clone(),
-            encoded: image.encoded,
-        })
+        let image = RomImage::new(&content, key.as_deref());
+        match image.and_then(|image| Ok((self.roms.identify(&image)?, image.encoded))) {
+            Ok((identity, encoded)) => Some(RomFound {
+                path,
+                identity,
+                encoded,
+            }),
+            Err(error) => {
+                log::info!("{}: {error}", path.display());
+                None
+            }
+        }
     }
 
     /// Whether an entry is listed as a container: an archive, or an ISO image by its name (a

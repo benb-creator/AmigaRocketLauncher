@@ -4,8 +4,13 @@
 //! and says what is, not what to click.
 
 use std::path::Path;
+use std::rc::Rc;
 
-use arl_model::{Language, Source, SourceKind};
+use arl_model::{
+    AmigaModel, KickstartRom, KickstartVersion, Language, RomRole, Source, SourceKind,
+};
+
+use crate::screen::details::Named;
 
 /// Declares `Word` with its English text, in one table.
 macro_rules! words {
@@ -266,6 +271,8 @@ words! {
     /// A Kickstart version and the model it is for.
     KickstartFor => "Kickstart {} ({})",
     Kickstart => "Kickstart {}",
+    /// A Kickstart version in a list and the models of its ROMs: "3.1 (A1200, CD32)".
+    VersionFor => "{} ({})",
     /// The last two items of a list.
     Both => "{} and {}",
     CheckAgain => "Check again",
@@ -788,6 +795,61 @@ impl Texts {
         }
     }
 
+    /// "a", "a and b", "a, b and c".
+    pub fn and_list(&self, items: &[String]) -> String {
+        match items.split_last() {
+            Some((last, rest)) if !rest.is_empty() => {
+                self.fill(Word::Both, &[&rest.join(", "), last])
+            }
+            _ => items.concat(),
+        }
+    }
+
+    /// The Kickstart ROMs as one short text, each version once with the models of its ROMs:
+    /// "Kickstart 1.3 (A500) and 3.1 (A1200)"; without the models when that is long, and cut off
+    /// when it is still long. Extended ROMs are left out.
+    pub fn kickstarts(&self, roms: &[Rc<KickstartRom>]) -> String {
+        const LONG: usize = 48;
+        let mut versions: Vec<(KickstartVersion, Vec<AmigaModel>)> = Vec::new();
+        for rom in roms
+            .iter()
+            .filter(|rom| rom.identity.role != RomRole::Extended)
+        {
+            let (version, model) = (rom.identity.kickstart.version, rom.identity.models.first());
+            match versions.iter_mut().find(|(known, _)| *known == version) {
+                Some((_, models)) => models.extend(model.filter(|model| !models.contains(model))),
+                None => versions.push((version, model.into_iter().copied().collect())),
+            }
+        }
+        versions.sort_by_key(|(version, _)| *version);
+        for (_, models) in &mut versions {
+            models.sort_by_key(|model| *model as u8);
+        }
+        let items = |with_models: bool| -> Vec<String> {
+            (versions.iter())
+                .map(|(version, models)| match (with_models, models.as_slice()) {
+                    (true, [_, ..]) => {
+                        let names: Vec<&str> = models.iter().map(|model| model.name()).collect();
+                        self.fill(Word::VersionFor, &[version.name(), &names.join(", ")])
+                    }
+                    _ => version.name().to_string(),
+                })
+                .collect()
+        };
+        let mut list = self.and_list(&items(true));
+        if list.chars().count() > LONG {
+            list = self.and_list(&items(false));
+        }
+        if list.chars().count() > LONG {
+            let mut items = items(false);
+            while items.len() > 1 && items.join(", ").chars().count() > LONG - 2 {
+                items.pop();
+            }
+            list = format!("{} …", items.join(", "));
+        }
+        self.fill(Word::Kickstart, &[&list])
+    }
+
     /// The text of a word with its `{}` filled by `values` in order.
     pub fn fill(&self, word: Word, values: &[&str]) -> String {
         let mut text = String::new();
@@ -823,6 +885,57 @@ mod tests {
             );
         }
         assert_eq!(Texts::path(Path::new("/media/GAMES-1")), "/media/GAMES-1");
+    }
+
+    #[test]
+    fn kickstarts_are_named_by_version_and_model_and_kept_short() {
+        use std::sync::Arc;
+
+        use arl_model::{Kickstart, RomIdentity};
+        let rom = |version, models: &[AmigaModel], role| {
+            Rc::new(KickstartRom {
+                identity: RomIdentity {
+                    kickstart: Kickstart {
+                        version,
+                        revision: (0, 0),
+                    },
+                    models: models.to_vec(),
+                    role,
+                    crc32: 0,
+                    sha1: [0; 20],
+                },
+                source: SourceId::Device,
+                path: Arc::from(Path::new("/roms/kick.rom")),
+                encoded: false,
+                from_thea1200: false,
+            })
+        };
+        use AmigaModel::{A500, A1200, Cd32};
+        use KickstartVersion::*;
+        let texts = Texts::new(Language(*b"en"));
+        let few = [
+            rom(V3_1, &[A1200], RomRole::Kickstart),
+            rom(V1_3, &[A500], RomRole::Kickstart),
+            rom(V3_1, &[Cd32], RomRole::Extended),
+        ];
+        assert_eq!(
+            texts.kickstarts(&few),
+            "Kickstart 1.3 (A500) and 3.1 (A1200)"
+        );
+        let many: Vec<_> = [V1_0, V1_1, V1_2, V1_3, V1_4, V2_04, V2_05, V3_0, V3_1, V3X]
+            .into_iter()
+            .chain([V3_1_4, V3_2, V3_2, V3_1_4])
+            .map(|version| rom(version, &[A1200], RomRole::Kickstart))
+            .collect();
+        let text = texts.kickstarts(&many);
+        assert!(
+            text.starts_with("Kickstart 1.0, 1.1, ") && text.ends_with(" …"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("A1200") && text.chars().count() < 70,
+            "{text}"
+        );
     }
 
     #[test]
