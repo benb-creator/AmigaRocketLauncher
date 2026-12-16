@@ -39,6 +39,7 @@ impl App {
     /// Reads settings and session, creates the services, opens the database in the background.
     pub fn new(environment: Environment) -> Rc<App> {
         let context = Context::new(environment);
+        let metadata = Metadata::new(&context);
         let app = Rc::new(App {
             capabilities: context.environment.platform.capabilities(),
             startup: Value::new(Startup::OpeningDatabase),
@@ -47,10 +48,10 @@ impl App {
             browser: OnceCell::new(),
             sources: Sources::new(&context),
             roms: Roms::new(&context),
-            metadata: Metadata::new(&context),
+            launcher: Launcher::new(&context, &metadata),
+            metadata,
             online: Online::new(&context),
             downloads: Downloads::new(&context),
-            launcher: Launcher::new(&context),
             stick_prep: StickPrep::new(&context),
             subscriptions: RefCell::new(Subscriptions::default()),
             context,

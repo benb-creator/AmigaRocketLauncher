@@ -58,7 +58,7 @@ impl Fixture {
         );
         source.set_writable(true);
         ctx.library.sources().push(source.clone());
-        let launcher = Launcher::new(&ctx);
+        let launcher = Launcher::new(&ctx, &Metadata::new(&ctx));
         let fixture = Fixture {
             ctx,
             emulator,
@@ -171,7 +171,8 @@ impl Fixture {
             name: ParsedName::default(),
             languages: Arc::new([]),
             licence: None,
-            hashes_known: false,
+            // As after the scan's hash job; `a_first_start_waits_for_the_checksums` has none.
+            hashes_known: true,
             embedded_ids: Vec::new(),
             settings: Vec::new(),
         };
@@ -1017,4 +1018,34 @@ fn whdload_is_fetched_when_the_first_whdload_game_appears() {
         WhdloadState::Fetching(None)
     );
     fixture.pump_until(|| fixture.launcher.whdload().get() == WhdloadState::Ready);
+}
+
+#[test]
+fn a_first_start_waits_for_the_checksums() {
+    let fixture = Fixture::new("checksums");
+    let disk = AdfBuilder::new().bootable().seed(5).build();
+    let game = fixture.game(floppies(vec![fixture.put("Games/Lemmings.adf", &disk)]));
+    let variant = game.variants().get(0).unwrap();
+    variant.set_hashes_known(false);
+    let launch = fixture.launcher.play(&game);
+    assert_eq!(
+        launch.phase().get(),
+        LaunchPhase::Preparing(Step::Unpacking, None)
+    );
+    assert!(matches!(
+        fixture.finish(&launch),
+        LaunchOutcome::Normal { .. }
+    ));
+    assert!(variant.hashes_known());
+
+    // Once played, a game starts at once.
+    let played = fixture.game(floppies(vec![fixture.put("Games/Zool.adf", &disk)]));
+    played.variants().get(0).unwrap().set_hashes_known(false);
+    played.set_play_count(1);
+    let launch = fixture.launcher.play(&played);
+    assert_eq!(
+        launch.phase().get(),
+        LaunchPhase::Preparing(Step::Starting, None)
+    );
+    fixture.finish(&launch);
 }

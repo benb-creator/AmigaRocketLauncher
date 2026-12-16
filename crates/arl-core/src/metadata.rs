@@ -439,10 +439,13 @@ impl Metadata {
                 metadata.copy_arrived(&game, item);
             }
         });
-        let state = game.metadata_state();
-        let new = !matches!(state, MetadataState::Done);
-        if new && self.ctx.settings.library.fetch_new.value().get() {
-            self.enqueue(game, Mode::Fetch);
+        if game.metadata_state() == MetadataState::Done {
+            return;
+        }
+        // Without fetching, what lies beside the copies still shows: covers, texts, the block.
+        match self.ctx.settings.library.fetch_new.value().get() {
+            true => self.enqueue(game, Mode::Fetch),
+            false => self.enqueue(game, Mode::Local),
         }
     }
 
@@ -490,7 +493,7 @@ impl Metadata {
 
     fn enqueue(&self, game: &Rc<Game>, mode: Mode) {
         self.queue.borrow_mut().add(*game.id(), mode);
-        if mode != Mode::Merge {
+        if mode > Mode::Merge {
             game.set_metadata_state(MetadataState::Queued);
             let cover = game.cover();
             if cover.image.is_none() {
@@ -557,7 +560,7 @@ impl Metadata {
 
     /// Reads what the database knows of the game, then sends the order.
     fn prepare(&self, game: &Rc<Game>, mode: Mode) {
-        if mode != Mode::Merge {
+        if mode > Mode::Merge {
             game.set_metadata_state(MetadataState::Fetching);
             let cover = game.cover();
             if cover.image.is_none() {
@@ -590,6 +593,12 @@ impl Metadata {
                     metadata.busy.set(None);
                     return metadata.kick_later();
                 };
+                // Stored records: merged at an earlier start already.
+                if mode == Mode::Local && !records.is_empty() {
+                    metadata.busy.set(None);
+                    return metadata.kick_later();
+                }
+                let mode = mode.max(Mode::Merge);
                 metadata.send(&game, mode, records, choice, variants, copies);
             },
         );
@@ -1055,13 +1064,16 @@ impl Metadata {
 
     /// Hands copies of one source to a hash job once the database gave their stored media.
     fn start_hashing(&self, source: SourceId, ids: Vec<VariantId>, priority: Priority) {
-        let Some(origin) = self.source(&source) else {
-            for id in &ids {
-                self.hashing.borrow_mut().remove(id);
+        // Without the files no checksums: who waits for them goes on.
+        let Some((origin, root)) = self.source(&source).and_then(|origin| {
+            let root = origin.root()?;
+            Some((origin, root))
+        }) else {
+            for id in ids {
+                self.hashed_or_not(id);
             }
             return;
         };
-        let Some(root) = origin.root() else { return };
         let writable = origin.writable();
         let variants: Vec<Rc<Variant>> = ids
             .iter()

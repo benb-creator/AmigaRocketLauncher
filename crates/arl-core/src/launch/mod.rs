@@ -32,13 +32,15 @@ use unpack::{Piece, Unpack};
 
 use crate::jobs::task::Call;
 use crate::{
-    Context, DeviceClass, Job, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane, Priority,
-    Task, TaskContext,
+    Context, DeviceClass, Job, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane, Metadata,
+    Priority, Task, TaskContext,
 };
 
 /// Starts games and carries the hand-over protocol in `Launch` phases.
 pub struct Launcher {
     ctx: Context,
+    /// Takes the checksums of a game's disks before its first start.
+    metadata: Rc<Metadata>,
     current: Value<Option<Rc<Launch>>>,
     whdload: Value<WhdloadState>,
     cache: Arc<ExtractionCache>,
@@ -50,7 +52,7 @@ pub struct Launcher {
 }
 
 impl Launcher {
-    pub fn new(ctx: &Context) -> Rc<Launcher> {
+    pub fn new(ctx: &Context, metadata: &Rc<Metadata>) -> Rc<Launcher> {
         let environment = &ctx.environment;
         let limit = match environment.device_class() {
             DeviceClass::Small => 512 << 20,
@@ -63,6 +65,7 @@ impl Launcher {
         let drawer = environment.install.data.join("amiga");
         let launcher = Rc::new_cyclic(|this: &Weak<Launcher>| Launcher {
             ctx: ctx.clone(),
+            metadata: metadata.clone(),
             current: Value::new(None),
             whdload: Value::new(WhdloadState::Unknown),
             cache: cache.clone(),
@@ -145,7 +148,20 @@ impl Launcher {
         }
         let phase = LaunchPhase::Preparing(Step::Unpacking, None);
         let launch = Launch::new(game, Some(draft), phase, self.this.clone());
-        launch.unpack();
+        // A game may write to its disks: their checksums, which identify it, come first.
+        match game.play_count() {
+            0 => {
+                let this = Rc::downgrade(&launch);
+                self.metadata.hash(game, move || {
+                    if let Some(launch) = this.upgrade()
+                        && !launch.ended()
+                    {
+                        launch.unpack();
+                    }
+                });
+            }
+            _ => launch.unpack(),
+        }
         self.current.set(Some(launch.clone()));
         launch
     }

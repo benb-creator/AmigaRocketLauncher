@@ -196,7 +196,7 @@ impl Shared {
         // Fetched before (the database was lost, or the stick is new here): only the local data.
         let restored = match order.mode {
             Mode::Fetch => blocks.iter().flatten().find_map(Group::fetched),
-            Mode::Merge | Mode::Refetch => None,
+            Mode::Local | Mode::Merge | Mode::Refetch => None,
         };
         let mode = match restored {
             Some(_) => Mode::Merge,
@@ -237,7 +237,9 @@ impl Shared {
             .into_iter()
             .filter(|record| match mode {
                 Mode::Refetch => record.provider == user,
-                Mode::Fetch | Mode::Merge => record.provider == user || is_online(&record.provider),
+                Mode::Fetch | Mode::Local | Mode::Merge => {
+                    record.provider == user || is_online(&record.provider)
+                }
             })
             .collect();
         if !records.iter().any(|record| record.provider == user)

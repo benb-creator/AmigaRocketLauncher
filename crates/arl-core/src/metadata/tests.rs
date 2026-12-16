@@ -485,3 +485,49 @@ fn copies_of_a_game_stay_one_game_under_its_known_key() {
     assert_eq!(app.library().games().len(), 2);
     app.shutdown();
 }
+
+#[test]
+fn without_fetching_what_lies_beside_a_game_still_shows() {
+    let world = World::new("metadata-local");
+    // A PNG head of 320×400: the scanner reads no more of a picture.
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend(320u32.to_be_bytes());
+    png.extend(400u32.to_be_bytes());
+    png.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    world.stick.add_file("Games/Zeta Quest (1990).png", &png);
+    world.stick.add_file(
+        "Games/Zeta Quest (1990).txt",
+        b"Zeta Quest (1990)\n\nFly the courier ship through the zeta sector and bring the crystals home before the storm.\n",
+    );
+    let config = Environment::for_tests(world.home.path()).paths.config;
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("settings.json"),
+        r#"{"format": 1, "settings": {"library.fetch_new": "off"}}"#,
+    )
+    .unwrap();
+    let app = world.start();
+    pump_until(&app, || {
+        app.library().games().len() == 2 && game(&app, ZETA).cover().image.is_some()
+    });
+    pump_until_idle(&app);
+    let zeta = game(&app, ZETA);
+    let image = zeta.cover().image.unwrap();
+    assert!(image.ends_with("Zeta Quest (1990).png"), "{image:?}");
+    assert_eq!(zeta.metadata_state(), MetadataState::Never);
+    let details = app.metadata().details(&zeta);
+    pump_until(&app, || details.state() == DetailsState::Ready);
+    let description = details.description().expect("the text beside the game");
+    assert!(description.value.text.contains("courier ship"));
+    assert_eq!(world.requests(), 0, "no site was asked");
+    app.shutdown();
+    drop((app, details));
+
+    // The next start keeps it and asks nothing.
+    let app = world.start();
+    pump_until(&app, || app.library().games().len() == 2);
+    pump_until_idle(&app);
+    assert!(game(&app, ZETA).cover().image.is_some());
+    assert_eq!(world.requests(), 0);
+    app.shutdown();
+}

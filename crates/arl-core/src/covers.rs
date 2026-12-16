@@ -11,6 +11,9 @@ use arl_observable::List;
 /// How much a game's enrichment may do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Mode {
+    /// A `Merge` of a game that was never merged (while new games are not fetched): skipped when
+    /// records of the game are stored.
+    Local,
     /// Merges what is stored and what lies beside the copies; asks no site.
     Merge,
     /// Asks the sites whose records are missing.
