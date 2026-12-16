@@ -14,6 +14,7 @@ pub mod theme;
 pub mod ui;
 pub mod widget;
 
+pub use anim::{Animation, Animator, Curve, Target, Timeline};
 pub use arl_core::DeviceClass;
 pub use arl_media::{Bitmap, Colour, Recipe, ThumbSize};
 pub use arl_model::PadButton;
@@ -21,7 +22,7 @@ pub use display::{
     Display, DisplayError, DisplayInfo, DisplaySeed, GamepadInfo, InputEvent, Key, MouseButton,
     PadAxis, PadId, PixelRect, Quad, Sampling, SoundId, TextureId,
 };
-pub use headless::{HeadlessDisplay, HeadlessSeed};
+pub use headless::{DrawCall, HeadlessDisplay, HeadlessProbe, HeadlessSeed};
 pub use input::Action;
 pub use scene::{ImageNode, NinePatchNode, Node, NodeId, NodeKind, Property, Scene, TextNode};
 pub use screen::{Hint, Overlay, Screen, Transition};

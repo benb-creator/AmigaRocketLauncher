@@ -11,7 +11,11 @@ pub trait Display {
     fn poll(&mut self, wait: Option<Duration>, events: &mut Vec<InputEvent>);
     /// Ends a waiting `poll()` from any thread.
     fn waker(&self) -> Arc<dyn Fn() + Send + Sync>;
-    fn create_texture(&mut self, bitmap: &Bitmap, sampling: Sampling) -> Result<TextureId, DisplayError>;
+    fn create_texture(
+        &mut self,
+        bitmap: &Bitmap,
+        sampling: Sampling,
+    ) -> Result<TextureId, DisplayError>;
     fn drop_texture(&mut self, texture: TextureId);
     fn begin(&mut self, clear: Colour);
     fn clip(&mut self, area: Option<PixelRect>);
@@ -70,6 +74,24 @@ pub struct PixelRect {
     pub height: f32,
 }
 
+impl PixelRect {
+    /// The part that lies in both; empty if they do not overlap.
+    pub fn intersect(&self, other: &PixelRect) -> PixelRect {
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        PixelRect {
+            x,
+            y,
+            width: ((self.x + self.width).min(other.x + other.width) - x).max(0.0),
+            height: ((self.y + self.height).min(other.y + other.height) - y).max(0.0),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.width <= 0.0 || self.height <= 0.0
+    }
+}
+
 /// One textured rectangle to draw.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Quad {
@@ -92,15 +114,33 @@ pub enum Sampling {
 /// Input as the display backend reports it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum InputEvent {
-    Key { key: Key, down: bool, repeat: bool },
+    Key {
+        key: Key,
+        down: bool,
+        repeat: bool,
+    },
     Text(String),
-    PadButton { pad: PadId, button: PadButton, down: bool },
+    PadButton {
+        pad: PadId,
+        button: PadButton,
+        down: bool,
+    },
     /// -1 to 1; triggers 0 to 1.
-    PadAxis { pad: PadId, axis: PadAxis, value: f32 },
+    PadAxis {
+        pad: PadId,
+        axis: PadAxis,
+        value: f32,
+    },
     PadAdded(GamepadInfo),
     PadRemoved(PadId),
-    Pointer { x: f32, y: f32 },
-    Click { button: MouseButton, down: bool },
+    Pointer {
+        x: f32,
+        y: f32,
+    },
+    Click {
+        button: MouseButton,
+        down: bool,
+    },
     Wheel(f32),
     Resized,
     /// The waker was called.
