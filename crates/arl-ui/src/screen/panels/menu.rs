@@ -250,6 +250,7 @@ impl MenuPanel {
                             PrepObstacle::EncryptedDms => Word::ObstacleEncrypted,
                             PrepObstacle::TooLarge => Word::ObstacleTooLarge,
                             PrepObstacle::Unreadable => Word::ObstacleUnreadable,
+                            PrepObstacle::TooMany => Word::ObstacleTooMany,
                         });
                         Line::new(Key::Obstacle(at), game.title().as_ref())
                             .value(reason, false)
@@ -303,6 +304,12 @@ impl MenuPanel {
         if cannot > 0 {
             let line = Line::new(Key::CannotStart, word(Word::CantStartOnThea))
                 .value(self.captions.number(cannot), false);
+            items.push(line.more().row());
+        }
+        let left_out = plan.impossible.len() as u32;
+        if left_out > 0 {
+            let line = Line::new(Key::Impossible, word(Word::NotOnStick))
+                .value(self.captions.number(left_out), false);
             items.push(line.more().row());
         }
         let start = Line::new(Key::Start, word(Word::Start)).enabled(!full && plan.games() > 0);
@@ -402,7 +409,16 @@ impl MenuPanel {
             }
             Key::Prepare => self.open(ui, Level::Prepare, Word::PrepareTitle),
             Key::Eject => self.open(ui, Level::Eject, Word::EjectDrive),
-            Key::Impossible => self.open(ui, Level::Impossible, Word::CannotConvert),
+            Key::Impossible => {
+                let arl = (self.plan.borrow().as_ref())
+                    .is_some_and(|plan| plan.target == PrepTarget::Arl);
+                let title = if arl {
+                    Word::NotOnStick
+                } else {
+                    Word::CannotConvert
+                };
+                self.open(ui, Level::Impossible, title);
+            }
             Key::CannotStart => self.open(ui, Level::CannotStart, Word::CantStartOnThea),
             Key::Activity => return Transition::Open(Box::new(ActivityPanel::new(ui))),
             Key::Settings => return Transition::Push(Box::new(SettingsScreen::new(ui))),

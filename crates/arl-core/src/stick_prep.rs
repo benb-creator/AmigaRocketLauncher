@@ -435,6 +435,8 @@ pub enum PrepObstacle {
     TooLarge,
     /// A file is missing, damaged or cannot be read.
     Unreadable,
+    /// The catalog for ARL holds 16,000 games (`stick-catalog.md` 3); this one is past them by title.
+    TooMany,
 }
 
 /// What a preparation did.
@@ -1024,10 +1026,19 @@ impl Task for Planning {
             return Planned::default();
         }
         let kit = (arl.as_ref()).map(|arl| arl.kit.kit(&root));
-        let shapes: Vec<_> = match &kit {
+        let mut shapes: Vec<_> = match &kit {
             None => entries.iter().map(|entry| entry.shape(fat)).collect(),
             Some(kit) => entries.iter().map(|entry| entry.install(kit)).collect(),
         };
+        // The catalog holds at most this many games; those past them by title stay off the stick.
+        let kept: Vec<usize> = (0..entries.len()).filter(|&i| shapes[i].is_ok()).collect();
+        if arl.is_some() && kept.len() > StickCatalog::MAX_GAMES {
+            let mut kept = kept;
+            kept.sort_by(|&a, &b| entries[a].sort_title.cmp(&entries[b].sort_title));
+            for &index in &kept[StickCatalog::MAX_GAMES..] {
+                shapes[index] = Err(PrepObstacle::TooMany);
+            }
+        }
         let device = match &arl {
             None => DeviceState::default(),
             Some(_) => {
@@ -1122,8 +1133,9 @@ impl Task for Planning {
                     .map(|(name, size, picture)| {
                         let stored = PicturePack::keys(&folder, name, size);
                         let version = u64::from(arl.version);
-                        let missing = (entries.iter())
-                            .filter(|entry| !entry.candidates.is_empty())
+                        let missing = (entries.iter().zip(&shapes))
+                            .filter(|(_, shape)| shape.is_ok())
+                            .map(|(entry, _)| entry)
                             .filter(|entry| {
                                 !stored.contains(&entry.art.key(version, picture.as_bytes()))
                             })

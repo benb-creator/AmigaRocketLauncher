@@ -431,6 +431,8 @@ words! {
     ObstacleEncrypted => "encrypted DMS",
     ObstacleTooLarge => "file too large",
     ObstacleUnreadable => "not readable",
+    ObstacleTooMany => "past the 16,000 games a stick holds",
+    NotOnStick => "Not on the stick",
     // Prepare stick for ARL on the THEA1200 (`thea1200-frontend.md` 3.5, 4).
     PrepTargetTitle => "Prepare it for",
     TargetArl => "ARL on the THEA1200",

@@ -1167,3 +1167,26 @@ fn takes_back_what_the_front_end_recorded() {
         .unwrap();
     assert!(gamma.launches.is_empty());
 }
+
+#[test]
+fn a_catalog_holds_at_most_16000_games() {
+    let f = Fixture::new("arl-limit");
+    f.games.add_file("Games/Sigma.hdf", b"DOS\0");
+    let file = f.file("Games/Sigma.hdf");
+    for i in 0..=StickCatalog::MAX_GAMES {
+        let sigma = Media::HardFile(HardFile {
+            file: file.clone(),
+            partitioned: false,
+        });
+        f.game(&format!("Game {i:05}"), Kind::Game, sigma);
+    }
+    let plan = f.plan();
+    assert_eq!(plan.games(), StickCatalog::MAX_GAMES);
+    let left_out: Vec<_> = (plan.impossible.iter())
+        .map(|(game, obstacle)| (game.title().to_string(), *obstacle))
+        .collect();
+    assert_eq!(
+        left_out,
+        [("Game 16000".to_string(), PrepObstacle::TooMany)]
+    );
+}
