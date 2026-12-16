@@ -1954,3 +1954,13 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `Bitmap::rgb565()`, `Colour::rgb565()` | – | Big-endian RGB565 over `bg`, ordered 4×4 dither (unbiased: `value × levels / 255 + (2b + 1) / 32`, rounded down); fully transparent pixels are `bg` undithered, 0x1083. `Colour::rgb565` rounds (the ambient colour) | The corners must match the front end's solid `bg` |
 | `CategoryTile { name, count, top: CategoryTop }` | – | `CategoryTop::Covers(&[&Bitmap])` (2×2 mosaic, each cover's middle, dividers of 2 px) or `Dots(&Bitmap)` (the `all` icon at 64 px, tinted `text-dim` at 55 %); name Inter SemiBold 16 (two lines, then "…"), count Inter Regular 16 in `text-dim`, centred together in the lower part; `draw(&FontSet) -> Bitmap` at 144×180, corners transparent. The words come from the caller | `CategoryFace` of `arl-ui` at 2/3 |
 | `thumb.rs` | – | `BG`, `SURFACE`, `TEXT`, `TEXT_DIM` are `pub(crate)` there | One place for the colours arl-media draws with |
+
+### K.69 R03: fonts, icons and shapes of the front end as `ARLF`
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `Arlf`, `Glyph` (`arl-media`, `arlf.rs`) | – | `Arlf { line, ascent, glyphs: Vec<Glyph> }` (256), `Glyph { width, height, left: i8, top: i8, advance, coverage }`; `Arlf::ui(&FontSet, icons_folder) -> Vec<(file name, Arlf)>` (the eight files of `ARL/ui/`), `font(&FontSet, TextStyle)`, `icons(&IconAtlas)` (numbers in `ICONS`), `shapes()`, `encode()`, `read(bytes)` (reference reader) | `stick-catalog.md` 7 |
+| `IconAtlas`, `AtlasError` (`icon_atlas.rs`) | K.55 | `load(folder, pixels)` reads `index.json` and `icons-<pixels>.png` (`assets/ui/icons`, installed as `data/ui/icons`); `icon(name) -> Option<Bitmap>`. `arl-media` depends on `serde_json` | The front end's icons come from the same atlases as the Rust UI's |
+| `FontSet` (T07) | K.6 | `font`, `glyph` are `pub(crate)`; `baseline(face, size, line)` is the layout's rule, now shared with `ARLF` | The ascent of a font file matches the Rust UI's text |
+| `Bitmap::cropped(left, top, width, height)` | – | A part of a bitmap | Atlas cells and quarter circles |
+| `play-off` | README 2 | `docs/design/icons/ui/play-off.svg` (triangle outlined and struck through); the atlases have 99 icons; `Icon::PlayOff` in `arl-ui` | The front end's badge for games that can't start |

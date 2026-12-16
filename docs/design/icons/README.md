@@ -4,7 +4,7 @@ Graphics for the UI of `docs/design/ux.md`. Sizes are in units (1 unit = 1 px at
 
 | File | What |
 |---|---|
-| `ui/*.svg` | 71 UI icons |
+| `ui/*.svg` | 72 UI icons |
 | `glyphs/*.svg` | 27 hint-bar glyphs: gamepad buttons, key caps, mouse buttons |
 | `overview.svg` | All icons and glyphs with their names |
 | `usage.svg` | Icons, glyphs and shapes in place: top bar (drawn before the tree tabs: it still has the Browse-by button), tiles with badges and focus, buttons, chips, toasts, menu rows, hint bars |
@@ -51,6 +51,7 @@ Graphics for the UI of `docs/design/ux.md`. Sizes are in units (1 unit = 1 px at
 | `eject` | eject sign | Eject drive; toast "can be removed now" |
 | `scan` | frame with a line | Rescan drives, scanning |
 | `play` | triangle, filled | Play; compact header; resume a job |
+| `play-off` | triangle, outlined and struck through | THEA1200 front end: badge of a game that can't start there, its disabled Play button |
 | `pause` | two bars | Pause a job |
 | `download` | arrow into a tray | Download and play; download jobs and toasts |
 | `cloud` | cloud | Online: tile badge, marquee and source line, sources, Settings › Online, first-start card |

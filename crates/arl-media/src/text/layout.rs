@@ -106,12 +106,7 @@ impl TextLayout {
         let wrapped = Wrapped::new(fonts, text, style, fit);
         let size = wrapped.run.size;
         let line_height = style.line * size / style.size;
-        let (ascent, descent) = fonts
-            .font(style.face)
-            .horizontal_line_metrics(size)
-            .map_or((size, 0.0), |m| (m.ascent, m.descent));
-        // The font's ascent and descent centred in the line, as CSS does.
-        let baseline = (line_height - ascent + descent) / 2.0 + ascent;
+        let baseline = fonts.baseline(style.face, size, line_height);
         let widths: Vec<f32> = (0..wrapped.lines.len()).map(|n| wrapped.width(n)).collect();
         let box_width = widths.iter().fold(0.0f32, |a, &b| a.max(b)).ceil() as i32;
         let box_height = (wrapped.lines.len() as f32 * line_height).ceil() as i32;

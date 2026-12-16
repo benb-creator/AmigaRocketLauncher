@@ -79,13 +79,23 @@ impl FontSet {
         })
     }
 
-    fn font(&self, face: Face) -> &fontdue::Font {
+    pub(crate) fn font(&self, face: Face) -> &fontdue::Font {
         &self.shared.fonts[face as usize]
+    }
+
+    /// Where the baseline lies in a line of `line` pixels of `face` at `size`: the font's ascent
+    /// and descent centred in the line, as CSS does.
+    pub(crate) fn baseline(&self, face: Face, size: f32, line: f32) -> f32 {
+        let (ascent, descent) = self
+            .font(face)
+            .horizontal_line_metrics(size)
+            .map_or((size, 0.0), |m| (m.ascent, m.descent));
+        (line - ascent + descent) / 2.0 + ascent
     }
 
     /// The face and glyph index that draw `c` in `face`: from the face itself, from its fallback,
     /// or else the face's missing-glyph box.
-    fn glyph(&self, face: Face, c: char) -> (Face, u16) {
+    pub(crate) fn glyph(&self, face: Face, c: char) -> (Face, u16) {
         let mut candidate = Some(face);
         while let Some(current) = candidate {
             let index = self.font(current).lookup_glyph_index(c);

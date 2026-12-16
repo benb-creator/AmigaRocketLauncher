@@ -58,6 +58,24 @@ impl Bitmap {
         ]
     }
 
+    /// The part of `width`×`height` at `left`, `top`, which lies inside the bitmap.
+    pub fn cropped(&self, left: u32, top: u32, width: u32, height: u32) -> Bitmap {
+        let (row, left, width) = (
+            self.width as usize * 4,
+            left as usize * 4,
+            width as usize * 4,
+        );
+        let pixels = (top as usize..(top + height) as usize)
+            .flat_map(|y| &self.pixels[y * row + left..][..width])
+            .copied()
+            .collect();
+        Bitmap {
+            width: (width / 4) as u32,
+            height,
+            pixels,
+        }
+    }
+
     /// Draws `source` over this bitmap with its top left corner at `x`, `y`; what lies outside is cut off.
     pub fn draw(&mut self, source: &Bitmap, x: i32, y: i32) {
         let left = x.max(0);

@@ -254,7 +254,9 @@ Then the pixel data: one byte per pixel, 0 (nothing) to 255 (full), rows from th
 - Fonts hold the codes 32–126 and 160–255 of ISO-8859-1, and four more for the front end's own texts: 133 `…`, 150 `–`, 155 `›`, 139 `‹` (their Windows-1252 places).
 - Icon numbers: 1 `arrow-left`, 2 `chevron-down`, 3 `more`, 4 `star`, 5 `star-fill`, 6 `play`, 7 `play-off` (new: the play triangle struck through, for games that cannot start), 8 `exit`, 9 `info`, 10 `warning`, 11 `error`, 12 `check`. Hint glyphs: 32 pad A, 33 pad B, 34 pad X, 35 pad Y, 36 pad L, 37 pad R, 38 pad MENU, 39 D-pad, 40 left mouse button, 41 right mouse button.
 - Shape numbers: 1 glow of the focused tile (208×244: the tile and 32 around it), 2 ring of the focused tile (156×192: 3 thick, 3 away from the tile), 3 to 6 quarter circles of radius 8, 14, 16 and 21 (the top left corner; the others by mirroring).
-- Icons and shapes are placed by their top left corner: left and top are 0, advance is the width.
+- Icons and shapes are placed by their top left corner: left and top are 0, advance is the width. The header of an icon file has the icon size as line height and ascent 0; that of `shapes.fnt` has 0 for both.
+- Shapes are drawn for a tile of 144×180 with corners of radius 4: the glow fades out quadratically over 32 pixels around it, the ring's corners have radius 10. Font sizes are pixels per em; line heights are those of `ux.md` 1.2 × 2/3, rounded (title-xl 53, title 37, body 27, label 21, meta 21); the ascent is the font's ascent and descent centred in the line, as the Rust UI places text; advances are the rasteriser's, rounded.
+- Licences: Inter and Barlow Condensed are under the SIL Open Font License 1.1 (© 2016 The Inter Project Authors; © 2017 The Barlow Project Authors), without Reserved Font Names. The `.fnt` files are Modified Versions in the OFL's sense (a change of format), so they may be distributed under the OFL with its text and the copyright notices: `ARL/ui/` holds `OFL-1.1-Inter.txt` and `OFL-1.1-BarlowCondensed.txt` beside them, and About names the fonts. The icons are ARL's own (`docs/design/icons/`).
 
 ## 8. `ARL/state/state.dat`
 
@@ -312,7 +314,7 @@ Starts are counted, not dated: the device's clock is not known to be right.
 | Trees | 0 Recently played "Recent" (2), 1 Favourites (3), 2 Genres (0), 3 Folders (0), 4 All games "All" (1: 0, 1, 2, 3, 5), 5 Browse by (4), 6 Years (0, no tab), 7 Can't start on THEA1200 (1: 3, no tab) |
 | Categories | Genres: Shooter (Horizontal: 0; Run and gun: 2; no games of its own), Racing (3), Platform (5), Genre not known (1). Folders: Games (own 5; A, B, C, H), Demos (4, no tile). Years: 1980s (1989), 1990s (1992: 0, 5; 1993: 2) |
 | Pictures | Tiles: slots 0–4 the games but Börje's Quest, then per category its tile and, with children, its "All" tile; covers: slots 0–4 likewise. Pixel (x, y) of the picture with key k is `k × 256 + y × 16 + x` (tile keys count from 1 in slot order; cover keys are game index + 1) |
-- `amiga/tests/fixtures/ui/` holds a small font and icon file, written by a test of `arl-media` in the same way.
+- `amiga/tests/fixtures/ui/` holds `meta.fnt` (Inter Regular 16) and `icons-19.fnt`, written by a test of `arl-media` (`arlf.rs`) in the same way, with the OFL text of Inter.
 - `arl-store`: written catalog is read back equal; a reader for 2.0 reads a 2.1 sample with longer records and a new file; another major version and damage are refused.
 
 ## 10. Reading from C (sketch)
