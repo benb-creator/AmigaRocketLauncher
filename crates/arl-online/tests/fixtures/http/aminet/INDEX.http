@@ -1,0 +1,59 @@
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Wed, 16 Dec 2026 09:55:09 GMT
+Content-Type: application/octet-stream
+Content-Length: 3514
+Connection: keep-alive
+ETag: "4b84a255c6ac062e957cfe9c6453803c"
+Last-Modified: Wed, 16 Dec 2026 00:01:40 GMT
+X-AN-Backend-Host: main-aminet;nginx
+Cache-Control: public
+X-Varnish: 28778789
+Age: 0
+Via: 1.1 varnish (Varnish/7.1)
+Accept-Ranges: bytes
+
+|
+| Aminet index, created on 16-Dec-2026
+|
+A2KDeck.lha                    biz/dbase  671K 999 DataBase For AMWAY Distributors done In C
+ASB_os4.lha                    game/2play 1.4M 999 Arcade game inspired by Air Sea Battle
+BoingPairs1.1.lha              game/2play  12M 829 Game of pairs, MOS/OS4 bugfixed version
+bombic.i386-aros.zip           game/2play 9.7M 614 Bomberman clone..
+FirePower_src.lha              game/2play 321K 999 Source code to Fire Power
+Fynn_Thorin_CD32.iso.zip       game/2play 179K 240 Fynn and Thorin CD32
+GunFight_AROSx86.lha           game/2play 5.0M 318 2 player western game
+Highflyers.exe                 game/2play 122K 799 Simple air combat game for 2-6 players
+HuntingFrogsV1.adf             game/2play 880K 231 1-4 player game
+Aquaria_ppc-morphos.lha        game/actio 3.3M 476 Aquaria, underwater game
+Enemy-TOV_EN_DOCS.zip          game/actio 148K 999 Manual for Enemy - Tempest of Violence
+openmortal.lha                 game/actio  21M 999 Mortál Szombat - Mortal Kombat parody
+Oubliette_src.txt              game/actio  78K 555 AMOS source code for Oubliette
+CFish_NNUE_AROS.lha            game/board 420K   0 Strong UCI chess engine with NNUE support
+GYPSY-11.lha                   game/board 240K 999 Gypsy Cards Demo, (Briscas Españolas)
+MVT_Chess_AGA-2.adf            game/board 880K   0 MVT AGA Chess
+AB3d2_XC.lha                   game/data  945K 999 16 Replacement levels for AB3DII Dec 98
+6thSense_1.lha                 game/demo  538K 999 Sixth Sense Investigations demo (1/3)
+Alien3.dms                     game/demo  348K 999 Playable demo of the 1st level of Alien 3
+g17demo_68k_and_wos.lha        game/demo  355M 104 Demo version of Gorky 17
+AB3Dedit.lha                   game/edit  387K 999 Alien Breed 3D II LevelEditor V3.03
+Schwurblomat.lha               game/gag   117K 149 Bullshit Bingo Buzzw. Generator (german)
+AB3DII_Guide.lha               game/hint   34K 999 BIG Alien Breed 3D II guide!
+wing_commander_cd32_1.2.pdf    game/hint   70K 988 Wing Commander CD³² Guide
+bruce-amiga.lha                game/jump  436K   3 Martial arts with Classic/Enhanced modes
+FlappyBirdCD32.lha             game/jump  150K 438 Flappy Bird is a 2013 mobile game
+AbuSimbelTFAv12.lha            game/misc  6.2M  75 Abu Simbel Profanation The Full Game
+amibopin.run                   game/misc  341K 999 Arcade puzzle game All models PAL/NTSC
+CodeWar-MOS.lha                game/misc  275K   8 CRobots-style programming game
+AB3D2_TKG_Rebuilt.lha          game/patch 628K  27 Replacement binaries for AB3D2
+ManicCrossings.adf             game/race  880K   1 Manic Crossing action game AGA
+Frotz-255R20-m68k-amiga.zip    game/role  433K  10 Frotz 2.55R20 Infocom game interpreter
+AB3D2_TKG.lha                  game/shoot 2.0M  46 Alien Breed 3D II - The Killing Grounds
+FatalM2.lha                    game/shoot 482K 999 Shoot 'em up style game (full version)
+UltimateGloomISO.zip           game/shoot  21M 578 Gloom 3 / Ultimate Gloom full version
+DuneDynasty_RTG.lha            game/strat 6.1M   4 Amiga port of Dune 2 (Dune Dynasty)
+LaHoraRobada.lha               game/text  1.2M  13 an interactive fiction game for AmigaOS
+AMICUBE.adf                    game/think 880K 189 Rubik's Cube for classic Amiga
+Checkers-AI.lha                game/wb    200K  42 First game to use a neural network(AI).
+ODSys-demo.lha                 gfx/misc   113K 999 Demo using portable game/graphic-lib
+Pong_Icon.lha                  pix/icon     1K 999 Icon for game/2play/Pong.lha

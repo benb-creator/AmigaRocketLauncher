@@ -1,0 +1,26 @@
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Wed, 16 Dec 2026 09:59:13 GMT
+Content-Type: text/plain;charset=iso-8859-1
+Content-Length: 482
+Connection: keep-alive
+ETag: "1260175a763a61d9077a5f41a7547546"
+Last-Modified: Sat, 19 Nov 2005 23:21:11 GMT
+X-AN-Backend-Host: main-aminet;nginx
+Cache-Control: public
+X-Varnish: 28346172
+Age: 0
+Via: 1.1 varnish (Varnish/7.1)
+Accept-Ranges: bytes
+
+Short:        Shoot 'em up style game (full version)
+Author:       rburrows@bigfoot.com (Robin Burrows)
+Uploader:     rburrows bigfoot com (Robin Burrows)
+Type:         game/shoot
+Architecture: m68k-amigaos
+
+This is the FULL version of Fatal Mission 2, as the
+author, I am releasing it in a version that allows
+the whole game can be played. The original was released
+in September '93. For screenshots of the game, visit:
+http://www.geocities.com/SiliconValley/Vista/7336/robami.htm

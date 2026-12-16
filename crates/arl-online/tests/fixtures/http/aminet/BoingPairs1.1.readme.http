@@ -1,0 +1,52 @@
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+Date: Wed, 16 Dec 2026 09:59:15 GMT
+Content-Type: text/plain;charset=iso-8859-1
+Content-Length: 1082
+Connection: keep-alive
+ETag: "b89e0c127378a46a42e5780f906c0566"
+Last-Modified: Wed, 19 Jan 2011 03:02:42 GMT
+X-AN-Backend-Host: main-aminet;nginx
+Cache-Control: public
+X-Varnish: 24516206
+Age: 0
+Via: 1.1 varnish (Varnish/7.1)
+Accept-Ranges: bytes
+
+Short:        Game of pairs, MOS/OS4 bugfixed version
+Author:       Petr Kaderka "pecaN"
+Uploader:     Petr Kaderka (pecank seznam cz)
+Type:         game/2play
+Version:      1.1
+Replaces:     game/2play/BoingPairs.lha
+Architecture: ppc-morphos; ppc-amigaos
+
+Simple bilingual (Cesky/English) game of pairs with Amiga theme
+
+
+English
+-------
+
+!!! BEFORE RUNNING THE GAME FOR THE FIRST TIME PLEASE READ THE FILE READ_ME_FIRST.HTML !!!
+
+BoingPairs is a simple game of pairs with Amiga theme created with Hollywood3. For detailed information read
+manual - "BoingPairs.html"
+
+
+
+Cesky
+-----
+
+!!! PRED PRVNIM SPUSTENIM HRY SI PROSIM PRECTETE SOUBOR CTI_ME_HNED.HTML !!!
+
+Amipexeso je jednoduché pexeso s Amiga tématikou, vytvorene v Hollywood3. Pro detailnejsi popis si prectete
+manual Amipexeso.html 
+
+
+
+Requirements / Pozadavky :
+
+- !!! Dejavu Sans.font in Fonts: MOSSYS:fonts !!! (only required in MorphOS version ) 
+- MorphOS 2.x / MorphOS 1.4.5
+- AmigaOS4.x - (tested on AmigaOS4.1 Update 2 - BIG THANX to Jaroslav "PROBER" Kabara for betatest !!!)
+- 1280 x 1024 display 	            

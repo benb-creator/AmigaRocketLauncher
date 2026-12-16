@@ -1,0 +1,5 @@
+https://aminet.net/INDEX INDEX.http
+https://aminet.net/game/shoot/FatalM2.readme FatalM2.readme.http
+https://aminet.net/game/shoot/FatalM2.lha FatalM2.range.http
+https://aminet.net/game/2play/BoingPairs1.1.readme BoingPairs1.1.readme.http
+https://aminet.net/game/2play/Highflyers.readme !404
