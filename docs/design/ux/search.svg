@@ -88,10 +88,10 @@
 <rect x="384.0" y="652.0" width="136.0" height="64.0" rx="12" fill="#1C1E28"/>
 <text x="452.0" y="693.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB" text-anchor="middle">Clear</text>
 <text x="96.0" y="768.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#70758A">A physical keyboard types directly.</text>
-<rect x="564.0" y="132.0" width="453.6" height="44.0" rx="22.0" fill="#2A2D3A" opacity="0.95"/>
-<text x="790.8" y="162.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#EBEBEB" text-anchor="middle">Genre: Neo-noir adventure · 9</text>
-<rect x="1029.6" y="132.0" width="439.2" height="44.0" rx="22.0" fill="#2A2D3A" opacity="0.95"/>
-<text x="1249.2" y="162.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#EBEBEB" text-anchor="middle">Publisher: Neptune Soft · 14</text>
+<rect x="564.0" y="132.0" width="381.6" height="44.0" rx="22.0" fill="#2A2D3A" opacity="0.95"/>
+<text x="754.8" y="162.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#EBEBEB" text-anchor="middle">Folder: New arrivals · 9</text>
+<rect x="957.6" y="132.0" width="439.2" height="44.0" rx="22.0" fill="#2A2D3A" opacity="0.95"/>
+<text x="1177.2" y="162.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#EBEBEB" text-anchor="middle">Publisher: Neptune Soft · 14</text>
 <text x="564.0" y="230.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="600" fill="#A9ADBA">On your drives · 3</text>
 <rect x="564.0" y="252.0" width="216.0" height="270.0" rx="6" fill="url(#lg2)"/>
 <circle cx="693.6" cy="419.4" r="58.3" fill="#E9D36A" opacity="0.92"/>

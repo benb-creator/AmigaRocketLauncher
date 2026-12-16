@@ -1,6 +1,6 @@
 # UX and UI design
 
-How the launcher looks and behaves. Inputs: `docs/spec.md` (UI, Metadata), `docs/decisions.md`, `docs/research/ux-references.md` (sizes, timings, input mappings, Pi limits), `platforms.md`, `online-sources.md`.
+How the launcher looks and behaves. Inputs: `docs/spec.md` (UI, Metadata), `docs/decisions.md`, `docs/research/ux-references.md` (sizes, timings, input mappings, Pi limits), `platforms.md`, `online-sources.md`, `metadata.md` (genre tree, matching, what each info source gives).
 
 All sizes are in **units**: 1 unit = 1 px on a 1920×1080 screen. Mockups (static SVG, 1920×1080) are in `docs/design/ux/`, see [section 9](#9-mockups).
 
@@ -15,6 +15,7 @@ All sizes are in **units**: 1 unit = 1 px on a 1920×1080 screen. Mockups (stati
 | Focus | Scale 1.10 + white ring + glow in the cover's colour | Unmistakable from 3 m on any cover |
 | Colour rule | White = where you are. Amber = what is on, chosen or in progress | Two meanings, never mixed |
 | Online games | Same tile, plus a cloud badge. Details page: "Download and play" instead of "Play" | Spec: shown like local games |
+| Several versions of a game | One tile per game. Versions (WHDLoad, floppy, CD32; ECS, AGA; copies on several drives; an online copy) are chosen on the details page | Keeps the wall free of duplicates |
 | Local / online | A two-state switch "Local \| Local + Online" in the top bar | Spec; always visible, so the current state is never in doubt |
 | Fonts | Inter (text), Barlow Condensed SemiBold (titles); both SIL Open Font License 1.1 | Readable at distance; condensed titles look like film posters and fit long names |
 | Videos | Shown as a card with QR code and link (desktop: opens the browser); not played in the app | No video decoder or browser on the Pi |
@@ -60,7 +61,7 @@ Bundled files: `Inter-Regular.ttf`, `Inter-SemiBold.ttf`, `BarlowCondensed-SemiB
 ### 1.3 Layout and scaling
 
 - The design canvas is 1080 units high. `scale = window height / 1080`; width = window width / scale, limited to 1440–2520 units (4:3 to 21:9), letterboxed outside that. Text is rasterised at the real pixel size.
-- At 1280×720 everything is ×0.667 (tile 144×180 px, smallest text 16 px). Smallest window: 960×540.
+- At 1280×720 (THEA1200, THEA500 Mini) everything is ×0.667: tile 144×180 px, smallest text 16 px, the same 7 columns. Smallest window: 960×540.
 - Safe margins: 96 left and right, 54 top and bottom. Backdrops and the grid's last row bleed to the edges; text and focusable items stay inside. Setting "Screen fit" shrinks the whole UI by 0–5 % for TVs that overscan.
 - Spacing steps: 8, 16, 24, 36, 48, 96. Corner radius: 6 (covers, thumbnails), 12 (buttons, rows, cards), 24 (dialogs), full (chips, switch).
 
@@ -74,7 +75,7 @@ Bundled files: `Inter-Regular.ttf`, `Inter-SemiBold.ttf`, `BarlowCondensed-SemiB
 | Rows | First row at y 250. Two full rows, the third peeks (75 % visible) under a bottom fade |
 | Cover fit | Aspect 0.72–0.89: fill the tile, crop the overflow (≤ 5.5 % per side). Anything else (e.g. square CD32 covers): whole cover centred on a blurred, darkened copy of itself |
 | No cover | Fallback chain: box front → other image from the archive → generated cover: first screenshot in the upper 60 % with the title below, or, with no image at all, the title (display-m, centred, max 4 lines) on a `surface` plate with a thin frame |
-| Thumbnails | Pre-composed once per image, with the corners and the blurred fill baked in: 240×300 (grid) and 480×600 (Details, launch, windows above 1350 px height). One texture per tile |
+| Thumbnails | Pre-composed once per image, with the corners and the blurred fill baked in, in three sizes: 160×200, 240×300, 480×600. The grid uses the smallest size that covers a focused tile (720p: 160×200; 1080p: 240×300; above 1350 px height: 480×600); Details and launch use the next size up. One texture per tile |
 | Online badge | Disc 40, `bg` at 88 %, white cloud; 8 inside the top-right corner (section 3). The only thing ever drawn on a cover |
 | Option "Titles under covers" | One line under each tile (meta, centred, ellipsis); row pitch becomes 350 |
 
@@ -114,14 +115,15 @@ Library (grid of one category node)
  ├ A on a game → Details
  │    ├ Play → Launch → emulator → back on Details
  │    ├ Download and play → download → Launch
+ │    ├ Version → Version list (only with several versions)
  │    ├ Controls → Controls sheet
  │    ├ Manual, review, description → Reader
  │    ├ Screenshot → Image viewer        Video → Link card (QR code)
- │    └ More → Emulator settings, Refetch info, Delete download
+ │    └ More → Emulator settings, Refetch info, Change match, Delete download
  ├ HOME, or Left at the first column, or B at the top level → Browse-by panel
  ├ X → View panel → Sort, Jump to, Sources, filter lists
  ├ Y → Search → Details
- └ MENU → Menu panel → Activity, Settings, Refetch info, Prepare stick, Eject, Help, Quit
+ └ MENU → Menu panel → Activity, Settings, Refetch info, Games to identify, Prepare stick, Eject, Help, Quit
 On top of any screen: toasts, dialogs, the index bar.
 ```
 
@@ -129,13 +131,14 @@ On top of any screen: toasts, dialogs, the index bar.
 
 | Area | y | Content |
 |---|---|---|
-| Top bar | 54–118 | Left: Browse-by button (menu icon + path, e.g. "Genres › Action"). Right, from the edge inwards: Menu, Search, View (with the number of active filters in an amber disc), switch "Local \| Local + Online", activity indicator (only while something runs). Items are 64 high, no fill until focused |
+| Top bar | 54–118 | Left: Browse-by button (menu icon + path, e.g. "Genres › Shooter"). Right, from the edge inwards: Menu, Search, View (with the number of active filters in an amber disc), switch "Local \| Local + Online", activity indicator (only while something runs). Items are 64 high, no fill until focused |
 | Marquee | 134–228 | Focused item: title (display-l), below it one fact line (label, `text-dim`): `year · genre path · publisher`; for online games it starts with a cloud icon and `Online · source · size`. Right-aligned: number of games in this view. For a category tile: its name and `n games · m sub-categories` |
-| Grid | 250– | Tiles of the current node; clipped at y 226 so scrolled rows vanish completely above |
+| Grid | 250– | Tiles of the current node; tiles are clipped at y 226 so scrolled rows vanish completely above. The glow is not clipped; it lies under the marquee text |
 | Hint bar | 1002–1034 | Over a fade to `bg` that starts at y 930 |
 
 - **Content of a node:** an "All …" tile (if the node has sub-categories), then sub-category tiles, then the games assigned to this node itself, in one flow.
-- **Category tile:** same size as a cover; upper 196: 2×2 mosaic of four covers from the category (best rated first); lower 74 on `surface`: name (meta, SemiBold) and count (meta, `text-dim`). The "All …" tile shows a 3×3 dot pattern instead of the mosaic.
+- **Category tile:** same size as a cover; upper 176: 2×2 mosaic of four covers from the category (best rated first); lower 94 on `surface`: name (meta size, SemiBold, up to 2 lines) and below it the count (meta, `text-dim`). The "All …" tile shows a 3×3 dot pattern instead of the mosaic.
+- **One tile per game.** Versions of the same game are merged into one tile (2.5). Only the Folders tree shows every copy where it lies; there an archive or ISO that holds several games is a folder.
 - **Scrolling:** by whole rows. The focused row is the first or second visible row.
 - **Edges:** Up from the first row → top bar (nearest item). Left at the first column → Browse-by panel (only on a new press, not while a held D-pad repeats). Right at the last column and Down at the last row → no move, the tile nudges (animation 15).
 - **B:** one level up, focus returns to the tile it came from. At the top level of a tree: opens the Browse-by panel. B never quits the app.
@@ -152,7 +155,7 @@ Left panel, 520 wide, full height, over a 60 % scrim. Rows 56 high. The current 
 | Recently played | games by last start | – |
 | Favourites | games marked with the star | – |
 | Recently added | new on sticks and downloads, newest first | – |
-| Genres | genre tiles | genre › sub-genre (nested as deep as the data) |
+| Genres | genre tiles (15 main genres, see `metadata.md` 3.3) | genre › sub-genre › third level under large sub-genres. A game is listed under its primary genre only |
 | Folders | one tile per source: This device, each USB stick, each online source | source › folder › sub-folder … |
 | Years | decade tiles | decade › year |
 | Publishers | publisher tiles, A–Z | – |
@@ -160,7 +163,7 @@ Left panel, 520 wide, full height, over a 60 % scrim. Rows 56 high. The current 
 | Amiga model | A500 (OCS/ECS), A1200 (AGA), CD32, CDTV | – |
 | Controls | Joystick, Mouse, Keyboard | – |
 | Languages | one tile per language | – |
-| Apps and demos | applications and demos (kept out of "All games") | kind › folder-like groups |
+| Apps and demos | tiles Applications, Demos, Disk magazines (these kinds are kept out of "All games") | – |
 
 Trees and nodes without any game under the current switch and filters are hidden. Counts always respect switch and filters.
 
@@ -174,10 +177,10 @@ Right panel, 600 wide. Changes apply at once; the grid behind updates after 150 
 | Sort | Sort by | Title A–Z (default), Title Z–A, Year oldest first, Year newest first, Best rated, Recently added, Recently played, Most played. Remembered per tree |
 | | Jump to… | Opens the index (see below) as a list; the way to jump without L/R |
 | Filter | Sources | Tick list: This device, each USB stick (by label), then each online source; with counts and state ("scanning…", "offline"). Online sources are greyed while the switch is on Local |
-| | Genre | Tick list, nested like the genre tree |
+| | Genre | Tick list, nested like the genre tree; matches primary and secondary genres of a game |
 | | Year | Decades as tick rows plus "From" / "To" |
 | | Players, Amiga model, Controls, Rating (3+, 4+ stars) | Tick lists |
-| | More filters | Format (WHDLoad, floppy, CD), Language, Kind (games, apps, demos), Favourites only, Never played, Has manual |
+| | More filters | Format (WHDLoad, floppy, CD), Language, Kind (games, applications, demos, disk magazines), Favourites only, Never played, Has manual |
 | | Reset all filters | |
 
 - Inside one filter the ticked values are alternatives (or); different filters combine (and). Every value shows how many games would remain.
@@ -208,7 +211,7 @@ First view:
 | Rating | y 352 | 5 stars (amber) + `4.3 · 128 ratings` |
 | Description | baselines 424–544 | 4 lines of body text, then "…"; A on it opens the Reader |
 | The screen | 1184, 132; 640×480 (4:3) | Screenshots as a slideshow (5 s each, 500 ms cross-fade, starts after 1.5 s), dots below. Images up to 400 px wide are scaled without smoothing. Soft light in the ambient colour around it. No screenshot: the cover, blurred |
-| Action row | y 588, height 64 | **Play** (first focus) · Controls · Manual · Favourite (star) · More (three dots). Buttons without data are left out |
+| Action row | y 588, height 64 | **Play** (first focus) · Version (only with several versions; label = the chosen one, e.g. "WHDLoad · AGA") · Controls · Manual · Favourite (star) · More (three dots; opens the Menu panel of 2.8, whose first group is this game). Buttons without data are left out |
 | Source line | baseline 702 | Where it is: `USB · GAMES-1 › folder · 3 floppy disks (ADF)`, or for online games `cloud · Amigaland · licensed download · 1.2 MB · will be saved to GAMES-1` |
 
 Below, sections one under another; Down moves section by section, the page scrolls so that the section heading sits at y 132. Once scrolled, a compact header (small cover 48×60, title in heading size, Play button) stays at y 54–118. Sections without data are left out.
@@ -219,9 +222,9 @@ Below, sections one under another; Down moves section by section, the page scrol
 | Videos | Cards 320×240: preview image, title, source, length | Link card: QR code + address; desktop: opens the browser |
 | Controls | Up to 6 lines "input → action" per device (joystick/gamepad, mouse, keyboard) | Controls sheet |
 | Disks and settings | Left: each disk or file (label, file name, drive DF0–DF3), format, "Loaded together: disks 1–3". Right: Kickstart version, Amiga model and chipset, CPU and speed, JIT, memory, display (PAL/NTSC), fast disk loading (yes/no), runs from hard drive (WHDLoad / installable / no). Each value names its origin: game database, guessed, or "your setting" | Emulator settings for this game |
-| Ratings and reviews | Rating per source (stars, votes); review cards: source or magazine, issue/date, score, 3 lines | Reader |
-| Manual and instructions | Cards: publisher's manual (pages), instructions from users, readme from the archive | Reader |
-| About | Developer, publisher, year, genres, players, languages; licence note of the online source; where the info came from and when; "Refetch info" | – |
+| Ratings and reviews | Rating per source (stars, votes); review cards: magazine or site, issue/date, score, and 3 lines of text if the text is stored | Reader if the text is stored, else Link card |
+| Manual and instructions | Cards: publisher's manual (pages), instructions from users, readme from the archive | Reader for what is stored on the drive; Link card for a manual that exists only online |
+| About | Developer, publisher, year, genres, players, languages; licence note of the online source; where the info came from and when (credit per source); links to the game's pages elsewhere (e.g. Hall of Light, Lemon Amiga); "Refetch info"; "Wrong game? Change…" | Link card for links; the chooser below for "Change…" |
 
 Spec "Kinds of data" → place: name → title; year → fact line; description → text column; cover → cover; disk images → chip + Disks and settings; firmware, graphics, CPU/JIT, no-delay loading, hard-drive install → Disks and settings (+ model chip); mappings → Controls; manual, user instructions → Manual and instructions; other images, screenshots → the screen + first section; ratings → header + Ratings and reviews; reviews → Ratings and reviews; videos → Videos.
 
@@ -231,6 +234,8 @@ Sub-screens:
 - **Reader:** full screen, one text column 1000 wide, body size; or page images (manual) fitted to the width, A toggles whole page / width. Page counter top right. If a manual cannot be shown as pages: Link card.
 - **Image viewer:** full screen on `bg`; Left/Right flips; A toggles fit / exact pixel multiples.
 - **Emulator settings for this game:** list of the settings above, each with a picker and its origin; "Reset to automatic".
+- **Version list** (from the Version button): one row per version: format, Amiga model, language, where it is (drive and folder, or online source with cloud icon and size). The chosen one has an amber tick. Default: local before online, hard-drive version before floppy; the user's choice is remembered. Play, the chips, the source line and "Disks and settings" follow the chosen version.
+- **Which game is this?** When the info sources give several possible matches, nothing interrupts browsing: the game shows what its files tell, and a line under the source line says "Not sure which game this is" with a button [Choose]. The chooser lists the candidates (cover, title, year, publisher) and "None of these". The same chooser opens from About › "Wrong game? Change…" to correct a wrong match. All open cases are listed under Menu › Games to identify.
 - **L / R on Details:** previous / next game of the grid it was opened from.
 
 ### 2.6 Downloading an online game – `components.svg`
@@ -256,8 +261,8 @@ Right panel, 520 wide, opened with MENU. Rows that do not apply are left out.
 
 | Group | Rows |
 |---|---|
-| Focused game | Add to / Remove from favourites · Refetch info for this game · Emulator settings · Delete downloaded files (asks; only for downloaded games) |
-| Library | **Refetch info…** (the spec's "refetch metadata"; the only way stored info is fetched again) → "This view (214 games)" / "All games" → confirmation with the number of games and the estimated time ("about 4 minutes; sources are asked slowly on purpose"), [Refetch] [Cancel]; runs as background activity · Rescan drives · Update online lists |
+| Focused game | Add to / Remove from favourites · Refetch info for this game · Emulator settings · Wrong game? Change… (2.5) · Delete downloaded files (asks; only for downloaded games) |
+| Library | **Refetch info…** (the spec's "refetch metadata"; the only way stored info is fetched again) → "This view (214 games)" / "All games" → confirmation with the number of games and the estimated time ("about 4 minutes; sources are asked slowly on purpose"), [Refetch] [Cancel]; runs as background activity · Games to identify (12) → list, each opens the chooser of 2.5 · Rescan drives · Update online lists |
 | | Prepare stick for THEA1200… → choose stick → summary (games to copy or convert, what cannot be converted, space needed) → runs as background activity → result |
 | App | Activity · Settings · Eject drive › (each stick) · Help (button overview) · Quit (asks; on a kiosk device also Shut down and Restart) |
 
@@ -272,7 +277,7 @@ Full screen: sections left (rows 56), options right. No accounts, logins or keys
 | Emulation | Kickstart ROMs found (version, where) + "Check again" + "Get ROMs" (2.11) · Picture: sharp pixels / fill screen · Defaults for games without own settings |
 | Controllers | Connected controllers · Test · Remap buttons · Confirm with bottom or right button |
 | Screen and sound | Full screen / window (desktop) · Screen fit 0–5 % · Motion: full / reduced · UI sounds · Button hints on/off |
-| System | Language · Storage used per drive · About: version, licences (Amiberry GPL-3 with source link, fonts, others), WHDLoad note · Show log |
+| System | Language · Storage used per drive · About: version, licences (Amiberry GPL-3 with source link, fonts, others), credits for the game-info sources, WHDLoad note · Show log |
 
 ### 2.10 First start and empty states – `first-start.svg`
 
@@ -282,7 +287,7 @@ Full screen: sections left (rows 56), options right. No accounts, logins or keys
 
 | Card | States |
 |---|---|
-| Amiga ROMs | Found: "Kickstart 1.3 and 3.1 found on GAMES-1" · Missing: "No Kickstart ROM found" + [Get ROMs] (2.11) |
+| Amiga ROMs | Found: "Kickstart 1.3 and 3.1 found on GAMES-1" (or "on this device", e.g. on THEA1200) · Missing: "No Kickstart ROM found" + [Get ROMs] (2.11) |
 | Games on your drives | Per drive: name, games found so far, scan progress · None: "Insert a USB stick with Amiga games" |
 | Online games | Toggle, off by default, with the source names |
 
@@ -350,7 +355,7 @@ Wording: what happened, then what to do; no codes in the main text.
 | Details source line | drive, folder, format | source, licence note, size, target stick | bytes done of total | reason | – |
 | Menu | Delete downloaded files (if it came from online) | – | Cancel download | Remove failed download | – |
 
-After the download the game is a local game on the target stick: the badge pops and disappears, and the game is listed under "Recently added". A game that exists locally and in an online list appears once, as local. Sorting mixes local and online games. Nothing else differs: no dimming, no separate section, no extra text on the tile.
+After the download the game is a local game on the target stick: the badge pops and disappears, and the game is listed under "Recently added". A game that exists locally and in an online list appears once, as local; the online copy is one more entry in its version list. Sorting mixes local and online games. Nothing else differs: no dimming, no separate section, no extra text on the tile.
 
 ## 4. Motion
 
@@ -429,7 +434,7 @@ Per screen (only what differs or needs saying):
 | Library | Move in the grid; edges see 2.1 | Game: Details. Category: enter | Up one level; at the top: Browse-by | View panel | Search | Previous / next index section | Browse-by panel | Menu |
 | Top bar | Left / Right between items, Down to the grid | Activate | To the grid | View | Search | – | Browse-by | Menu |
 | Browse-by panel | Up / Down; Right closes | Choose tree, close | Close | – | – | – | Close | – |
-| View panel, Menu, Activity | Up / Down; Left closes (at the top level) | Change, tick, open sub-list | Back one level, then close | Close (View) | – | First / last row | – | Close (Menu) |
+| View panel, Menu, Activity, Version list, game chooser | Up / Down; Left closes (at the top level) | Change, tick, open sub-list | Back one level, then close | Close (View) | – | First / last row | – | Close (Menu) |
 | Search | Move over keys; Right from the last key column to the results | Type the key; on a result: Details | Close | Delete last letter | Space | Keys ↔ results | Library + Browse-by | – |
 | Details | Left / Right in a row, Up / Down between rows and sections | Activate button or card | Back to the grid | – | Search | Previous / next game | Library + Browse-by | Menu (game rows first) |
 | Reader | Up / Down scroll (hold: continuous) | Toggle page fit (manual pages) | Close | – | – | Previous / next page | – | – |
@@ -459,6 +464,7 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 **Category trees**
 - List of trees (2.2) with id, name, icon id, number of games under the current switch, sources and filters.
 - Per node: id, name, path from the root, child nodes (observable, each with its game count), number of games below, up to 4 representative games for the mosaic, whether it has an "All" child.
+- Outside the Folders tree a game with several versions is one entry; in the Folders tree every copy is an entry.
 
 **The current view** (what the grid shows)
 - Input: node, switch, source ticks, filters, sort. Output: one ordered observable list (category entries first, then games) with stable ids, random access by index, total count, and change notices (added, removed, moved, changed) that keep ids stable, for thousands of entries.
@@ -481,8 +487,11 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 - Images: screenshots and other images with path, pixel size and kind (in-game, title screen, box back, disk, map, other).
 - Videos: title, source, web address, preview image, length.
 - Documents: manual (as text, or as pages: page count and a page image on request at a given width, or only a web address); instructions from users; readme texts; reviews (source, issue or date, score as given and as 0–100, excerpt, full text or web address).
-- Ratings: per source score and number of votes; one combined value 0–5.
+- Ratings: per source score and number of votes; one combined value 0–5. Reviews and manuals may be a web address only.
 - Origin: licence note of the online source; which info source gave what and when; state of the info fetch (never, queued, fetching, done, failed).
+- Versions: list with format, Amiga model, language, source and folder, availability (as in the short form), size; which one is chosen; command to choose. Disks, emulator settings and availability above belong to the chosen version.
+- Match state: sure / unsure with candidates (title, year, publisher, cover) / none; commands: choose a candidate, "none of these", change a match. The number of unsure games, and their list.
+- Links: the game's pages at other sites (name, web address).
 - Commands: play, download (and play), cancel download, delete downloaded files, toggle favourite, refetch info.
 
 **Downloads** (observable list of jobs)
@@ -515,11 +524,11 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 **Events for toasts and dialogs**
 - Stick connected (name), scan finished (games found, new), stick removed (name, games hidden), stick removed while writing, download finished or failed (game), info fetch finished (games updated, not found), eject done or refused, ROM found, database damaged (can rebuild), any other error as: kind, values, technical text, possible actions.
 
-## 7. Rules for the renderer (Raspberry Pi 4)
+## 7. Rules for the renderer (Raspberry Pi 4, THEA1200)
 
 - A frame in the Library draws about 40 textured quads: backdrop (2 while cross-fading), up to 28 tiles, glow, ring, text textures, hint bar. Only one full-screen translucent layer (scrim) at a time.
 - Redraw only while an animation runs or data changed.
-- Thumbnails are decoded and composed off the UI thread, at most 2 texture uploads per frame. Keep the visible rows ± 2 rows as textures; cache up to 200 thumbnails (about 58 MB).
+- Thumbnails are decoded and composed off the UI thread, at most 2 texture uploads per frame. Keep the visible rows ± 2 rows as textures; cache up to 200 thumbnails (about 58 MB at 240×300; about 26 MB at 160×200 on a 720p device with 512 MB RAM).
 - While the D-pad is held, tiles without a ready thumbnail show a flat plate in `surface-hi`; loading starts when the focus rests.
 - Grid transitions animate one transform of the whole grid, not each tile. Text is rasterised into textures when it changes, never per frame.
 - Rounded corners of covers are part of the thumbnail; ring and glow are stretched 9-part textures (the glow tinted per game); fades to `bg` are a small gradient texture.
@@ -542,7 +551,7 @@ Not verified: the files were checked for layout only with a simplified raster re
 | File | Shows |
 |---|---|
 | `library.svg` | Library, "All games": top bar with activity and switch, marquee, grid with a focused tile, online badges, a download ring, a generated cover, a square cover, hint bar |
-| `category.svg` | Library inside Genres › Action: "All" tile, sub-category tiles (one focused), then games; two filters active |
+| `category.svg` | Library inside Genres › Shooter: "All" tile, sub-category tiles (one focused), then games; two filters active |
 | `browse-panel.svg` | Browse-by panel over the Library |
 | `view-panel.svg` | View panel: switch, sort, jump, filters with active values |
 | `view-sources.svg` | View › Sources: this device, USB sticks, online sources |

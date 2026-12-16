@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
 <title>Library: inside a category</title>
-<desc>Genres &gt; Action. Sub-categories are tiles in the same grid, followed by the games of this level.</desc>
-<defs><radialGradient id="rg1" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#8A2F3B" stop-opacity="0.378"/><stop offset="1" stop-color="#8A2F3B" stop-opacity="0.0"/></radialGradient><radialGradient id="rg2" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#3A1220" stop-opacity="0.49500000000000005"/><stop offset="1" stop-color="#3A1220" stop-opacity="0.0"/></radialGradient><radialGradient id="rg3" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#F2D9A0" stop-opacity="0.09000000000000001"/><stop offset="1" stop-color="#F2D9A0" stop-opacity="0.0"/></radialGradient><linearGradient id="lg4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111218" stop-opacity="0.75"/><stop offset="1" stop-color="#111218" stop-opacity="0.0"/></linearGradient><linearGradient id="lg5" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34384A" stop-opacity="1"/><stop offset="1" stop-color="#23263A" stop-opacity="1"/></linearGradient><linearGradient id="lg6" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27407A" stop-opacity="1"/><stop offset="1" stop-color="#101C3D" stop-opacity="1"/></linearGradient><linearGradient id="lg7" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B6C99" stop-opacity="1"/><stop offset="1" stop-color="#0F2B45" stop-opacity="1"/></linearGradient><linearGradient id="lg8" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8A2F3B" stop-opacity="1"/><stop offset="1" stop-color="#3A1220" stop-opacity="1"/></linearGradient><linearGradient id="lg9" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4D5A2A" stop-opacity="1"/><stop offset="1" stop-color="#1E2610" stop-opacity="1"/></linearGradient><linearGradient id="lg10" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F6E5A" stop-opacity="1"/><stop offset="1" stop-color="#0E3028" stop-opacity="1"/></linearGradient><linearGradient id="lg11" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#993D6A" stop-opacity="1"/><stop offset="1" stop-color="#3A1430" stop-opacity="1"/></linearGradient><linearGradient id="lg12" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A3D8F" stop-opacity="1"/><stop offset="1" stop-color="#24133D" stop-opacity="1"/></linearGradient><linearGradient id="lg13" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A4A5E" stop-opacity="1"/><stop offset="1" stop-color="#161E2A" stop-opacity="1"/></linearGradient><linearGradient id="lg14" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B5632A" stop-opacity="1"/><stop offset="1" stop-color="#4A2110" stop-opacity="1"/></linearGradient><linearGradient id="lg15" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27407A" stop-opacity="1"/><stop offset="1" stop-color="#101C3D" stop-opacity="1"/></linearGradient><linearGradient id="lg16" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B6C99" stop-opacity="1"/><stop offset="1" stop-color="#0F2B45" stop-opacity="1"/></linearGradient><linearGradient id="lg17" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8A2F3B" stop-opacity="1"/><stop offset="1" stop-color="#3A1220" stop-opacity="1"/></linearGradient><linearGradient id="lg18" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4D5A2A" stop-opacity="1"/><stop offset="1" stop-color="#1E2610" stop-opacity="1"/></linearGradient><linearGradient id="lg19" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F6E5A" stop-opacity="1"/><stop offset="1" stop-color="#0E3028" stop-opacity="1"/></linearGradient><linearGradient id="lg20" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#993D6A" stop-opacity="1"/><stop offset="1" stop-color="#3A1430" stop-opacity="1"/></linearGradient><linearGradient id="lg21" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A3D8F" stop-opacity="1"/><stop offset="1" stop-color="#24133D" stop-opacity="1"/></linearGradient><linearGradient id="lg22" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A4A5E" stop-opacity="1"/><stop offset="1" stop-color="#161E2A" stop-opacity="1"/></linearGradient><linearGradient id="lg23" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B5632A" stop-opacity="1"/><stop offset="1" stop-color="#4A2110" stop-opacity="1"/></linearGradient><linearGradient id="lg24" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27407A" stop-opacity="1"/><stop offset="1" stop-color="#101C3D" stop-opacity="1"/></linearGradient><linearGradient id="lg25" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B6C99" stop-opacity="1"/><stop offset="1" stop-color="#0F2B45" stop-opacity="1"/></linearGradient><linearGradient id="lg26" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8A2F3B" stop-opacity="1"/><stop offset="1" stop-color="#3A1220" stop-opacity="1"/></linearGradient><linearGradient id="lg27" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4D5A2A" stop-opacity="1"/><stop offset="1" stop-color="#1E2610" stop-opacity="1"/></linearGradient><linearGradient id="lg28" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F6E5A" stop-opacity="1"/><stop offset="1" stop-color="#0E3028" stop-opacity="1"/></linearGradient><linearGradient id="lg29" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#993D6A" stop-opacity="1"/><stop offset="1" stop-color="#3A1430" stop-opacity="1"/></linearGradient><linearGradient id="lg30" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A3D8F" stop-opacity="1"/><stop offset="1" stop-color="#24133D" stop-opacity="1"/></linearGradient><linearGradient id="lg31" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A4A5E" stop-opacity="1"/><stop offset="1" stop-color="#161E2A" stop-opacity="1"/></linearGradient><linearGradient id="lg32" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B5632A" stop-opacity="1"/><stop offset="1" stop-color="#4A2110" stop-opacity="1"/></linearGradient><linearGradient id="lg33" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27407A" stop-opacity="1"/><stop offset="1" stop-color="#101C3D" stop-opacity="1"/></linearGradient><linearGradient id="lg34" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#993D6A" stop-opacity="1"/><stop offset="1" stop-color="#3A1430" stop-opacity="1"/></linearGradient><linearGradient id="lg35" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A3D8F" stop-opacity="1"/><stop offset="1" stop-color="#24133D" stop-opacity="1"/></linearGradient><linearGradient id="lg36" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A4A5E" stop-opacity="1"/><stop offset="1" stop-color="#161E2A" stop-opacity="1"/></linearGradient><linearGradient id="lg37" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B5632A" stop-opacity="1"/><stop offset="1" stop-color="#4A2110" stop-opacity="1"/></linearGradient><linearGradient id="lg38" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111218" stop-opacity="0.0"/><stop offset="0.45" stop-color="#111218" stop-opacity="0.9"/><stop offset="1" stop-color="#111218" stop-opacity="0.96"/></linearGradient></defs>
+<desc>Genres &gt; Shooter. Sub-categories are tiles in the same grid, followed by the games of this level.</desc>
+<defs><radialGradient id="rg1" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#8A2F3B" stop-opacity="0.378"/><stop offset="1" stop-color="#8A2F3B" stop-opacity="0.0"/></radialGradient><radialGradient id="rg2" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#3A1220" stop-opacity="0.49500000000000005"/><stop offset="1" stop-color="#3A1220" stop-opacity="0.0"/></radialGradient><radialGradient id="rg3" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#F2D9A0" stop-opacity="0.09000000000000001"/><stop offset="1" stop-color="#F2D9A0" stop-opacity="0.0"/></radialGradient><linearGradient id="lg4" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111218" stop-opacity="0.75"/><stop offset="1" stop-color="#111218" stop-opacity="0.0"/></linearGradient><linearGradient id="lg5" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34384A" stop-opacity="1"/><stop offset="1" stop-color="#23263A" stop-opacity="1"/></linearGradient><linearGradient id="lg6" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27407A" stop-opacity="1"/><stop offset="1" stop-color="#101C3D" stop-opacity="1"/></linearGradient><linearGradient id="lg7" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B6C99" stop-opacity="1"/><stop offset="1" stop-color="#0F2B45" stop-opacity="1"/></linearGradient><linearGradient id="lg8" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8A2F3B" stop-opacity="1"/><stop offset="1" stop-color="#3A1220" stop-opacity="1"/></linearGradient><linearGradient id="lg9" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4D5A2A" stop-opacity="1"/><stop offset="1" stop-color="#1E2610" stop-opacity="1"/></linearGradient><linearGradient id="lg10" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F6E5A" stop-opacity="1"/><stop offset="1" stop-color="#0E3028" stop-opacity="1"/></linearGradient><linearGradient id="lg11" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#993D6A" stop-opacity="1"/><stop offset="1" stop-color="#3A1430" stop-opacity="1"/></linearGradient><linearGradient id="lg12" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A3D8F" stop-opacity="1"/><stop offset="1" stop-color="#24133D" stop-opacity="1"/></linearGradient><linearGradient id="lg13" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A4A5E" stop-opacity="1"/><stop offset="1" stop-color="#161E2A" stop-opacity="1"/></linearGradient><linearGradient id="lg14" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B5632A" stop-opacity="1"/><stop offset="1" stop-color="#4A2110" stop-opacity="1"/></linearGradient><linearGradient id="lg15" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27407A" stop-opacity="1"/><stop offset="1" stop-color="#101C3D" stop-opacity="1"/></linearGradient><linearGradient id="lg16" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B6C99" stop-opacity="1"/><stop offset="1" stop-color="#0F2B45" stop-opacity="1"/></linearGradient><linearGradient id="lg17" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8A2F3B" stop-opacity="1"/><stop offset="1" stop-color="#3A1220" stop-opacity="1"/></linearGradient><linearGradient id="lg18" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4D5A2A" stop-opacity="1"/><stop offset="1" stop-color="#1E2610" stop-opacity="1"/></linearGradient><linearGradient id="lg19" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F6E5A" stop-opacity="1"/><stop offset="1" stop-color="#0E3028" stop-opacity="1"/></linearGradient><linearGradient id="lg20" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#993D6A" stop-opacity="1"/><stop offset="1" stop-color="#3A1430" stop-opacity="1"/></linearGradient><linearGradient id="lg21" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A3D8F" stop-opacity="1"/><stop offset="1" stop-color="#24133D" stop-opacity="1"/></linearGradient><linearGradient id="lg22" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F6E5A" stop-opacity="1"/><stop offset="1" stop-color="#0E3028" stop-opacity="1"/></linearGradient><linearGradient id="lg23" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#993D6A" stop-opacity="1"/><stop offset="1" stop-color="#3A1430" stop-opacity="1"/></linearGradient><linearGradient id="lg24" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A3D8F" stop-opacity="1"/><stop offset="1" stop-color="#24133D" stop-opacity="1"/></linearGradient><linearGradient id="lg25" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A4A5E" stop-opacity="1"/><stop offset="1" stop-color="#161E2A" stop-opacity="1"/></linearGradient><linearGradient id="lg26" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B5632A" stop-opacity="1"/><stop offset="1" stop-color="#4A2110" stop-opacity="1"/></linearGradient><linearGradient id="lg27" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27407A" stop-opacity="1"/><stop offset="1" stop-color="#101C3D" stop-opacity="1"/></linearGradient><linearGradient id="lg28" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2B6C99" stop-opacity="1"/><stop offset="1" stop-color="#0F2B45" stop-opacity="1"/></linearGradient><linearGradient id="lg29" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8A2F3B" stop-opacity="1"/><stop offset="1" stop-color="#3A1220" stop-opacity="1"/></linearGradient><linearGradient id="lg30" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4D5A2A" stop-opacity="1"/><stop offset="1" stop-color="#1E2610" stop-opacity="1"/></linearGradient><linearGradient id="lg31" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1F6E5A" stop-opacity="1"/><stop offset="1" stop-color="#0E3028" stop-opacity="1"/></linearGradient><linearGradient id="lg32" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#993D6A" stop-opacity="1"/><stop offset="1" stop-color="#3A1430" stop-opacity="1"/></linearGradient><linearGradient id="lg33" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A3D8F" stop-opacity="1"/><stop offset="1" stop-color="#24133D" stop-opacity="1"/></linearGradient><linearGradient id="lg34" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A4A5E" stop-opacity="1"/><stop offset="1" stop-color="#161E2A" stop-opacity="1"/></linearGradient><linearGradient id="lg35" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B5632A" stop-opacity="1"/><stop offset="1" stop-color="#4A2110" stop-opacity="1"/></linearGradient><linearGradient id="lg36" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#27407A" stop-opacity="1"/><stop offset="1" stop-color="#101C3D" stop-opacity="1"/></linearGradient><linearGradient id="lg37" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#993D6A" stop-opacity="1"/><stop offset="1" stop-color="#3A1430" stop-opacity="1"/></linearGradient><linearGradient id="lg38" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6A3D8F" stop-opacity="1"/><stop offset="1" stop-color="#24133D" stop-opacity="1"/></linearGradient><linearGradient id="lg39" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A4A5E" stop-opacity="1"/><stop offset="1" stop-color="#161E2A" stop-opacity="1"/></linearGradient><linearGradient id="lg40" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B5632A" stop-opacity="1"/><stop offset="1" stop-color="#4A2110" stop-opacity="1"/></linearGradient><linearGradient id="lg41" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111218" stop-opacity="0.0"/><stop offset="0.45" stop-color="#111218" stop-opacity="0.9"/><stop offset="1" stop-color="#111218" stop-opacity="0.96"/></linearGradient></defs>
 <rect x="0.0" y="0.0" width="1920.0" height="1080.0" fill="#111218"/>
 <ellipse cx="520.0" cy="330.0" rx="900.0" ry="620.0" fill="url(#rg1)"/>
 <ellipse cx="1500.0" cy="760.0" rx="820.0" ry="600.0" fill="url(#rg2)"/>
@@ -20,72 +20,81 @@
 <rect x="329.2" y="228.5" width="253.6" height="313.0" rx="14" fill="#BC809E" opacity="0.06"/>
 <rect x="333.2" y="232.5" width="245.6" height="305.0" rx="10" fill="#BC809E" opacity="0.06"/>
 <rect x="96.0" y="250.0" width="216.0" height="270.0" rx="6" fill="#1C1E28"/>
-<rect x="96.0" y="250.0" width="216.0" height="196.0" rx="6" fill="url(#lg5)"/>
-<rect x="138.0" y="282.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
-<rect x="186.0" y="282.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
-<rect x="234.0" y="282.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
-<rect x="138.0" y="330.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
-<rect x="186.0" y="330.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
-<rect x="234.0" y="330.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
-<rect x="138.0" y="378.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
-<rect x="186.0" y="378.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
-<rect x="234.0" y="378.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
-<text x="110.0" y="477.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB">All Action</text>
-<text x="110.0" y="507.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">523 games</text>
+<rect x="96.0" y="250.0" width="216.0" height="176.0" rx="6" fill="url(#lg5)"/>
+<rect x="138.0" y="272.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
+<rect x="186.0" y="272.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
+<rect x="234.0" y="272.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
+<rect x="138.0" y="320.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
+<rect x="186.0" y="320.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
+<rect x="234.0" y="320.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
+<rect x="138.0" y="368.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
+<rect x="186.0" y="368.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
+<rect x="234.0" y="368.0" width="36.0" height="36.0" rx="4" fill="#A9ADBA" opacity="0.55"/>
+<text x="110.0" y="458.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB">All Shooter</text>
+<text x="110.0" y="486.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">670 games</text>
 <rect x="600.0" y="250.0" width="216.0" height="270.0" rx="6" fill="#1C1E28"/>
-<rect x="600.0" y="250.0" width="108.0" height="98.0" fill="url(#lg6)"/>
-<circle cx="667.0" cy="306.8" r="21.6" fill="#F0B24A" opacity="0.85"/>
-<rect x="708.0" y="250.0" width="108.0" height="98.0" fill="url(#lg7)"/>
-<circle cx="775.0" cy="306.8" r="21.6" fill="#E8E8E8" opacity="0.85"/>
-<rect x="600.0" y="348.0" width="108.0" height="98.0" fill="url(#lg8)"/>
-<circle cx="667.0" cy="404.8" r="21.6" fill="#F2D9A0" opacity="0.85"/>
-<rect x="708.0" y="348.0" width="108.0" height="98.0" fill="url(#lg9)"/>
-<circle cx="775.0" cy="404.8" r="21.6" fill="#E0C060" opacity="0.85"/>
-<path d="M708.0 250.0 L708.0 446.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M600.0 348.0 L816.0 348.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="614.0" y="477.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB">Shoot 'em up</text>
-<text x="614.0" y="507.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">187 games</text>
+<rect x="600.0" y="250.0" width="108.0" height="88.0" fill="url(#lg6)"/>
+<circle cx="667.0" cy="301.0" r="21.6" fill="#F0B24A" opacity="0.85"/>
+<rect x="708.0" y="250.0" width="108.0" height="88.0" fill="url(#lg7)"/>
+<circle cx="775.0" cy="301.0" r="21.6" fill="#E8E8E8" opacity="0.85"/>
+<rect x="600.0" y="338.0" width="108.0" height="88.0" fill="url(#lg8)"/>
+<circle cx="667.0" cy="389.0" r="21.6" fill="#F2D9A0" opacity="0.85"/>
+<rect x="708.0" y="338.0" width="108.0" height="88.0" fill="url(#lg9)"/>
+<circle cx="775.0" cy="389.0" r="21.6" fill="#E0C060" opacity="0.85"/>
+<path d="M708.0 250.0 L708.0 426.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M600.0 338.0 L816.0 338.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="614.0" y="458.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB">Run and gun</text>
+<text x="614.0" y="486.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">115 games</text>
 <rect x="852.0" y="250.0" width="216.0" height="270.0" rx="6" fill="#1C1E28"/>
-<rect x="852.0" y="250.0" width="108.0" height="98.0" fill="url(#lg10)"/>
-<circle cx="919.0" cy="306.8" r="21.6" fill="#E9D36A" opacity="0.85"/>
-<rect x="960.0" y="250.0" width="108.0" height="98.0" fill="url(#lg11)"/>
-<circle cx="1027.0" cy="306.8" r="21.6" fill="#9FD8E8" opacity="0.85"/>
-<rect x="852.0" y="348.0" width="108.0" height="98.0" fill="url(#lg12)"/>
-<circle cx="919.0" cy="404.8" r="21.6" fill="#F08A5D" opacity="0.85"/>
-<rect x="960.0" y="348.0" width="108.0" height="98.0" fill="url(#lg13)"/>
-<circle cx="1027.0" cy="404.8" r="21.6" fill="#E57C4A" opacity="0.85"/>
-<path d="M960.0 250.0 L960.0 446.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M852.0 348.0 L1068.0 348.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="866.0" y="477.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB">Beat 'em up</text>
-<text x="866.0" y="507.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">64 games</text>
+<rect x="852.0" y="250.0" width="108.0" height="88.0" fill="url(#lg10)"/>
+<circle cx="919.0" cy="301.0" r="21.6" fill="#E9D36A" opacity="0.85"/>
+<rect x="960.0" y="250.0" width="108.0" height="88.0" fill="url(#lg11)"/>
+<circle cx="1027.0" cy="301.0" r="21.6" fill="#9FD8E8" opacity="0.85"/>
+<rect x="852.0" y="338.0" width="108.0" height="88.0" fill="url(#lg12)"/>
+<circle cx="919.0" cy="389.0" r="21.6" fill="#F08A5D" opacity="0.85"/>
+<rect x="960.0" y="338.0" width="108.0" height="88.0" fill="url(#lg13)"/>
+<circle cx="1027.0" cy="389.0" r="21.6" fill="#E57C4A" opacity="0.85"/>
+<path d="M960.0 250.0 L960.0 426.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M852.0 338.0 L1068.0 338.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="866.0" y="458.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB">Top-down and</text>
+<text x="866.0" y="486.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB">isometric</text>
+<text x="866.0" y="514.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">230 games</text>
 <rect x="1104.0" y="250.0" width="216.0" height="270.0" rx="6" fill="#1C1E28"/>
-<rect x="1104.0" y="250.0" width="108.0" height="98.0" fill="url(#lg14)"/>
-<circle cx="1171.0" cy="306.8" r="21.6" fill="#F6E3B4" opacity="0.85"/>
-<rect x="1212.0" y="250.0" width="108.0" height="98.0" fill="url(#lg15)"/>
-<circle cx="1279.0" cy="306.8" r="21.6" fill="#F0B24A" opacity="0.85"/>
-<rect x="1104.0" y="348.0" width="108.0" height="98.0" fill="url(#lg16)"/>
-<circle cx="1171.0" cy="404.8" r="21.6" fill="#E8E8E8" opacity="0.85"/>
-<rect x="1212.0" y="348.0" width="108.0" height="98.0" fill="url(#lg17)"/>
-<circle cx="1279.0" cy="404.8" r="21.6" fill="#F2D9A0" opacity="0.85"/>
-<path d="M1212.0 250.0 L1212.0 446.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M1104.0 348.0 L1320.0 348.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="1118.0" y="477.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB">Run and gun</text>
-<text x="1118.0" y="507.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">41 games</text>
-<rect x="1356.0" y="250.0" width="216.0" height="270.0" rx="6" fill="url(#lg18)"/>
-<circle cx="1511.5" cy="368.8" r="21.6" fill="#E0C060" opacity="0.95"/>
-<polygon points="1364.6,493.0 1433.8,385.0 1498.6,493.0" fill="#E0C060" opacity="0.55"/>
-<polygon points="1433.8,493.0 1502.9,412.0 1563.4,493.0" fill="#000000" opacity="0.45"/>
-<text x="1372.0" y="296.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">IRON</text>
-<text x="1372.0" y="330.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">COMET</text>
-<rect x="1356.5" y="250.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
-<rect x="1608.0" y="250.0" width="216.0" height="270.0" rx="6" fill="url(#lg19)"/>
+<rect x="1104.0" y="250.0" width="108.0" height="88.0" fill="url(#lg14)"/>
+<circle cx="1171.0" cy="301.0" r="21.6" fill="#F6E3B4" opacity="0.85"/>
+<rect x="1212.0" y="250.0" width="108.0" height="88.0" fill="url(#lg15)"/>
+<circle cx="1279.0" cy="301.0" r="21.6" fill="#F0B24A" opacity="0.85"/>
+<rect x="1104.0" y="338.0" width="108.0" height="88.0" fill="url(#lg16)"/>
+<circle cx="1171.0" cy="389.0" r="21.6" fill="#E8E8E8" opacity="0.85"/>
+<rect x="1212.0" y="338.0" width="108.0" height="88.0" fill="url(#lg17)"/>
+<circle cx="1279.0" cy="389.0" r="21.6" fill="#F2D9A0" opacity="0.85"/>
+<path d="M1212.0 250.0 L1212.0 426.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1104.0 338.0 L1320.0 338.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1118.0" y="458.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB">First-person</text>
+<text x="1118.0" y="486.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB">and 3D</text>
+<text x="1118.0" y="514.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">60 games</text>
+<rect x="1356.0" y="250.0" width="216.0" height="270.0" rx="6" fill="#1C1E28"/>
+<rect x="1356.0" y="250.0" width="108.0" height="88.0" fill="url(#lg18)"/>
+<circle cx="1423.0" cy="301.0" r="21.6" fill="#E0C060" opacity="0.85"/>
+<rect x="1464.0" y="250.0" width="108.0" height="88.0" fill="url(#lg19)"/>
+<circle cx="1531.0" cy="301.0" r="21.6" fill="#E9D36A" opacity="0.85"/>
+<rect x="1356.0" y="338.0" width="108.0" height="88.0" fill="url(#lg20)"/>
+<circle cx="1423.0" cy="389.0" r="21.6" fill="#9FD8E8" opacity="0.85"/>
+<rect x="1464.0" y="338.0" width="108.0" height="88.0" fill="url(#lg21)"/>
+<circle cx="1531.0" cy="389.0" r="21.6" fill="#F08A5D" opacity="0.85"/>
+<path d="M1464.0 250.0 L1464.0 426.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1356.0 338.0 L1572.0 338.0" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1370.0" y="458.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB">Gallery and</text>
+<text x="1370.0" y="486.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="600" fill="#EBEBEB">target</text>
+<text x="1370.0" y="514.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">30 games</text>
+<rect x="1608.0" y="250.0" width="216.0" height="270.0" rx="6" fill="url(#lg22)"/>
 <circle cx="1763.5" cy="368.8" r="21.6" fill="#E9D36A" opacity="0.95"/>
 <polygon points="1616.6,493.0 1685.8,385.0 1750.6,493.0" fill="#E9D36A" opacity="0.55"/>
 <polygon points="1685.8,493.0 1754.9,412.0 1815.4,493.0" fill="#000000" opacity="0.45"/>
 <text x="1624.0" y="296.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">LOST</text>
 <text x="1624.0" y="330.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">LAGOON</text>
 <rect x="1608.5" y="250.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
-<rect x="96.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg20)"/>
+<rect x="96.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg23)"/>
 <circle cx="225.6" cy="731.4" r="58.3" fill="#9FD8E8" opacity="0.92"/>
 <circle cx="208.3" cy="715.2" r="58.3" fill="#993D6A" opacity="0.35"/>
 <circle cx="143.5" cy="688.2" r="7.6" fill="#FFFFFF" opacity="0.85"/>
@@ -93,7 +102,7 @@
 <text x="112.0" y="610.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">NIGHT</text>
 <text x="112.0" y="644.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">CIRCUIT</text>
 <rect x="96.5" y="564.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
-<rect x="348.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg21)"/>
+<rect x="348.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg24)"/>
 <rect x="386.9" y="715.2" width="138.2" height="91.8" fill="#000000" opacity="0.45"/>
 <rect x="386.9" y="688.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
 <rect x="438.7" y="688.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
@@ -102,33 +111,33 @@
 <text x="364.0" y="610.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">SOLAR</text>
 <text x="364.0" y="644.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">SAILS</text>
 <rect x="348.5" y="564.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
-<circle cx="536.0" cy="592.0" r="20.0" fill="#111218" opacity="0.88"/>
-<circle cx="529.3" cy="592.9" r="5.7" fill="#EBEBEB"/>
-<circle cx="536.0" cy="588.1" r="7.6" fill="#EBEBEB"/>
-<circle cx="542.6" cy="593.4" r="5.2" fill="#EBEBEB"/>
-<rect x="529.3" y="590.0" width="13.3" height="8.5" fill="#EBEBEB"/>
-<rect x="600.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg22)"/>
+<rect x="600.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg25)"/>
 <polygon points="617.3,807.0 682.1,677.4 712.3,677.4 647.5,807.0" fill="#E57C4A" opacity="0.90"/>
 <polygon points="664.8,807.0 729.6,677.4 759.8,677.4 695.0,807.0" fill="#E57C4A" opacity="0.60"/>
 <polygon points="712.3,807.0 777.1,677.4 807.4,677.4 742.6,807.0" fill="#E57C4A" opacity="0.35"/>
 <text x="616.0" y="610.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">MEGA</text>
 <text x="616.0" y="644.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">MARBLE</text>
 <rect x="600.5" y="564.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
-<rect x="852.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg23)"/>
+<circle cx="788.0" cy="592.0" r="20.0" fill="#111218" opacity="0.88"/>
+<circle cx="781.3" cy="592.9" r="5.7" fill="#EBEBEB"/>
+<circle cx="788.0" cy="588.1" r="7.6" fill="#EBEBEB"/>
+<circle cx="794.6" cy="593.4" r="5.2" fill="#EBEBEB"/>
+<rect x="781.3" y="590.0" width="13.3" height="8.5" fill="#EBEBEB"/>
+<rect x="852.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg26)"/>
 <polygon points="869.3,807.0 934.1,677.4 964.3,677.4 899.5,807.0" fill="#F6E3B4" opacity="0.90"/>
 <polygon points="916.8,807.0 981.6,677.4 1011.8,677.4 947.0,807.0" fill="#F6E3B4" opacity="0.60"/>
 <polygon points="964.3,807.0 1029.1,677.4 1059.4,677.4 994.6,807.0" fill="#F6E3B4" opacity="0.35"/>
 <text x="868.0" y="610.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">DUNE</text>
 <text x="868.0" y="644.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">RALLY</text>
 <rect x="852.5" y="564.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
-<rect x="1104.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg24)"/>
+<rect x="1104.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg27)"/>
 <circle cx="1259.5" cy="682.8" r="21.6" fill="#F0B24A" opacity="0.95"/>
 <polygon points="1112.6,807.0 1181.8,699.0 1246.6,807.0" fill="#F0B24A" opacity="0.55"/>
 <polygon points="1181.8,807.0 1250.9,726.0 1311.4,807.0" fill="#000000" opacity="0.45"/>
 <text x="1120.0" y="610.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">ROBO</text>
 <text x="1120.0" y="644.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">RESCUE</text>
 <rect x="1104.5" y="564.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
-<rect x="1356.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg25)"/>
+<rect x="1356.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg28)"/>
 <circle cx="1485.6" cy="731.4" r="58.3" fill="#E8E8E8" opacity="0.92"/>
 <circle cx="1468.3" cy="715.2" r="58.3" fill="#2B6C99" opacity="0.35"/>
 <circle cx="1403.5" cy="688.2" r="7.6" fill="#FFFFFF" opacity="0.85"/>
@@ -141,7 +150,7 @@
 <circle cx="1544.0" cy="588.1" r="7.6" fill="#EBEBEB"/>
 <circle cx="1550.6" cy="593.4" r="5.2" fill="#EBEBEB"/>
 <rect x="1537.3" y="590.0" width="13.3" height="8.5" fill="#EBEBEB"/>
-<rect x="1608.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg26)"/>
+<rect x="1608.0" y="564.0" width="216.0" height="270.0" rx="6" fill="url(#lg29)"/>
 <rect x="1646.9" y="715.2" width="138.2" height="91.8" fill="#000000" opacity="0.45"/>
 <rect x="1646.9" y="688.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
 <rect x="1698.7" y="688.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
@@ -150,7 +159,7 @@
 <text x="1624.0" y="610.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">SKY</text>
 <text x="1624.0" y="644.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">BARONS</text>
 <rect x="1608.5" y="564.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
-<rect x="96.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg27)"/>
+<rect x="96.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg30)"/>
 <rect x="134.9" y="1029.2" width="138.2" height="91.8" fill="#000000" opacity="0.45"/>
 <rect x="134.9" y="1002.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
 <rect x="186.7" y="1002.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
@@ -159,7 +168,7 @@
 <text x="112.0" y="924.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">FROST</text>
 <text x="112.0" y="958.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">KEEP</text>
 <rect x="96.5" y="878.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
-<rect x="348.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg28)"/>
+<rect x="348.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg31)"/>
 <polygon points="365.3,1121.0 430.1,991.4 460.3,991.4 395.5,1121.0" fill="#E9D36A" opacity="0.90"/>
 <polygon points="412.8,1121.0 477.6,991.4 507.8,991.4 443.0,1121.0" fill="#E9D36A" opacity="0.60"/>
 <polygon points="460.3,1121.0 525.1,991.4 555.4,991.4 490.6,1121.0" fill="#E9D36A" opacity="0.35"/>
@@ -171,14 +180,14 @@
 <circle cx="536.0" cy="902.1" r="7.6" fill="#EBEBEB"/>
 <circle cx="542.6" cy="907.4" r="5.2" fill="#EBEBEB"/>
 <rect x="529.3" y="904.0" width="13.3" height="8.5" fill="#EBEBEB"/>
-<rect x="600.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg29)"/>
+<rect x="600.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg32)"/>
 <circle cx="755.5" cy="996.8" r="21.6" fill="#9FD8E8" opacity="0.95"/>
 <polygon points="608.6,1121.0 677.8,1013.0 742.6,1121.0" fill="#9FD8E8" opacity="0.55"/>
 <polygon points="677.8,1121.0 746.9,1040.0 807.4,1121.0" fill="#000000" opacity="0.45"/>
 <text x="616.0" y="924.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">QUASAR</text>
 <text x="616.0" y="958.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">QUEST</text>
 <rect x="600.5" y="878.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
-<rect x="852.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg30)"/>
+<rect x="852.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg33)"/>
 <circle cx="981.6" cy="1045.4" r="58.3" fill="#F08A5D" opacity="0.92"/>
 <circle cx="964.3" cy="1029.2" r="58.3" fill="#6A3D8F" opacity="0.35"/>
 <circle cx="899.5" cy="1002.2" r="7.6" fill="#FFFFFF" opacity="0.85"/>
@@ -186,7 +195,7 @@
 <text x="868.0" y="924.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">TINY</text>
 <text x="868.0" y="958.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">TANKS</text>
 <rect x="852.5" y="878.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
-<rect x="1104.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg31)"/>
+<rect x="1104.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg34)"/>
 <circle cx="1233.6" cy="1045.4" r="58.3" fill="#E57C4A" opacity="0.92"/>
 <circle cx="1216.3" cy="1029.2" r="58.3" fill="#3A4A5E" opacity="0.35"/>
 <circle cx="1151.5" cy="1002.2" r="7.6" fill="#FFFFFF" opacity="0.85"/>
@@ -194,7 +203,7 @@
 <text x="1120.0" y="924.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">VECTOR</text>
 <text x="1120.0" y="958.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">VALLEY</text>
 <rect x="1104.5" y="878.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
-<rect x="1356.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg32)"/>
+<rect x="1356.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg35)"/>
 <rect x="1394.9" y="1029.2" width="138.2" height="91.8" fill="#000000" opacity="0.45"/>
 <rect x="1394.9" y="1002.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
 <rect x="1446.7" y="1002.2" width="34.6" height="32.4" fill="#000000" opacity="0.45"/>
@@ -208,7 +217,7 @@
 <circle cx="1544.0" cy="902.1" r="7.6" fill="#EBEBEB"/>
 <circle cx="1550.6" cy="907.4" r="5.2" fill="#EBEBEB"/>
 <rect x="1537.3" y="904.0" width="13.3" height="8.5" fill="#EBEBEB"/>
-<rect x="1608.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg33)"/>
+<rect x="1608.0" y="878.0" width="216.0" height="270.0" rx="6" fill="url(#lg36)"/>
 <polygon points="1625.3,1121.0 1690.1,991.4 1720.3,991.4 1655.5,1121.0" fill="#F0B24A" opacity="0.90"/>
 <polygon points="1672.8,1121.0 1737.6,991.4 1767.8,991.4 1703.0,1121.0" fill="#F0B24A" opacity="0.60"/>
 <polygon points="1720.3,1121.0 1785.1,991.4 1815.4,991.4 1750.6,1121.0" fill="#F0B24A" opacity="0.35"/>
@@ -216,24 +225,24 @@
 <text x="1624.0" y="958.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="34.0" font-weight="700" fill="#FFFFFF">CASTLE</text>
 <rect x="1608.5" y="878.5" width="215.0" height="269.0" rx="6" fill="none" opacity="0.10" stroke="#FFFFFF" stroke-width="1"/>
 <rect x="337.2" y="236.5" width="237.6" height="297.0" rx="6" fill="#1C1E28"/>
-<rect x="337.2" y="236.5" width="118.8" height="107.8" fill="url(#lg34)"/>
-<circle cx="410.9" cy="299.0" r="23.8" fill="#9FD8E8" opacity="0.85"/>
-<rect x="456.0" y="236.5" width="118.8" height="107.8" fill="url(#lg35)"/>
-<circle cx="529.7" cy="299.0" r="23.8" fill="#F08A5D" opacity="0.85"/>
-<rect x="337.2" y="344.3" width="118.8" height="107.8" fill="url(#lg36)"/>
-<circle cx="410.9" cy="406.8" r="23.8" fill="#E57C4A" opacity="0.85"/>
-<rect x="456.0" y="344.3" width="118.8" height="107.8" fill="url(#lg37)"/>
-<circle cx="529.7" cy="406.8" r="23.8" fill="#F6E3B4" opacity="0.85"/>
-<path d="M456.0 236.5 L456.0 452.1" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M337.2 344.3 L574.8 344.3" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="352.6" y="486.2" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.4" font-weight="600" fill="#EBEBEB">Platform</text>
-<text x="352.6" y="519.2" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.4" font-weight="400" fill="#A9ADBA">214 games</text>
+<rect x="337.2" y="236.5" width="118.8" height="96.8" fill="url(#lg37)"/>
+<circle cx="410.9" cy="292.6" r="23.8" fill="#9FD8E8" opacity="0.85"/>
+<rect x="456.0" y="236.5" width="118.8" height="96.8" fill="url(#lg38)"/>
+<circle cx="529.7" cy="292.6" r="23.8" fill="#F08A5D" opacity="0.85"/>
+<rect x="337.2" y="333.3" width="118.8" height="96.8" fill="url(#lg39)"/>
+<circle cx="410.9" cy="389.4" r="23.8" fill="#E57C4A" opacity="0.85"/>
+<rect x="456.0" y="333.3" width="118.8" height="96.8" fill="url(#lg40)"/>
+<circle cx="529.7" cy="389.4" r="23.8" fill="#F6E3B4" opacity="0.85"/>
+<path d="M456.0 236.5 L456.0 430.1" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M337.2 333.3 L574.8 333.3" fill="none" stroke="#1C1E28" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="352.6" y="465.3" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.4" font-weight="600" fill="#EBEBEB">Shoot 'em up</text>
+<text x="352.6" y="496.1" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.4" font-weight="400" fill="#A9ADBA">235 games</text>
 <rect x="331.2" y="230.5" width="249.6" height="309.0" rx="11" fill="none" stroke="#EBEBEB" stroke-width="4"/>
-<rect x="0.0" y="930.0" width="1920.0" height="150.0" fill="url(#lg38)"/>
+<rect x="0.0" y="930.0" width="1920.0" height="150.0" fill="url(#lg41)"/>
 <path d="M96.0 77.0 L124.0 77.0" fill="none" stroke="#EBEBEB" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M96.0 86.0 L124.0 86.0" fill="none" stroke="#EBEBEB" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M96.0 95.0 L124.0 95.0" fill="none" stroke="#EBEBEB" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="144.0" y="95.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="600" fill="#EBEBEB">Genres  ›  Action</text>
+<text x="144.0" y="95.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="600" fill="#EBEBEB">Genres  ›  Shooter</text>
 <circle cx="1792.0" cy="75.0" r="3.6" fill="#EBEBEB"/>
 <circle cx="1792.0" cy="86.0" r="3.6" fill="#EBEBEB"/>
 <circle cx="1792.0" cy="97.0" r="3.6" fill="#EBEBEB"/>
@@ -252,9 +261,9 @@
 <rect x="1202.0" y="62.0" width="260.0" height="48.0" rx="24.0" fill="#EB8A1E"/>
 <text x="1136.0" y="95.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="600" fill="#A9ADBA" text-anchor="middle">Local</text>
 <text x="1332.0" y="95.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="600" fill="#111218" text-anchor="middle">Local + Online</text>
-<text x="96.0" y="182.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="52.0" font-weight="600" fill="#EBEBEB">Platform</text>
-<text x="96.0" y="222.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA">214 games · 3 sub-genres</text>
-<text x="1824.0" y="222.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA" text-anchor="end">523 games in Action</text>
+<text x="96.0" y="182.0" font-family="'Barlow Condensed','Arial Narrow','Roboto Condensed',sans-serif" font-size="52.0" font-weight="600" fill="#EBEBEB">Shoot 'em up</text>
+<text x="96.0" y="222.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA">235 games · 3 sub-genres</text>
+<text x="1824.0" y="222.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="26.0" font-weight="400" fill="#A9ADBA" text-anchor="end">670 games in Shooter</text>
 <circle cx="112.0" cy="1018.0" r="15.0" fill="none" stroke="#A9ADBA" stroke-width="2.5"/>
 <text x="112.0" y="1025.5" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="21.0" font-weight="600" fill="#A9ADBA" text-anchor="middle">A</text>
 <text x="138.0" y="1026.0" font-family="Inter,'Helvetica Neue',Arial,sans-serif" font-size="24.0" font-weight="400" fill="#A9ADBA">Open</text>
