@@ -1,6 +1,7 @@
 #include "cli.h"
 
 #include "base/clock.h"
+#include "base/date.h"
 #include "logic/launcher.h"
 
 #include <stdlib.h>
@@ -187,19 +188,12 @@ static int cli_list(const char *folder, FILE *out)
         fprintf(out, "Not enough memory for the game list.\n");
         return 20;
     }
-    /* The Amiga's clock starts on 1978-01-01; days to a date as in Howard Hinnant's civil_from_days. */
-    uint32_t days = catalog.created / 86400 + 2922 + 719468;
-    uint32_t era = days / 146097, day_of_era = days % 146097;
-    uint32_t year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
-    uint32_t day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    uint32_t month = (5 * day_of_year + 2) / 153, day = day_of_year - (153 * month + 2) / 5 + 1;
-    month = month < 10 ? month + 3 : month - 9;
-    fprintf(out, "Game list %d.%d of %04lu-%02lu-%02lu %02lu:%02lu: %lu games, %lu launch records, %lu trees, "
-        "%lu categories, %lu tiles, %lu covers\n", catalog.major, catalog.minor,
-        (unsigned long)(era * 400 + year_of_era + (month <= 2)), (unsigned long)month, (unsigned long)day,
-        (unsigned long)(catalog.created % 86400 / 3600), (unsigned long)(catalog.created % 3600 / 60),
-        (unsigned long)catalog.game_count, (unsigned long)catalog.launch_count, (unsigned long)catalog.tree_count,
-        (unsigned long)catalog.category_count, (unsigned long)catalog.tile_slots, (unsigned long)catalog.cover_slots);
+    Date created = date_from_amiga(catalog.created);
+    fprintf(out, "Game list %d.%d of %04u-%02u-%02u %02u:%02u: %lu games, %lu launch records, %lu trees, "
+        "%lu categories, %lu tiles, %lu covers\n", catalog.major, catalog.minor, created.year, created.month,
+        created.day, created.hour, created.minute, (unsigned long)catalog.game_count,
+        (unsigned long)catalog.launch_count, (unsigned long)catalog.tree_count, (unsigned long)catalog.category_count,
+        (unsigned long)catalog.tile_slots, (unsigned long)catalog.cover_slots);
     if (catalog.bad_references)
         fprintf(out, "%lu references pointed outside the catalog and were left out\n",
             (unsigned long)catalog.bad_references);

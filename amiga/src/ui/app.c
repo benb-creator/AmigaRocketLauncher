@@ -1,5 +1,6 @@
 #include "ui/app.h"
 
+#include "base/clock.h"
 #include "base/file.h"
 
 #include <string.h>
@@ -75,6 +76,99 @@ void app_show_message(App *app, MessageKind kind, const char *details, uint32_t 
     app_set_page(app, &app->message.screen);
 }
 
+void app_show_details(App *app, uint32_t game)
+{
+    details_show(&app->details, app, game);
+    app_push(app, &app->details.screen);
+}
+
+void app_open_menu(App *app, uint32_t game)
+{
+    menu_open(&app->menu, app, game);
+}
+
+void app_toggle_favourite(App *app, uint32_t game)
+{
+    /* Saved at once: the THEA1200 is switched off, not quit. */
+    library_set_favourite(&app->library, game, !library_favourite(&app->library, game));
+    state_save(&app->state);
+}
+
+/* Opens fonts and screen, at start and after a game (3.3 step 7, 5.5); false when it can't, with
+   the user told and app->code set. */
+static bool app_take_back(App *app)
+{
+    char path[256];
+    FontError fonts = file_join(path, sizeof path, app->setup.folder, "ui") ? fonts_open(&app->fonts, app->mem, path)
+                                                                            : FONT_MISSING;
+    if (fonts != FONT_OK) {
+        log_add(&app->log, "fonts: %s", fonts == FONT_NO_MEMORY ? "not enough memory" : "missing or damaged in ui/");
+        log_save(&app->log, app->state_folder);
+        if (fonts == FONT_NO_MEMORY)
+            app->setup.alert("Not enough memory", "ARL needs 4 MB of free memory.", "Quit to Workbench");
+        else
+            app->setup.alert("No game list on this stick", "Prepare the stick with ARL on a PC or Raspberry Pi.",
+                "Quit to Workbench");
+        app->code = 20;
+        return false;
+    }
+    DisplayError display = display_open(&app->display, app->mem, app->setup.displays, &app->log);
+    if (display != DISPLAY_OK) {
+        fonts_close(&app->fonts);
+        log_save(&app->log, app->state_folder);
+        if (display == DISPLAY_NO_MEMORY)
+            app->setup.alert("Not enough memory", "ARL needs 4 MB of free memory.", "Quit to Workbench");
+        else
+            fprintf(app->setup.console, "Amiga Rocket Launcher: no screen mode of 1280x720; the Workbench starts.\n");
+        app->code = display == DISPLAY_NO_MEMORY ? 20 : 10;
+        return false;
+    }
+    canvas_init(&app->canvas, app->display.pixels, app->display.width, app->display.height);
+    app->setup.input->kind->attach(app->setup.input, app->display.window);
+    return true;
+}
+
+/* Gives back what app_take_back took, and the pictures: before a game (3.3 step 5) and at the end. */
+static void app_give_back(App *app)
+{
+    details_give_back(&app->details, app->mem);
+    app->setup.input->kind->attach(app->setup.input, NULL);
+    display_close(&app->display);
+    fonts_close(&app->fonts);
+}
+
+/* What the launcher says (thea1200-frontend.md A, B06): the launch screen, then everything given
+   back while WHDLoad runs and taken back after it, with Details of the game complete. */
+static void app_heard(void *observer, int what, uint32_t game)
+{
+    App *app = observer;
+    (void)game;
+    if (what == LAUNCH_SHOW) {
+        launch_init(&app->launch, app, app->details.cover);
+        app_push(app, &app->launch.screen);
+        return;
+    }
+    if (what == LAUNCH_GIVE_BACK) {
+        log_save(&app->log, app->state_folder);
+        app_give_back(app);
+        return;
+    }
+    if (!app_take_back(app)) {
+        app_quit(app, app->code);
+        return;
+    }
+    app_pop(app);
+    input_reset(&app->input);
+    details_take_back(&app->details, app);
+    Screen *top = app_top(app);
+    Hint hints[HINTS];
+    hints_set(&app->hints, &app->ui, hints, top->kind->hints(top, hints));
+    app_redraw(app);
+    log_add(&app->log, "Details complete %lu ms after WHDLoad returned",
+        (unsigned long)(clock_ms() - app->launcher.returned));
+    log_save(&app->log, app->state_folder);
+}
+
 /* Opens catalog, state and library and shows the first page, or the message that says why not. */
 static void app_open_catalog(App *app)
 {
@@ -109,8 +203,22 @@ static void app_open_catalog(App *app)
     library_restore(&app->library);
     log_add(&app->log, "catalog: %lu games, %lu references left out; state %s", (unsigned long)app->catalog.game_count,
         (unsigned long)app->catalog.bad_references, app->state.fits ? "fits" : "of another catalog or none");
+    /* The stick is the parent of the ARL folder: "PROGDIR:" is "PROGDIR:/", "DH2:ARL" is "DH2:". */
+    const char *folder = app->setup.folder;
+    size_t length = strlen(folder), cut = length;
+    while (cut > 0 && folder[cut - 1] != '/' && folder[cut - 1] != ':')
+        cut--;
+    char stick[256];
+    snprintf(stick, sizeof stick, "%.*s%s", (int)cut, folder, cut == length ? "/" : "");
+    launcher_open(&app->launcher, &app->catalog, &app->library, &app->state, &app->runner, &app->log, stick,
+        "DEVS:Kickstarts");
+    listeners_add(&app->launcher.listeners, (Listener){app_heard, app});
     /* The Library page takes this place (B08). */
     app_show_message(app, MESSAGE_GAMES, NULL, app->catalog.game_count);
+    /* Where the user was: Details of a game, also after one that crashed the Amiga (3.3 step 3). */
+    Entry focus = app->library.count ? library_entry(&app->library, app->library.focus) : (Entry){0, ENTRY_ALL};
+    if (app->state.fits && app->state.session.screen == SCREEN_DETAILS && focus.kind == ENTRY_GAME)
+        app_show_details(app, focus.index);
 }
 
 /* Saves the session and closes what app_open_catalog opened. */
@@ -118,6 +226,15 @@ static void app_close_catalog(App *app)
 {
     if (app->library_open) {
         Session session = library_session(&app->library);
+        for (uint8_t i = 0; i < app->depth; i++) {
+            if (app->stack[i] == &app->details.screen) {
+                session.screen = SCREEN_DETAILS;
+                session.focused_category = NONE16;
+                session.focused_game = app->catalog.games[app->details.game].id;
+            }
+        }
+        details_close(&app->details, app->mem);
+        reader_close(&app->reader);
         state_set_session(&app->state, &session);
         state_save(&app->state);
         library_close(&app->library);
@@ -145,36 +262,10 @@ bool app_open(App *app, Mem *mem, const AppSetup *setup)
     log_init(&app->log);
     log_add(&app->log, "Amiga Rocket Launcher %s (%s)", ARL_VERSION, ARL_DATE);
     log_add(&app->log, "%s", setup->system);
-    char path[256];
-    if (!file_join(app->state_folder, sizeof app->state_folder, setup->folder, "state")
-        || !file_join(path, sizeof path, setup->folder, "ui"))
+    if (!file_join(app->state_folder, sizeof app->state_folder, setup->folder, "state") || !app_take_back(app))
         return false;
-    FontError fonts = fonts_open(&app->fonts, mem, path);
-    if (fonts != FONT_OK) {
-        log_add(&app->log, "fonts: %s", fonts == FONT_NO_MEMORY ? "not enough memory" : "missing or damaged in ui/");
-        log_save(&app->log, app->state_folder);
-        if (fonts == FONT_NO_MEMORY)
-            setup->alert("Not enough memory", "ARL needs 4 MB of free memory.", "Quit to Workbench");
-        else
-            setup->alert("No game list on this stick", "Prepare the stick with ARL on a PC or Raspberry Pi.",
-                "Quit to Workbench");
-        return false;
-    }
-    DisplayError display = display_open(&app->display, mem, setup->displays, &app->log);
-    if (display != DISPLAY_OK) {
-        fonts_close(&app->fonts);
-        log_save(&app->log, app->state_folder);
-        if (display == DISPLAY_NO_MEMORY)
-            setup->alert("Not enough memory", "ARL needs 4 MB of free memory.", "Quit to Workbench");
-        else
-            fprintf(setup->console, "Amiga Rocket Launcher: no screen mode of 1280x720; the Workbench starts.\n");
-        app->code = display == DISPLAY_NO_MEMORY ? 20 : 10;
-        return false;
-    }
-    canvas_init(&app->canvas, app->display.pixels, app->display.width, app->display.height);
     app->ui = (Ui){&app->canvas, &app->fonts, DEVICE_KEYBOARD};
     app->hints.pointed = -1;
-    setup->input->kind->attach(setup->input, app->display.window);
     input_init(&app->input, setup->input);
     /* lowlevel.library's types: 0 none, 1 game controller, 2 mouse, 3 joystick, 4 unknown. */
     log_add(&app->log, "pad: port 1 type %lu, port 0 type %lu",
@@ -196,7 +287,7 @@ static void app_input(App *app, const InputEvent *event)
     Screen *top = app_top(app);
     if (event->role == ROLE_BREAK)
         app_quit(app, 0);
-    else if (event->role == ROLE_QUIT && top != &app->dialog.screen)
+    else if (event->role == ROLE_QUIT && top != &app->dialog.screen && !app->launcher.due)
         app_ask_quit(app);
     else
         top->kind->input(top, app, event);
@@ -229,11 +320,13 @@ void app_step(App *app, uint32_t ms)
     if (quiet && app->canvas.change_count == 0)
         app->idle++;
     app_redraw(app);
+    /* After the launch screen has been drawn: the game runs within this call. */
+    launcher_tick(&app->launcher, app->input.now);
 }
 
 bool app_busy(const App *app)
 {
-    return input_busy(&app->input);
+    return input_busy(&app->input) || app->launcher.due;
 }
 
 void app_redraw(App *app)
@@ -267,9 +360,7 @@ void app_close(App *app)
     log_add(&app->log, "loop: %lu passes in %lu ms, %lu with nothing to do", (unsigned long)app->passes,
         (unsigned long)(app->input.now - app->started), (unsigned long)app->idle);
     app_close_catalog(app);
-    app->setup.input->kind->attach(app->setup.input, NULL);
-    display_close(&app->display);
-    fonts_close(&app->fonts);
+    app_give_back(app);
     log_save(&app->log, app->state_folder);
 }
 

@@ -2,12 +2,14 @@
    emulator (thea1200-frontend.md 5.7). Usage: shots <ui folder> <catalog folder> <out folder>. */
 #define _XOPEN_SOURCE 700
 
+#include "base/be.h"
 #include "host/display_memory.h"
 #include "ui/app.h"
 #include "ui/widget/panel.h"
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -73,6 +75,84 @@ static uint32_t demo_hints(Screen *screen, Hint *hints)
 
 static const ScreenKind demo_kind = {demo_input, demo_draw, demo_hints, NULL, NULL, DARKEN_PANEL};
 
+/* The sample catalog as the pictures need it, in folder to: tiles and covers at their real sizes
+   (the sample's are 4×5 and 6×8) as a gradient per slot, and Agony with a description longer than
+   Details shows. tests/e2e/ takes it from here too. */
+static bool shots_catalog(const char *from, const char *to)
+{
+    static const char *const names[] = {"catalog.hdr", "games.dat", "launch.dat", "trees.dat", "cats.dat",
+        "catgames.dat", "strings.dat", "texts.dat"};
+    static const char text[] = "Agony is a horizontally scrolling shooter in which the player, turned into an owl, flies "
+        "over seas, forests and the ruins of a castle to reach the source of a power that a sorcerer wants for "
+        "himself.\nEach of its six levels ends with a guardian. Spells picked up on the way change the owl's shot, and "
+        "two of them can be kept for later. The backgrounds scroll in several layers, and between the levels a "
+        "pianist's theme plays over a painted picture.\nThe game was written for the Amiga and came out in 1992. "
+        "Reviewers praised its looks and its music and found it short and hard; it was the last shooter its "
+        "publisher made for the Amiga.\nA version for the CD32 was planned and dropped. Owners of the "
+        "game remember the loading times of its six disks as much as the game: the music on the first disk alone "
+        "kept the drive busy for a minute, and a second drive helped little.\nPlayers who finish it see a short "
+        "end sequence and the names of the team over the last of the painted pictures.\nThis text is made up for the pictures of the front end and says nothing "
+        "true about the game.";
+    static const uint8_t colours[][3] = {{0x3B, 0x5B, 0xA8}, {0xA8, 0x3B, 0x5B}, {0x2E, 0x8A, 0x6B},
+        {0xC8, 0x8A, 0x2B}, {0x6B, 0x3B, 0xA8}, {0x2B, 0x8A, 0xC8}, {0x8A, 0x6B, 0x3B}};
+    static uint8_t data[1 << 16];
+    uint32_t texts = 0, slots[2] = {0, 0};
+    mkdir(to, 0755);
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        char path[700];
+        snprintf(path, sizeof path, "%s/%s", from, names[i]);
+        FILE *f = fopen(path, "rb");
+        size_t size = f ? fread(data, 1, sizeof data - sizeof text, f) : 0;
+        if (f)
+            fclose(f);
+        if (i == 0) {
+            if (size < 64)
+                return false;
+            texts = be32(data + 36);
+            slots[0] = be32(data + 40);
+            slots[1] = be32(data + 44);
+            set_be32(data + 36, texts + (uint32_t)sizeof text);
+            static const uint16_t sizes[] = {144, 180, 224, 280};
+            for (int s = 0; s < 4; s++)
+                set_be16(data + 56 + 2 * s, sizes[s]);
+        } else if (i == 1) {
+            set_be32(data + 20, texts);
+            set_be16(data + 36, (uint16_t)(sizeof text - 1));
+        } else if (i == 7) {
+            memcpy(data + texts, text, sizeof text);
+            size = texts + sizeof text;
+        }
+        snprintf(path, sizeof path, "%s/%s", to, names[i]);
+        f = fopen(path, "wb");
+        if (!f || fwrite(data, 1, size, f) != size)
+            return false;
+        fclose(f);
+    }
+    for (int pack = 0; pack < 2; pack++) {
+        int w = pack ? 224 : 144, h = pack ? 280 : 180;
+        char path[700];
+        snprintf(path, sizeof path, "%s/%s", to, pack ? "covers.dat" : "tiles.dat");
+        FILE *f = fopen(path, "wb");
+        if (!f)
+            return false;
+        for (uint32_t slot = 0; slot < slots[pack]; slot++) {
+            const uint8_t *c = colours[slot % (sizeof colours / sizeof colours[0])];
+            for (int y = 0; y < h; y++) {
+                /* From the colour at the top to a third of it at the bottom; a lighter band where a
+                   title would be. */
+                int keep = 96 - 64 * y / h + (y > h / 10 && y < h / 4 ? 40 : 0);
+                uint16_t pixel = RGB565(c[0] * keep / 136, c[1] * keep / 136, c[2] * keep / 136);
+                for (int x = 0; x < w; x++) {
+                    fputc(pixel >> 8, f);
+                    fputc(pixel & 0xFF, f);
+                }
+            }
+        }
+        fclose(f);
+    }
+    return true;
+}
+
 static App *app;
 static const char *out;
 
@@ -106,13 +186,14 @@ int main(int argc, char **argv)
     mkdir(folder, 0755);
     snprintf(link, sizeof link, "%s/state", folder);
     mkdir(link, 0755);
-    for (int i = 1; i <= 2; i++) {
-        char *target = realpath(argv[i], NULL);
-        snprintf(link, sizeof link, "%s/%s", folder, i == 1 ? "ui" : "catalog");
-        if (!target || symlink(target, link) != 0)
-            perror(argv[i]);
-        free(target);
-    }
+    char *target = realpath(argv[1], NULL);
+    snprintf(link, sizeof link, "%s/ui", folder);
+    if (!target || symlink(target, link) != 0)
+        perror(argv[1]);
+    free(target);
+    snprintf(link, sizeof link, "%s/catalog", folder);
+    if (!shots_catalog(argv[2], link))
+        printf("can't write the catalog for the pictures into %s\n", link);
     static const DisplayKind *const displays[] = {&display_memory, NULL};
     InputSource input = {&none};
     Mem mem;
@@ -161,6 +242,61 @@ int main(int argc, char **argv)
     shot("panel-pad");
     app->ui.device = DEVICE_MOUSE;
     shot("panel-mouse");
+
+    /* Details, Reader, Menu, About and the launch screen (B09), over the first page. */
+    app_pop(app);
+    app->ui.device = DEVICE_KEYBOARD;
+    app_show_details(app, 0);
+    shot("details");
+    press(ROLE_UP);
+    shot("details-description");
+    press(ROLE_A);
+    shot("reader");
+    press(ROLE_R);
+    press(ROLE_R);
+    shot("reader-end");
+    press(ROLE_B);
+    press(ROLE_DOWN);
+    press(ROLE_RIGHT);
+    press(ROLE_A);
+    shot("details-favourite-focused");
+    press(ROLE_LEFT);
+    app->ui.device = DEVICE_PAD;
+    shot("details-favourite-pad");
+    app->ui.device = DEVICE_KEYBOARD;
+    press(ROLE_MENU);
+    shot("menu");
+    press(ROLE_DOWN);
+    press(ROLE_A);
+    shot("about");
+    press(ROLE_B);
+    press(ROLE_B);
+    press(ROLE_B);
+    app_show_details(app, 3);
+    shot("details-cannot-start");
+    press(ROLE_B);
+    /* Cannon Fodder's last start here ended with WHDLoad's "not enough memory". */
+    library_add_start(&app->library, 2, 0);
+    state_set_result(&app->state, app->catalog.games[2].id, 0, 20);
+    app_show_details(app, 2);
+    shot("details-failed");
+    press(ROLE_B);
+    app_show_details(app, 5);
+    shot("details-does-not-return");
+    app->launcher.game = 5;
+    launch_init(&app->launch, app, app->details.cover);
+    app_push(app, &app->launch.screen);
+    shot("launch-does-not-return");
+    app_pop(app);
+    press(ROLE_B);
+    app_show_details(app, 1);
+    shot("details-no-cover");
+    press(ROLE_B);
+    app_show_details(app, 0);
+    app->launcher.game = 0;
+    launch_init(&app->launch, app, app->details.cover);
+    app_push(app, &app->launch.screen);
+    shot("launch");
     app_close(app);
     free(app);
     return mem.used == 0 ? 0 : 1;

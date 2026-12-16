@@ -3,9 +3,14 @@
 #ifndef ARL_UI_APP_H
 #define ARL_UI_APP_H
 
-#include "logic/library.h"
+#include "logic/launcher.h"
 #include "ui/display.h"
+#include "ui/screen/about.h"
+#include "ui/screen/details.h"
+#include "ui/screen/launch.h"
+#include "ui/screen/menu.h"
 #include "ui/screen/message.h"
+#include "ui/screen/reader.h"
 #include "ui/widget/dialog.h"
 #include "ui/widget/hints.h"
 
@@ -39,10 +44,17 @@ typedef struct App {
     Catalog catalog;
     State state;
     Library library;
+    Runner runner;
+    Launcher launcher;
     bool catalog_open, library_open;
     Screen *stack[APP_STACK];
     uint8_t depth;
     MessageScreen message;
+    DetailsScreen details;
+    ReaderScreen reader;
+    MenuScreen menu;
+    AboutScreen about;
+    LaunchScreen launch;
     Dialog dialog;
     bool running;
     int code;
@@ -68,6 +80,12 @@ Screen *app_top(const App *app);
 void app_set_page(App *app, Screen *page);
 void app_push(App *app, Screen *overlay);
 void app_pop(App *app);
+/* Details of game over the page: A on a game in the Library. Back pops it. */
+void app_show_details(App *app, uint32_t game);
+/* The Menu panel over the top screen (MENU); game: the one its first row is about, NONE32 for none. */
+void app_open_menu(App *app, uint32_t game);
+/* Adds the game to the favourites or takes it out, and saves the state (Ctrl+D, Details, Menu). */
+void app_toggle_favourite(App *app, uint32_t game);
 /* Opens a dialog for asker (NULL: the App itself); the answer goes to its ScreenKind.answer. */
 void app_ask(App *app, Screen *asker, uint8_t question, const DialogText *text);
 void app_answer(App *app, Screen *asker, uint8_t question, int button);
