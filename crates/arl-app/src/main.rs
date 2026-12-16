@@ -10,12 +10,10 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
-use std::sync::Arc;
 
 use arl_core::{App, Arguments, DisplayBackend, Environment};
 #[cfg(feature = "sdl3")]
 use arl_display_sdl3::{Sdl3Display, Sdl3Options};
-use arl_media::Ilbm;
 use arl_ui::{Display, DisplayError, Ending, Ui};
 
 use crate::arguments::{Command, CommandLine};
@@ -70,11 +68,6 @@ impl Program {
             environment.paths.data.display()
         );
         let app = App::new(environment.clone());
-        // `arl-core` does not depend on `arl-media`, which makes the catalog's covers.
-        app.stick_prep()
-            .set_cover_encoder(Arc::new(|bytes: &[u8], width: u32, height: u32| {
-                Some(Ilbm::cover(bytes, width, height).ok()?.encode())
-            }));
         Program {
             app,
             environment,

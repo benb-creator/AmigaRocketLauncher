@@ -1,9 +1,8 @@
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use arl_model::{
-    CdImage, Cover, CoverKind, Disk, GameId, GameKey, GameRow, HardFile, Hashes, MatchState,
+    AmigaModel, CdImage, Cover, Disk, GameId, GameKey, GameRow, HardFile, Hashes, MatchState,
     MetadataState, OnlineKey, ParsedName, RelPath, SourceKind, StickId, TitleKey, VariantId,
     VariantRow, WhdloadPackage, Year,
 };
@@ -473,22 +472,33 @@ fn prepares_a_stick_with_only_accepted_formats() {
             "Xi", "Zeta"
         ]
     );
-    assert!(
-        catalog
-            .games
-            .iter()
-            .all(|game| f.thea.path(&game.path).is_file())
-    );
     let delta = &catalog.games[2];
     assert_eq!(
-        (delta.format, delta.disks, delta.path.as_str()),
-        (CatalogFormat::FloppyPlaylist, 2, "Games/D/Delta.m3u")
+        (delta.media, delta.disks, delta.section),
+        (Some(CatalogMedia::Floppies), 2, b'D')
     );
-    assert_eq!(catalog.games[0].format, CatalogFormat::WhdloadArchive);
+    assert_eq!(catalog.games[0].media, Some(CatalogMedia::WhdloadInstall));
+    // Until launch records come, no game can start.
+    assert!(catalog.games.iter().all(|game| !game.reason.is_empty()));
+    let tabs: Vec<&str> = (catalog.trees.iter())
+        .map(|tree| tree.tab.as_str())
+        .take_while(|tab| !tab.is_empty())
+        .collect();
+    assert_eq!(
+        tabs,
+        [
+            "Recent",
+            "Favourites",
+            "Genres",
+            "Folders",
+            "All",
+            "Browse by"
+        ]
+    );
     let folders: Vec<&str> = catalog
         .categories
         .iter()
-        .filter(|category| category.tree == CatalogTree::Folders && category.parent.is_none())
+        .filter(|category| category.tree == 3 && category.parent.is_none())
         .map(|category| category.name.as_str())
         .collect();
     assert_eq!(folders, ["Games", "Programs", "Demos"]);
@@ -555,17 +565,25 @@ fn genre_folders_and_categories() {
         ("Shooter", "Run and gun")
     );
     assert_eq!(genre.games, [0]);
-    let named = |tree: CatalogTree| {
-        let category = catalog
-            .categories
+    let named = |tree: &str| {
+        let tree = catalog
+            .trees
             .iter()
-            .find(|category| category.tree == tree)
+            .position(|found| found.name == tree)
+            .unwrap();
+        let category = (catalog.categories.iter().rev())
+            .find(|category| usize::from(category.tree) == tree)
             .unwrap();
         (category.name.as_str(), category.games.clone())
     };
-    assert_eq!(named(CatalogTree::Years), ("1990", vec![0]));
-    assert_eq!(named(CatalogTree::Publishers), ("Synthetic", vec![0]));
-    assert_eq!(catalog.games[1].genre, None);
+    assert_eq!(named("Years"), ("1990", vec![0]));
+    assert_eq!(named("Publishers"), ("Synthetic", vec![0]));
+    // Beta has no genre: it is under "Genre not known", after Shooter.
+    let unknown = &catalog.categories[usize::from(catalog.games[1].genre.unwrap())];
+    assert_eq!(
+        (unknown.parent, unknown.name.as_str()),
+        (None, "Genre not known")
+    );
 }
 
 #[test]
@@ -618,12 +636,15 @@ fn files_on_the_target_stay_and_names_stay_unique() {
     );
     let plan = f.plan();
     assert_eq!(plan.copy.len(), 1);
-    let paths: Vec<String> = plan
-        .works
-        .iter()
-        .map(|(_, work)| work.entry.game.path.clone())
+    let targets: Vec<Vec<&str>> = (plan.works.iter())
+        .map(|(_, work)| {
+            work.pieces
+                .iter()
+                .map(|piece| piece.target.as_str())
+                .collect()
+        })
         .collect();
-    assert_eq!(paths, ["Games/A/Alpha.lha", "Games/A/Alpha (2).lha"]);
+    assert_eq!(targets, [vec![], vec!["Games/A/Alpha (2).lha"]]);
     f.run(plan);
     assert_eq!(f.written(), ["Games/A/Alpha (2).lha", "Games/A/Alpha.lha"]);
     let copied = fs::read(f.thea.path("Games/A/Alpha (2).lha")).unwrap();
@@ -631,59 +652,6 @@ fn files_on_the_target_stay_and_names_stay_unique() {
         copied,
         fs::read(f.games.path("Games/Beta_v2.0_AGA.lha")).unwrap()
     );
-}
-
-#[test]
-fn covers_made_once_and_old_ones_removed() {
-    let f = Fixture::new("covers");
-    let calls = Arc::new(AtomicUsize::new(0));
-    f.prep.set_cover_encoder({
-        let calls = calls.clone();
-        Arc::new(move |bytes: &[u8], width: u32, height: u32| {
-            calls.fetch_add(1, Ordering::Relaxed);
-            (bytes == b"PNG" && (width, height) == StickCatalog::COVER_SIZE)
-                .then(|| b"FORM".to_vec())
-        })
-    });
-    let image = f.games.add_file("Covers/Alpha.png", b"PNG");
-    let alpha = f.game_with(
-        "Alpha",
-        Kind::Game,
-        whdload(f.file("Games/Alpha.lha"), WhdloadPacking::Lha),
-        |game| {
-            game.cover = Cover {
-                image: Some(image.into()),
-                kind: CoverKind::BoxFront,
-                ..Cover::default()
-            };
-        },
-    );
-    f.game(
-        "Beta",
-        Kind::Game,
-        whdload(f.file("Games/Beta_v2.0_AGA.lha"), WhdloadPacking::Lha),
-    );
-    let covers = f.thea.path(&format!("{}/covers", StickCatalog::FOLDER));
-    f.thea
-        .add_file(&format!("{}/covers/999.iff", StickCatalog::FOLDER), b"old");
-
-    f.run(f.plan());
-    let name = format!("{}.iff", alpha.id().0);
-    assert_eq!(fs::read(covers.join(&name)).unwrap(), b"FORM");
-    assert!(!covers.join("999.iff").exists());
-    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
-    assert_eq!(
-        (
-            catalog.games[0].cover.as_str(),
-            catalog.games[1].cover.as_str()
-        ),
-        (name.as_str(), "")
-    );
-
-    f.run(f.plan());
-    assert_eq!(calls.load(Ordering::Relaxed), 1);
-    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
-    assert_eq!(catalog.games[0].cover, name);
 }
 
 #[test]

@@ -49,5 +49,5 @@ pub use settings::{
     SettingValue, Settings, SystemSettings,
 };
 pub use sources::{EjectRefusal, Sources};
-pub use stick_prep::{CoverEncoder, PrepFolders, PrepObstacle, PrepPlan, PrepResult, StickPrep};
+pub use stick_prep::{PrepFolders, PrepObstacle, PrepPlan, PrepResult, StickPrep};
 pub use sync::{Scan, ScanEnd, ScanOrder};

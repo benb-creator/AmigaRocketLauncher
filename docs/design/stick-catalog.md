@@ -2,7 +2,7 @@
 
 What ARL writes onto a stick prepared for the THEA1200 ("Prepare stick for THEA1200"), for the front end that runs there as an Amiga program (`thea1200-frontend.md`). Everything is made to be read by a 68020 program in C without a parser and without decoding: fixed-size big-endian records, strings by offset, pictures as raw 16-bit pixels, lists already sorted.
 
-Status: this is the design. The code still writes version 1.0 (ILBM covers) until task R01 of `thea1200-frontend.md` 7. No reader of 1.0 was ever released, so 2.0 replaces it and nothing reads 1.0.
+Status: `arl-store` writes and reads 2.0 (task R01 of `thea1200-frontend.md` 7). Until R05, "Prepare stick for THEA1200" writes no launch records, pictures or descriptions. No reader of 1.0 was ever released, so 2.0 replaced it.
 
 Writer: `StickCatalog::write` (`crates/arl-store/src/catalog.rs`), called by `StickPrep` (`crates/arl-core/src/stick_prep.rs`). Reference reader: `StickCatalog::read` in the same file. The C reader is `amiga/src/logic/catalog.c`; both are tested with the same sample (section 9).
 
@@ -35,20 +35,23 @@ Writer: `StickCatalog::write` (`crates/arl-store/src/catalog.rs`), called by `St
 | `texts.dat` | Descriptions | by offset |
 | `tiles.dat` | Tile pictures | by slot |
 | `covers.dat` | Detail covers | by slot |
+| `tiles.idx`, `covers.idx` | What each slot shows, for ARL on the PC only (7) | not read |
 
 A catalog without `catalog.hdr` does not exist. The writer removes the header first and writes it last. The small files are written to `<name>.arl-tmp` and renamed. The two picture packs are changed in place while the header is absent: a slot is written only when its picture changed, and freed slots are used again, so a second preparation writes little. A reader that finds no header shows no catalog.
 
 ## 3. Rules
 
 - All integers are unsigned and big-endian; offsets and counts are 4 bytes; indexes into `cats.dat` and `trees.dat` are 2 bytes with `0xFFFF` for none; other indexes and slots are 4 bytes with `0xFFFFFFFF` for none.
-- Strings: ISO-8859-1, printable codes only (32–126, 160–255), ended by a 0 byte, addressed by their byte offset in `strings.dat`. Offset 0 is the empty string. `strings.dat` ends with a 0 byte. The writer stores each string once. Letters outside ISO-8859-1 lose their accents (`Ł` → `L`, `Œ` → `OE`), typographic quotes and dashes become `'` `"` `-`, other characters `?`.
+- Ranges (a first index and a count): an empty range is written as first 0, count 0; a reader ignores the first index of an empty range.
+- Strings: ISO-8859-1, printable codes only (32–126, 160–255), ended by a 0 byte, addressed by their byte offset in `strings.dat`. Offset 0 is the empty string. `strings.dat` ends with a 0 byte. The writer stores each string once. Letters outside ISO-8859-1 lose their accents (`Ł` → `L`, `Œ` → `OE`), typographic quotes and dashes become `'` `"` `-`, `…` becomes `...`, `™` `TM`, other spaces a space, other characters `?`.
+- `texts.dat`: descriptions one after the other, in the same codes plus 10 (line feed) between paragraphs, each followed by a 0 byte that its length does not count.
 - Paths are relative to the stick root with `/`, in the case they have on the stick. No part of a path has a character that FAT or exFAT refuses, or ends in a dot or a space.
 - Names of trees and categories, reasons and credits are in the language ARL had when it prepared the stick.
 - Games are in `games.dat` in the order of their sort titles. Every game list in `catgames.dat` is in ascending game index, so it is sorted by title too.
 - Categories of one parent are stored one after the other, in the order to show them; parents come before their children. A game is listed in the deepest category of each tree that applies to it.
 - No file is 2 GiB or larger: AmigaOS 3.1 seeks with 32 bits, signed. That allows 17,000 detail covers; the writer stops at 16,000 games and says so in the plan.
 - Versions: a reader accepts a catalog with its major version and any minor version. A minor version only adds fields at the end of records, adds files, or adds codes. Readers step through records by the record sizes in the header, never by the sizes they know, and read only the first 64 bytes of the header.
-- Unknown codes: a game with an unknown `kind` is skipped; a tree with an unknown `kind` too; a launch record with an unknown `method` is skipped, and a game left without one cannot start ("needs a newer ARL on the stick"). An unknown `media`, `chipset` or `model` shows no chip.
+- Unknown codes: a game with an unknown `kind` is skipped; a tree with an unknown `kind` too; a launch record with an unknown `method` is skipped, and a game left without one cannot start ("needs a newer ARL on the stick"). An unknown `media`, `chipset` or `model` shows no chip; the writer writes 255 there when ARL does not know the value. An unknown "made from" starts like the others; an unknown "returns" counts as not tested.
 - A reader checks every size, offset, index, range and slot against the header and the file sizes before it uses it (`thea1200-frontend.md` 5.6). A bad reference counts as none; a bad header or a file shorter than the header says is a damaged catalog.
 
 ## 4. `catalog.hdr`
@@ -87,7 +90,7 @@ A catalog without `catalog.hdr` does not exist. The writer removes the header fi
 | 4 | 4 | title (string) |
 | 8 | 4 | publisher (string), empty when unknown |
 | 12 | 4 | reason (string): one sentence why the game cannot start on the THEA1200; empty when it can |
-| 16 | 4 | index of its first launch record |
+| 16 | 4 | index of its first launch record (a range with `launches`) |
 | 20 | 4 | description: offset in `texts.dat` |
 | 24 | 4 | credit (string): the line under the description, e.g. "From Wikipedia, CC BY-SA 4.0" |
 | 28 | 4 | tile slot |
@@ -119,7 +122,7 @@ The launch records of a game follow one another, the preferred one first. The fr
 | 0 | 1 | method: 1 WHDLoad. Other values are free for later methods |
 | 1 | 1 | made from: 0 a WHDLoad install as the user has it, 1 a WHDLoad install filled with data from the user's disk images, 2 ARL's generic slave with the disk images as `Disk.1`, `Disk.2`, … |
 | 2 | 1 | number of disk images in the drawer, 0 for "made from" 0 |
-| 3 | 1 | reserved, 0 |
+| 3 | 1 | returns: whether the quit key brings the user back to ARL. 0 not tested, 1 returns, 2 does not return (the game takes over the keyboard) |
 | 4 | 4 | drawer (string): path of the WHDLoad drawer |
 | 8 | 4 | slave (string): file name of the slave in the drawer |
 | 12 | 4 | options (string): all WHDLoad options after the slave name, e.g. `Preload NoWriteInfo SplashDelay=0 Custom1=1` |
@@ -127,9 +130,15 @@ The launch records of a game follow one another, the preferred one first. The fr
 | 20 | 4 | disk key (string): the key that puts in the next disk, as shown; empty when there is none |
 | 24 | 4 | Kickstart (string): the file the slave needs in `DEVS:Kickstarts/`, e.g. `kick34005.A500`; empty for none |
 | 28 | 4 | size of that Kickstart file in bytes, 0 when not known |
-| 32 | 4 | reserved, 0 |
+| 32 | 4 | memory the slave asks for: `ws_BaseMemSize` plus `ws_ExpMem` (an optional one counts 0), in bytes; 0 when not known |
 
 The front end runs `WHDLoad "<slave>" <options>` with the drawer as current directory. It adds no options of its own, so what a start does can change without a new front end.
+
+**Games that do not return** (`decisions.md`, the one exception to "no reset"): such a game stays startable. ARL on the PC fills "returns" from its check in Amiberry (the game started, then the quit key gave return code 0: returns) or from known data. For a record with "returns" = 2 the front end shows, on the details page in place of the key line, and on the launch screen for 2 s instead of 500 ms:
+
+> Leaving this game restarts the THEA1200: HOME › Start Workbench, then ARL starts again.
+
+"Not tested" shows nothing, like "returns".
 
 ## 6. Trees and categories
 
@@ -141,7 +150,7 @@ One record per tree, in the order of the tabs.
 |---|---|---|
 | 0 | 4 | name (string), as the location line shows it: "Recently played" |
 | 4 | 4 | tab label (string), as the tab shows it: "Recent"; empty for a tree without a tab, which is listed under Browse by |
-| 8 | 1 | kind: 0 categories, 1 a game list, 2 recently played, 3 favourites |
+| 8 | 1 | kind: 0 categories, 1 a game list, 2 recently played, 3 favourites, 4 Browse by (the last tab: it opens the list of all trees; no categories, no list) |
 | 9 | 1 | reserved, 0 |
 | 10 | 2 | index of its first top category (kind 0) |
 | 12 | 2 | number of top categories (kind 0) |
@@ -149,15 +158,16 @@ One record per tree, in the order of the tabs.
 | 16 | 4 | index of its first entry in `catgames.dat` (kind 1) |
 | 20 | 4 | number of entries (kind 1) |
 
-Kinds 2 and 3 have no stored list: the front end makes them from the flags and recent ranks of the games and from its state file (section 8).
+Kinds 2 and 3 have no stored list: the front end makes them from the flags and recent ranks of the games and from its state file (section 8). The Browse by list of the front end shows every tree but the one of kind 4, in the order of `trees.dat`.
 
 | Tree | Kind | Tab | Written by ARL |
 |---|---|---|---|
-| All games | 1 | yes | Every game of kind 0 |
-| Recently played | 2 | yes | – |
-| Genres | 0 | yes | ARL's genre tree, each level a category ("Shooter" → "Run and gun"); "Genre not known" last |
-| Folders | 0 | yes | The folders of the prepared stick ("Games" → "A") |
-| Favourites | 3 | yes | – |
+| Recently played | 2 | "Recent" | – |
+| Favourites | 3 | "Favourites" | – |
+| Genres | 0 | "Genres" | ARL's genre tree, each level a category ("Shooter" → "Run and gun"); "Genre not known" last |
+| Folders | 0 | "Folders" | The folders of the prepared stick ("Games" → "A") |
+| All games | 1 | "All" | Every game of kind 0 |
+| Browse by | 4 | "Browse by" | – (the front end draws `chevron-down` after the word) |
 | Years | 0 | no | Decades, below them the years |
 | Publishers | 0 | no | One per publisher, flat |
 | Players | 0 | no | 1 player, 2 players, 3 and more |
@@ -165,7 +175,7 @@ Kinds 2 and 3 have no stored list: the front end makes them from the flags and r
 | Apps and demos | 0 | no | Applications, Demos, Disk magazines |
 | Can't start on THEA1200 | 1 | no | Every game with `launches` = 0; left out when there is none |
 
-Which trees have a tab, their order and their words are those of `ux.md` 2.2 when the stick is prepared; the writer takes them from the list the Rust UI uses for its own tabs. A tree without games is left out, except the five with a tab.
+Which trees have a tab, their order and their words are those of the Rust UI's tabs when the stick is prepared (user, 2026-12-16: Recent · Favourites · Genres · Folders · All · Browse by ▾); the writer takes them from the list the Rust UI uses for its own tabs. A tree without games is left out, except the six with a tab.
 
 ### `cats.dat`
 
@@ -174,7 +184,7 @@ Which trees have a tab, their order and their words are those of `ux.md` 2.2 whe
 | 0 | 2 | parent index, `0xFFFF` for a top category |
 | 2 | 2 | tree index |
 | 4 | 4 | name (string) |
-| 8 | 2 | index of its first child |
+| 8 | 2 | index of its first child (a range with the next field) |
 | 10 | 2 | number of children |
 | 12 | 4 | its own games: index of the first entry in `catgames.dat` |
 | 16 | 4 | number of its own games |
@@ -202,6 +212,7 @@ A node shows, in this order: its "All" tile (if it has children), its children, 
 - A game tile is ARL's grid thumbnail (a 4:5 cover fills it, another shape is centred on a blurred copy of itself; a game without cover gets ARL's generated cover). The corners (radius 4) are filled with `bg` (`#111218`): the front end shows pictures only on `bg`.
 - A category tile is drawn as in `ux.md` 2.1: mosaic of four covers above, name and count below, with ARL's fonts. An "All" tile has the dot pattern, "All" and the count.
 - The ambient colour of a game is the one ARL computes for its thumbnail (`ux.md` 1.6).
+- `tiles.idx` and `covers.idx` let ARL on the PC keep slots between preparations: `ARLP`, width and height (2 bytes each), then an 8-byte key per slot (what the picture shows, e.g. a hash of its source; 0 for a free slot). Slots of pictures no longer shown are freed in the index before any slot is overwritten. The front end does not read them.
 
 ### `ARL/ui/`: fonts, icons, shapes
 
@@ -291,7 +302,15 @@ Starts are counted, not dated: the device's clock is not known to be right.
 
 ## 9. Sample and tests
 
-- `amiga/tests/fixtures/catalog/` holds a small catalog (6 games, 2 of them with two launch records, 1 that cannot start, all four tree kinds, tiles of 4×5 and covers of 6×8 pixels), written by a test of `arl-store`. That test fails when the writer's output differs from the files in the repository; the C tests read the same files and check the same values. Either side changing the format without the other is caught.
+- `amiga/tests/fixtures/catalog/` holds a small catalog, written by a test of `arl-store` (`catalog/tests.rs`, `sample`). That test fails when the writer's output differs from the files in the repository (`ARL_WRITE_FIXTURES=1` writes them anew); the C tests read the same files and check the same values. Either side changing the format without the other is caught. `amiga/tests/fixtures/state/state.dat` is a state file written the same way (`stick_state.rs`).
+
+| Sample | Content |
+|---|---|
+| Header | created 2026-12-16 00:00 UTC; 6 games, 7 launch records, 8 trees, 17 categories; tiles 4×5, covers 6×8 |
+| Games (index, id) | 0 (101) "Agony", Psygnosis, 1992, a description of two paragraphs and a credit, 1 record. 1 (102) "Börje's Quest" (`ö` = 0xF6), no publisher, no year, NTSC, no tile and no cover, 2 records (filled install with Kickstart `kick34005.A500` of 262,144 bytes; generic slave, 2 disks, disk key F9, not tested). 2 (103) "Cannon Fodder", favourite, recent rank 1, mouse, 2 records. 3 (104) "Hard Drivin'", cannot start: "Hard files are not supported yet.", hard file. 4 (105) "Lodz Demo", kind demo, AGA A1200, recent rank 2, generic slave with `kick40068.A1200`. 5 (106) "Zool", CD32 pad, quit key "Del", does not return |
+| Trees | 0 Recently played "Recent" (2), 1 Favourites (3), 2 Genres (0), 3 Folders (0), 4 All games "All" (1: 0, 1, 2, 3, 5), 5 Browse by (4), 6 Years (0, no tab), 7 Can't start on THEA1200 (1: 3, no tab) |
+| Categories | Genres: Shooter (Horizontal: 0; Run and gun: 2; no games of its own), Racing (3), Platform (5), Genre not known (1). Folders: Games (own 5; A, B, C, H), Demos (4, no tile). Years: 1980s (1989), 1990s (1992: 0, 5; 1993: 2) |
+| Pictures | Tiles: slots 0–4 the games but Börje's Quest, then per category its tile and, with children, its "All" tile; covers: slots 0–4 likewise. Pixel (x, y) of the picture with key k is `k × 256 + y × 16 + x` (tile keys count from 1 in slot order; cover keys are game index + 1) |
 - `amiga/tests/fixtures/ui/` holds a small font and icon file, written by a test of `arl-media` in the same way.
 - `arl-store`: written catalog is read back equal; a reader for 2.0 reads a 2.1 sample with longer records and a new file; another major version and damage are refused.
 

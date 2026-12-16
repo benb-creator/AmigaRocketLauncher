@@ -1,81 +1,189 @@
-//! The stick catalog for THEA1200 route B (`docs/design/stick-catalog.md`): fixed-size big-endian
-//! records that a small 68020 program reads without a parser.
+//! The stick catalog 2.0 for ARL on the THEA1200 (`docs/design/stick-catalog.md`): fixed-size
+//! big-endian records, strings by offset, lists stored sorted and as ranges, pictures as raw RGB565,
+//! so that a 68020 program reads it without parsing, decoding or sorting.
 
-use std::collections::HashMap;
+mod pack;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
 use arl_model::{AmigaModel, Chipset, Kind, Timestamp, Year};
 
+pub use pack::PicturePack;
+
 use crate::StoreError;
 use crate::safe_file::SafeFile;
 
-/// The catalog of one stick: games sorted by sort title, and the categories that list them.
+/// The catalog of one stick.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StickCatalog {
     pub created: Timestamp,
+    /// In the order of their sort titles.
     pub games: Vec<CatalogGame>,
-    /// Parents before children.
+    /// The trees with a tab in the order of the tabs, then those listed only under Browse by.
+    pub trees: Vec<CatalogTree>,
+    /// By tree; in a tree parents before children, and the children of one parent one after the
+    /// other in the order to show them. `add_tree` keeps this order.
     pub categories: Vec<CatalogCategory>,
+    pub tiles: Pictures,
+    pub covers: Pictures,
 }
 
-/// One game of the catalog.
+/// One game.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogGame {
+    /// ARL's game id.
     pub id: u32,
     pub title: String,
-    pub sort_title: String,
-    /// Relative to the stick root with `/`: the `.lha`, the `.m3u`, the single image or the drawer.
-    pub path: String,
-    /// Slave name and options of a WHDLoad drawer; else empty.
-    pub arguments: String,
-    /// The file name in `covers/`; empty when there is none.
-    pub cover: String,
+    /// Empty when unknown.
+    pub publisher: String,
+    /// One sentence why the game cannot start on the THEA1200; empty when it can.
+    pub reason: String,
+    /// The preferred one first; none when the game cannot start.
+    pub launches: Vec<CatalogLaunch>,
+    /// Paragraphs separated by `\n`; empty for none.
+    pub description: String,
+    /// The line under the description: "From Wikipedia, CC BY-SA 4.0".
+    pub credit: String,
+    pub tile: Option<u32>,
+    pub cover: Option<u32>,
     pub year: Option<Year>,
-    pub kind: Kind,
-    pub format: CatalogFormat,
-    pub chipset: Chipset,
-    pub model: AmigaModel,
-    /// 0 when unknown.
-    pub players: u8,
-    pub disks: u8,
-    /// The primary genre: an index into the categories.
+    /// Its deepest genre category: an index into the categories.
     pub genre: Option<u16>,
+    /// RGB565: tints the glow of the focused tile.
+    pub ambient: u16,
     pub ntsc: bool,
     pub favourite: bool,
     pub cd32_pad: bool,
     pub mouse: bool,
+    /// 1 for the game played last in ARL's database, 2 for the one before; 0 never played.
+    pub recent: u16,
+    pub kind: Kind,
+    /// What the user's copy is; none for a code this reader does not know.
+    pub media: Option<CatalogMedia>,
+    /// Floppy disks; 1 for a CD.
+    pub disks: u8,
+    pub chipset: Option<Chipset>,
+    pub model: Option<AmigaModel>,
+    /// 0 when unknown; 2 for two at once or in turns, 3 for three or more.
+    pub players: u8,
+    /// The index letter: `A` to `Z`, or `#`.
+    pub section: u8,
 }
 
-/// What `CatalogGame::path` names.
+/// A start through WHDLoad, method 1, the only method of 2.0.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CatalogLaunch {
+    pub made_from: MadeFrom,
+    /// Disk images in the drawer; 0 for an install as the user has it.
+    pub disks: u8,
+    /// Whether the quit key brings the user back to ARL.
+    pub returns: Returns,
+    /// The WHDLoad drawer, from the stick root.
+    pub drawer: String,
+    /// The slave's file name in the drawer.
+    pub slave: String,
+    /// All options after the slave name.
+    pub options: String,
+    /// The quit key's name as shown: "F10".
+    pub quit_key: String,
+    /// The key that puts in the next disk, as shown; empty when there is none.
+    pub disk_key: String,
+    /// The file the slave needs in `DEVS:Kickstarts/`; empty for none.
+    pub kickstart: String,
+    /// The size of that file; 0 when not known.
+    pub kickstart_size: u32,
+    /// Memory the slave asks for, base and expansion, in bytes; 0 when not known.
+    pub memory: u32,
+}
+
+/// What a WHDLoad drawer was made from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum MadeFrom {
+    /// A WHDLoad install as the user has it.
+    #[default]
+    Install,
+    /// A WHDLoad install filled with data from the user's disk images.
+    FilledInstall,
+    /// ARL's generic slave with the disk images as `Disk.1`, `Disk.2`, …
+    GenericSlave,
+}
+
+/// Whether a game started this way returns to ARL with the quit key (`decisions.md`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Returns {
+    #[default]
+    NotTested,
+    Returns,
+    /// It takes over the keyboard: the way back is HOME → Start Workbench, a restart.
+    DoesNotReturn,
+}
+
+/// What the user's copy of a game is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CatalogFormat {
-    WhdloadArchive,
-    WhdloadDrawer,
-    FloppyPlaylist,
-    Floppy,
+pub enum CatalogMedia {
+    Floppies,
     Cd,
+    WhdloadInstall,
     HardFile,
 }
 
-/// The tree a category belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CatalogTree {
-    Genres,
-    Folders,
-    Years,
-    Publishers,
+/// A tab, or a tree listed under Browse by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogTree {
+    /// As the location line shows it: "Recently played".
+    pub name: String,
+    /// As its tab shows it: "Recent"; empty for a tree listed only under Browse by.
+    pub tab: String,
+    pub kind: TreeKind,
 }
 
-/// A node of a category tree with the games listed under it.
+/// What a tree holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TreeKind {
+    /// The categories with its index.
+    Categories,
+    /// Game indexes, ascending.
+    Games(Vec<u32>),
+    /// Made by the front end from the recent ranks and its state file.
+    RecentlyPlayed,
+    /// Made by the front end from the flags and its state file.
+    Favourites,
+    /// The last tab, "Browse by": it opens the list of all trees.
+    BrowseBy,
+}
+
+/// A node of a tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogCategory {
     pub parent: Option<u16>,
-    pub tree: CatalogTree,
+    pub tree: u16,
     pub name: String,
-    /// Indexes into the games.
+    /// Its own games, ascending; the games below it are in its children.
     pub games: Vec<u32>,
+    pub tile: Option<u32>,
+    /// The slot of its "All" tile; none for a category without children.
+    pub all_tile: Option<u32>,
+}
+
+/// A category with its children, before `StickCatalog::add_tree` puts them in order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CategoryNode {
+    pub name: String,
+    pub games: Vec<u32>,
+    pub children: Vec<CategoryNode>,
+}
+
+/// The pictures of a pack: their size, and the number of slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pictures {
+    pub width: u16,
+    pub height: u16,
+    pub slots: u32,
 }
 
 // The codes on the stick are the positions in these tables.
@@ -85,13 +193,11 @@ const KINDS: [Kind; 4] = [
     Kind::Demo,
     Kind::DiskMagazine,
 ];
-const FORMATS: [CatalogFormat; 6] = [
-    CatalogFormat::WhdloadArchive,
-    CatalogFormat::WhdloadDrawer,
-    CatalogFormat::FloppyPlaylist,
-    CatalogFormat::Floppy,
-    CatalogFormat::Cd,
-    CatalogFormat::HardFile,
+const MEDIA: [CatalogMedia; 4] = [
+    CatalogMedia::Floppies,
+    CatalogMedia::Cd,
+    CatalogMedia::WhdloadInstall,
+    CatalogMedia::HardFile,
 ];
 const CHIPSETS: [Chipset; 3] = [Chipset::Ocs, Chipset::Ecs, Chipset::Aga];
 const MODELS: [AmigaModel; 7] = [
@@ -103,272 +209,578 @@ const MODELS: [AmigaModel; 7] = [
     AmigaModel::Cd32,
     AmigaModel::Cdtv,
 ];
-const TREES: [CatalogTree; 4] = [
-    CatalogTree::Genres,
-    CatalogTree::Folders,
-    CatalogTree::Years,
-    CatalogTree::Publishers,
+const MADE_FROM: [MadeFrom; 3] = [
+    MadeFrom::Install,
+    MadeFrom::FilledInstall,
+    MadeFrom::GenericSlave,
 ];
-/// "None" for a 2-byte index.
-const NONE: u16 = 0xFFFF;
+const RETURNS: [Returns; 3] = [Returns::NotTested, Returns::Returns, Returns::DoesNotReturn];
+/// "None" for a 2-byte and a 4-byte index.
+const NONE16: u16 = 0xFFFF;
+const NONE32: u32 = 0xFFFF_FFFF;
+/// The code written for a value ARL does not know: no code of 2.0.
+const UNKNOWN: u8 = 0xFF;
 
 impl StickCatalog {
     /// The folder of the catalog, relative to the stick root.
     pub const FOLDER: &'static str = "ARL/catalog";
-    /// The size of a cover in `covers/`.
-    pub const COVER_SIZE: (u32, u32) = (144, 180);
+    /// The pictures of `tiles.dat` and `covers.dat` (`thea1200-frontend.md` 1.2).
+    pub const TILE: (u16, u16) = (144, 180);
+    pub const COVER: (u16, u16) = (224, 280);
+    pub const TILES: &'static str = "tiles.dat";
+    pub const COVERS: &'static str = "covers.dat";
+    /// The most games a catalog holds: no file reaches 2 GiB, which AmigaOS 3.1 cannot seek.
+    pub const MAX_GAMES: usize = 16_000;
     const HEADER: &'static str = "catalog.hdr";
+    const HEADER_SIZE: usize = 64;
     const MAGIC: &'static [u8; 4] = b"ARLC";
-    const MAJOR: u16 = 1;
+    const MAJOR: u16 = 2;
     const MINOR: u16 = 0;
-    const GAME_SIZE: usize = 40;
-    const CATEGORY_SIZE: usize = 20;
+    const GAME_SIZE: usize = 64;
+    const LAUNCH_SIZE: usize = 36;
+    const TREE_SIZE: usize = 24;
+    const CATEGORY_SIZE: usize = 36;
+    /// The launch method WHDLoad.
+    const WHDLOAD: u8 = 1;
     /// Seconds from 1970 to the Amiga's epoch, 1978-01-01.
     const AMIGA_EPOCH: i64 = 252_460_800;
 
-    /// The index of the category `name` under `parent` in `tree`; added at the end when missing,
-    /// which keeps parents before children.
-    pub fn category(&mut self, tree: CatalogTree, parent: Option<u16>, name: &str) -> u16 {
-        let found = self.categories.iter().position(|category| {
-            category.tree == tree && category.parent == parent && category.name == name
-        });
-        found.unwrap_or_else(|| {
-            self.categories.push(CatalogCategory {
-                parent,
-                tree,
-                name: name.to_string(),
-                games: Vec::new(),
-            });
-            self.categories.len() - 1
-        }) as u16
-    }
-
-    /// Lists the game at index `game` under the last category of `path` in `tree`, adding the
-    /// categories that are missing; that category's index, none for an empty path.
-    pub fn add_to_category(
-        &mut self,
-        tree: CatalogTree,
-        path: impl IntoIterator<Item = impl AsRef<str>>,
-        game: u32,
-    ) -> Option<u16> {
-        let last = path.into_iter().fold(None, |parent, name| {
-            Some(self.category(tree, parent, name.as_ref()))
-        })?;
-        self.categories[usize::from(last)].games.push(game);
-        Some(last)
-    }
-
-    /// Writes the catalog files into `folder`; covers are written by the caller.
-    pub fn write(&self, folder: &Path) -> Result<(), StoreError> {
-        // Without a header there is no catalog: it goes first and comes back last, so a pulled
-        // stick never pairs a header with the files of another catalog.
-        match fs::remove_file(folder.join(Self::HEADER)) {
-            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error.into()),
-            _ => {}
+    /// An empty catalog with picture packs of the sizes of `thea1200-frontend.md`.
+    pub fn new(created: Timestamp) -> StickCatalog {
+        let pictures = |(width, height)| Pictures {
+            width,
+            height,
+            slots: 0,
+        };
+        StickCatalog {
+            created,
+            games: Vec::new(),
+            trees: Vec::new(),
+            categories: Vec::new(),
+            tiles: pictures(Self::TILE),
+            covers: pictures(Self::COVER),
         }
-        let code = |position: Option<usize>| position.expect("every value has a code") as u8;
+    }
+
+    /// Adds a tree of categories: the children of `root` are its top categories. Its index.
+    pub fn add_tree(&mut self, name: &str, tab: &str, root: CategoryNode) -> u16 {
+        let tree = self.trees.len() as u16;
+        self.trees.push(CatalogTree {
+            name: name.to_string(),
+            tab: tab.to_string(),
+            kind: TreeKind::Categories,
+        });
+        // Breadth first, all children of a parent at once: they end up next to one another.
+        let mut queue = VecDeque::from([(None, root.children)]);
+        while let Some((parent, children)) = queue.pop_front() {
+            for mut child in children {
+                let index = self.categories.len() as u16;
+                child.games.sort_unstable();
+                child.games.dedup();
+                self.categories.push(CatalogCategory {
+                    parent,
+                    tree,
+                    name: child.name,
+                    games: child.games,
+                    tile: None,
+                    all_tile: None,
+                });
+                queue.push_back((Some(index), child.children));
+            }
+        }
+        tree
+    }
+
+    /// The games in each category and below it, ascending, by category index.
+    pub fn category_games(&self) -> Vec<Vec<u32>> {
+        let mut all: Vec<Vec<u32>> = (self.categories.iter())
+            .map(|category| category.games.clone())
+            .collect();
+        // Children come after their parents: backwards, a category is complete before its parent
+        // takes its games.
+        for index in (0..all.len()).rev() {
+            all[index].sort_unstable();
+            all[index].dedup();
+            if let Some(parent) = self.categories[index].parent {
+                let games = all[index].clone();
+                all[usize::from(parent)].extend(games);
+            }
+        }
+        all
+    }
+
+    /// Writes the catalog files into `folder`, the header last. The picture packs are written
+    /// before, through `PicturePack`; `tiles` and `covers` give their slot counts.
+    pub fn write(&self, folder: &Path) -> Result<(), StoreError> {
+        assert!(
+            self.games.len() <= Self::MAX_GAMES
+                && self.categories.len() < usize::from(NONE16)
+                && self.trees.len() < usize::from(NONE16),
+            "the plan keeps a catalog within its limits"
+        );
+        Self::remove_header(folder)?;
+        let code = |position: Option<usize>| position.map_or(UNKNOWN, |position| position as u8);
         let mut strings = Strings::default();
+        let mut texts = Vec::new();
         let mut games = Vec::with_capacity(self.games.len() * Self::GAME_SIZE);
+        let mut launches = Vec::new();
         for game in &self.games {
+            let description = latin1(&game.description, true);
+            let description = &description[..description.len().min(usize::from(u16::MAX))];
+            let (text, length) = match description.len() {
+                0 => (0, 0),
+                length => {
+                    let offset = texts.len() as u32;
+                    texts.extend(description);
+                    // Not counted in the length: a C program can use it as a string.
+                    texts.push(0);
+                    (offset, length as u16)
+                }
+            };
+            let count = game.launches.len().min(usize::from(u8::MAX));
+            let first = match count {
+                0 => 0,
+                _ => (launches.len() / Self::LAUNCH_SIZE) as u32,
+            };
+            for launch in &game.launches[..count] {
+                launches.extend([
+                    Self::WHDLOAD,
+                    code(MADE_FROM.iter().position(|made| *made == launch.made_from)),
+                    launch.disks,
+                    code(
+                        RETURNS
+                            .iter()
+                            .position(|returns| *returns == launch.returns),
+                    ),
+                ]);
+                for text in [
+                    &launch.drawer,
+                    &launch.slave,
+                    &launch.options,
+                    &launch.quit_key,
+                    &launch.disk_key,
+                    &launch.kickstart,
+                ] {
+                    launches.extend(strings.add(text).to_be_bytes());
+                }
+                launches.extend(launch.kickstart_size.to_be_bytes());
+                launches.extend(launch.memory.to_be_bytes());
+            }
             let flags = u16::from(game.ntsc)
                 | u16::from(game.favourite) << 1
                 | u16::from(game.cd32_pad) << 2
                 | u16::from(game.mouse) << 3;
             games.extend(game.id.to_be_bytes());
-            for text in [
-                &game.title,
-                &game.sort_title,
-                &game.path,
-                &game.arguments,
-                &game.cover,
-            ] {
+            for text in [&game.title, &game.publisher, &game.reason] {
                 games.extend(strings.add(text).to_be_bytes());
             }
-            games.extend(game.year.map_or(0, |year| year.0).to_be_bytes());
+            games.extend(first.to_be_bytes());
+            games.extend(text.to_be_bytes());
+            games.extend(strings.add(&game.credit).to_be_bytes());
+            games.extend(game.tile.unwrap_or(NONE32).to_be_bytes());
+            games.extend(game.cover.unwrap_or(NONE32).to_be_bytes());
+            for word in [
+                length,
+                game.year.map_or(0, |year| year.0),
+                game.genre.unwrap_or(NONE16),
+                game.ambient,
+                flags,
+                game.recent,
+            ] {
+                games.extend(word.to_be_bytes());
+            }
             games.extend([
+                count as u8,
                 code(KINDS.iter().position(|kind| *kind == game.kind)),
-                code(FORMATS.iter().position(|format| *format == game.format)),
-                code(CHIPSETS.iter().position(|chipset| *chipset == game.chipset)),
-                code(MODELS.iter().position(|model| *model == game.model)),
-                game.players,
+                code(MEDIA.iter().position(|media| Some(*media) == game.media)),
                 game.disks,
+                code(
+                    CHIPSETS
+                        .iter()
+                        .position(|chipset| Some(*chipset) == game.chipset),
+                ),
+                code(MODELS.iter().position(|model| Some(*model) == game.model)),
+                game.players,
+                game.section,
             ]);
-            games.extend(game.genre.unwrap_or(NONE).to_be_bytes());
-            games.extend(flags.to_be_bytes());
-            games.extend([0; 4]);
+            games.extend([0; 8]);
         }
-        let mut categories = Vec::with_capacity(self.categories.len() * Self::CATEGORY_SIZE);
-        let mut members = Vec::new();
-        for category in &self.categories {
-            categories.extend(category.parent.unwrap_or(NONE).to_be_bytes());
-            categories.extend(
-                u16::from(code(TREES.iter().position(|tree| *tree == category.tree))).to_be_bytes(),
-            );
-            categories.extend(strings.add(&category.name).to_be_bytes());
-            categories.extend(((members.len() / 4) as u32).to_be_bytes());
-            categories.extend((category.games.len() as u32).to_be_bytes());
-            categories.extend([0; 4]);
-            members.extend(category.games.iter().flat_map(|game| game.to_be_bytes()));
-        }
-        SafeFile::save(&folder.join("games.dat"), &games)?;
-        SafeFile::save(&folder.join("cats.dat"), &categories)?;
-        SafeFile::save(&folder.join("catgames.dat"), &members)?;
-        SafeFile::save(&folder.join("strings.dat"), &strings.bytes)?;
 
+        // Ranges: an empty one is first 0, count 0.
+        let mut entries = Vec::new();
+        let mut list = |games: &[u32]| match games.len() {
+            0 => (0, 0),
+            count => {
+                let first = (entries.len() / 4) as u32;
+                entries.extend(games.iter().flat_map(|game| game.to_be_bytes()));
+                (first, count as u32)
+            }
+        };
+        let mut tops = vec![(0u16, 0u16); self.trees.len()];
+        let mut children = vec![(0u16, 0u16); self.categories.len()];
+        for (index, category) in self.categories.iter().enumerate() {
+            let range = match category.parent {
+                None => &mut tops[usize::from(category.tree)],
+                Some(parent) => &mut children[usize::from(parent)],
+            };
+            if range.1 == 0 {
+                range.0 = index as u16;
+            }
+            debug_assert_eq!(
+                usize::from(range.0 + range.1),
+                index,
+                "siblings are together"
+            );
+            range.1 += 1;
+        }
+        let mut trees = Vec::with_capacity(self.trees.len() * Self::TREE_SIZE);
+        for (tree, (first, count)) in self.trees.iter().zip(tops) {
+            let (kind, (first, count), listed) = match &tree.kind {
+                TreeKind::Categories => (0, (first, count), (0, 0)),
+                TreeKind::Games(games) => {
+                    let mut games = games.clone();
+                    games.sort_unstable();
+                    games.dedup();
+                    (1, (0, 0), list(&games))
+                }
+                TreeKind::RecentlyPlayed => (2, (0, 0), (0, 0)),
+                TreeKind::Favourites => (3, (0, 0), (0, 0)),
+                TreeKind::BrowseBy => (4, (0, 0), (0, 0)),
+            };
+            trees.extend(strings.add(&tree.name).to_be_bytes());
+            trees.extend(strings.add(&tree.tab).to_be_bytes());
+            trees.extend([kind, 0]);
+            trees.extend(first.to_be_bytes());
+            trees.extend(count.to_be_bytes());
+            trees.extend([0; 2]);
+            trees.extend(listed.0.to_be_bytes());
+            trees.extend(listed.1.to_be_bytes());
+        }
+        let all = self.category_games();
+        let mut categories = Vec::with_capacity(self.categories.len() * Self::CATEGORY_SIZE);
+        for ((category, (first, count)), below) in self.categories.iter().zip(children).zip(all) {
+            let mut own = category.games.clone();
+            own.sort_unstable();
+            own.dedup();
+            let own = list(&own);
+            // Without children the two lists are one.
+            let all = match count {
+                0 => own,
+                _ => list(&below),
+            };
+            categories.extend(category.parent.unwrap_or(NONE16).to_be_bytes());
+            categories.extend(category.tree.to_be_bytes());
+            categories.extend(strings.add(&category.name).to_be_bytes());
+            categories.extend(first.to_be_bytes());
+            categories.extend(count.to_be_bytes());
+            for long in [own.0, own.1, all.0, all.1] {
+                categories.extend(long.to_be_bytes());
+            }
+            categories.extend(category.tile.unwrap_or(NONE32).to_be_bytes());
+            categories.extend(category.all_tile.unwrap_or(NONE32).to_be_bytes());
+        }
+
+        for (name, bytes) in [
+            ("games.dat", &games),
+            ("launch.dat", &launches),
+            ("trees.dat", &trees),
+            ("cats.dat", &categories),
+            ("catgames.dat", &entries),
+            ("strings.dat", &strings.bytes),
+            ("texts.dat", &texts),
+        ] {
+            SafeFile::save(&folder.join(name), bytes)?;
+        }
         let created = (self.created.0 - Self::AMIGA_EPOCH).clamp(0, u32::MAX.into()) as u32;
-        let mut header = Vec::with_capacity(32);
+        let mut header = Vec::with_capacity(Self::HEADER_SIZE);
         header.extend(Self::MAGIC);
         header.extend(Self::MAJOR.to_be_bytes());
         header.extend(Self::MINOR.to_be_bytes());
-        header.extend((self.games.len() as u32).to_be_bytes());
-        header.extend((self.categories.len() as u32).to_be_bytes());
-        header.extend((strings.bytes.len() as u32).to_be_bytes());
-        header.extend(created.to_be_bytes());
-        header.extend((Self::GAME_SIZE as u16).to_be_bytes());
-        header.extend((Self::CATEGORY_SIZE as u16).to_be_bytes());
-        header.extend([0; 4]);
+        for long in [
+            created,
+            self.games.len() as u32,
+            (launches.len() / Self::LAUNCH_SIZE) as u32,
+            self.trees.len() as u32,
+            self.categories.len() as u32,
+            (entries.len() / 4) as u32,
+            strings.bytes.len() as u32,
+            texts.len() as u32,
+            self.tiles.slots,
+            self.covers.slots,
+        ] {
+            header.extend(long.to_be_bytes());
+        }
+        for word in [
+            Self::GAME_SIZE as u16,
+            Self::LAUNCH_SIZE as u16,
+            Self::TREE_SIZE as u16,
+            Self::CATEGORY_SIZE as u16,
+            self.tiles.width,
+            self.tiles.height,
+            self.covers.width,
+            self.covers.height,
+        ] {
+            header.extend(word.to_be_bytes());
+        }
         SafeFile::save(&folder.join(Self::HEADER), &header)
     }
 
-    /// The reference reader: reads any catalog of major version 1. Fields and files of a later
-    /// minor version are skipped; games with an unknown kind or format and categories of an
-    /// unknown tree are left out, and so are the references to them.
+    /// Takes the header away: without it there is no catalog, so a pulled stick never pairs a
+    /// header with the files of another catalog.
+    fn remove_header(folder: &Path) -> Result<(), StoreError> {
+        match fs::remove_file(folder.join(Self::HEADER)) {
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// The reference reader: reads any catalog of major version 2. Fields and files of a later
+    /// minor version are passed over; games and trees of an unknown kind and launch records of an
+    /// unknown method are left out, and so are the references to them. A bad reference counts as
+    /// none; a bad header, a short file or a list outside `catgames.dat` is a damaged catalog.
     pub fn read(folder: &Path) -> Result<StickCatalog, StoreError> {
         let damaged = |what: &str| StoreError::Damaged(format!("stick catalog: {what}"));
         let header = fs::read(folder.join(Self::HEADER))?;
-        if header.len() < 32 || !header.starts_with(Self::MAGIC) {
+        if header.len() < Self::HEADER_SIZE || !header.starts_with(Self::MAGIC) {
             return Err(damaged("no header"));
         }
         let major = word(&header, 4);
         if major != Self::MAJOR {
             return Err(damaged(&format!("version {major}.{}", word(&header, 6))));
         }
-        let game_count = long(&header, 8) as usize;
-        let category_count = long(&header, 12) as usize;
-        let game_size = usize::from(word(&header, 24));
-        let category_size = usize::from(word(&header, 26));
-        if game_size < Self::GAME_SIZE || category_size < Self::CATEGORY_SIZE {
+        let count = |at: usize| long(&header, at) as usize;
+        let size = |at: usize| usize::from(word(&header, at));
+        let (game_size, launch_size, tree_size, category_size) =
+            (size(48), size(50), size(52), size(54));
+        if game_size < Self::GAME_SIZE
+            || launch_size < Self::LAUNCH_SIZE
+            || tree_size < Self::TREE_SIZE
+            || category_size < Self::CATEGORY_SIZE
+        {
             return Err(damaged("records too small"));
         }
-        let games = fs::read(folder.join("games.dat"))?;
-        let categories = fs::read(folder.join("cats.dat"))?;
-        let members = fs::read(folder.join("catgames.dat"))?;
-        let strings = fs::read(folder.join("strings.dat"))?;
-        let short = |file: &[u8], count: usize, size: usize| {
-            count
-                .checked_mul(size)
-                .is_none_or(|needed| file.len() < needed)
+        // A file shorter than the header says is damage; a longer one may be of a later version.
+        let file = |name: &str, count: usize, size: usize| -> Result<Vec<u8>, StoreError> {
+            let bytes = fs::read(folder.join(name))?;
+            match count.checked_mul(size) {
+                Some(needed) if bytes.len() >= needed => Ok(bytes),
+                _ => Err(damaged(&format!("{name} too short"))),
+            }
         };
-        if short(&games, game_count, game_size) || short(&categories, category_count, category_size)
-        {
-            return Err(damaged("records missing"));
+        let games = file("games.dat", count(12), game_size)?;
+        let launches = file("launch.dat", count(16), launch_size)?;
+        let trees = file("trees.dat", count(20), tree_size)?;
+        let categories = file("cats.dat", count(24), category_size)?;
+        let entries = file("catgames.dat", count(28), 4)?;
+        let strings = file("strings.dat", count(32), 1)?;
+        let texts = file("texts.dat", count(36), 1)?;
+        let strings = &strings[..count(32)];
+        let texts = &texts[..count(36)];
+        if strings.last() != Some(&0) {
+            return Err(damaged("strings.dat not ended"));
         }
-        let text = |offset: u32| -> Result<String, StoreError> {
-            let tail = strings
-                .get(offset as usize..)
-                .ok_or_else(|| damaged("string offset"))?;
-            let end = tail
-                .iter()
-                .position(|&byte| byte == 0)
-                .ok_or_else(|| damaged("string end"))?;
+        let pictures = |name: &str, at: usize| -> Result<Pictures, StoreError> {
+            let pictures = Pictures {
+                width: word(&header, 56 + 4 * at),
+                height: word(&header, 58 + 4 * at),
+                slots: long(&header, 40 + 4 * at),
+            };
+            let bytes = u64::from(pictures.slots)
+                * u64::from(pictures.width)
+                * u64::from(pictures.height)
+                * 2;
+            match bytes {
+                0 => Ok(pictures),
+                _ if fs::metadata(folder.join(name))?.len() >= bytes => Ok(pictures),
+                _ => Err(damaged(&format!("{name} too short"))),
+            }
+        };
+        let tiles = pictures(Self::TILES, 0)?;
+        let covers = pictures(Self::COVERS, 1)?;
+        let text = |offset: u32| -> String {
+            let tail = strings.get(offset as usize..).unwrap_or_default();
+            let end = tail.iter().position(|&byte| byte == 0).unwrap_or(0);
             // ISO-8859-1 is the first 256 code points.
-            Ok(tail[..end].iter().map(|&byte| char::from(byte)).collect())
+            tail[..end].iter().map(|&byte| char::from(byte)).collect()
+        };
+        let slot =
+            |slot: u32, pictures: &Pictures| Some(slot).filter(|&slot| slot < pictures.slots);
+        let entry_count = count(28) as u64;
+        let range = |record: &[u8], at: usize| -> Result<&[u8], StoreError> {
+            let (first, length) = (u64::from(long(record, at)), u64::from(long(record, at + 4)));
+            match length {
+                0 => Ok(&[]),
+                _ if first + length <= entry_count => {
+                    Ok(&entries[first as usize * 4..(first + length) as usize * 4])
+                }
+                _ => Err(damaged("list outside catgames.dat")),
+            }
         };
 
-        let mut catalog = StickCatalog {
-            created: Timestamp(Self::AMIGA_EPOCH + i64::from(long(&header, 20))),
-            games: Vec::new(),
-            categories: Vec::new(),
+        // Which stored games, trees and categories are kept, and their new indexes.
+        let kept_games: Vec<Option<u32>> = (games.chunks_exact(game_size).take(count(12)))
+            .scan(0, |kept, record| {
+                Some(KINDS.get(usize::from(record[49])).map(|_| {
+                    *kept += 1;
+                    *kept - 1
+                }))
+            })
+            .collect();
+        let game_list = |listed: &[u8]| -> Vec<u32> {
+            (listed.as_chunks::<4>().0.iter())
+                .filter_map(|game| *kept_games.get(u32::from_be_bytes(*game) as usize)?)
+                .collect()
         };
-        // Where each stored game and category is in `catalog`, if kept.
-        let mut kept_games = Vec::with_capacity(game_count);
-        let mut genres = Vec::with_capacity(game_count);
-        for record in games.chunks_exact(game_size).take(game_count) {
-            let (Some(&kind), Some(&format)) = (
-                KINDS.get(usize::from(record[26])),
-                FORMATS.get(usize::from(record[27])),
-            ) else {
-                kept_games.push(None);
-                continue;
+        let mut catalog = StickCatalog {
+            created: Timestamp(Self::AMIGA_EPOCH + i64::from(long(&header, 8))),
+            games: Vec::new(),
+            trees: Vec::new(),
+            categories: Vec::new(),
+            tiles,
+            covers,
+        };
+        let mut kept_trees = Vec::with_capacity(count(20));
+        for record in trees.chunks_exact(tree_size).take(count(20)) {
+            let kind = match record[8] {
+                0 => TreeKind::Categories,
+                1 => TreeKind::Games(game_list(range(record, 16)?)),
+                2 => TreeKind::RecentlyPlayed,
+                3 => TreeKind::Favourites,
+                4 => TreeKind::BrowseBy,
+                _ => {
+                    kept_trees.push(None);
+                    continue;
+                }
             };
-            let flags = word(record, 34);
-            kept_games.push(Some(catalog.games.len() as u32));
-            genres.push(word(record, 32));
-            catalog.games.push(CatalogGame {
-                id: long(record, 0),
-                title: text(long(record, 4))?,
-                sort_title: text(long(record, 8))?,
-                path: text(long(record, 12))?,
-                arguments: text(long(record, 16))?,
-                cover: text(long(record, 20))?,
-                year: Some(Year(word(record, 24))).filter(|year| year.0 != 0),
+            kept_trees.push(Some(catalog.trees.len() as u16));
+            catalog.trees.push(CatalogTree {
+                name: text(long(record, 0)),
+                tab: text(long(record, 4)),
                 kind,
-                format,
-                // A code from a later version: THEA1200's own machine.
-                chipset: CHIPSETS
-                    .get(usize::from(record[28]))
-                    .copied()
-                    .unwrap_or(Chipset::Aga),
-                model: MODELS
-                    .get(usize::from(record[29]))
-                    .copied()
-                    .unwrap_or(AmigaModel::A1200),
-                players: record[30],
-                disks: record[31],
-                genre: None,
-                ntsc: flags & 1 != 0,
-                favourite: flags & 2 != 0,
-                cd32_pad: flags & 4 != 0,
-                mouse: flags & 8 != 0,
             });
         }
-        let mut kept_categories: Vec<Option<u16>> = Vec::with_capacity(category_count);
-        for record in categories.chunks_exact(category_size).take(category_count) {
-            let parent = word(record, 0);
-            let parent = match parent {
-                NONE => Some(None),
+        let mut kept_categories: Vec<Option<u16>> = Vec::with_capacity(count(24));
+        for record in categories.chunks_exact(category_size).take(count(24)) {
+            // Parents come first: a parent that is not kept yet is a bad one.
+            let parent = match word(record, 0) {
+                NONE16 => Some(None),
                 parent => kept_categories
                     .get(usize::from(parent))
                     .copied()
                     .flatten()
                     .map(Some),
             };
-            let (Some(parent), Some(&tree)) = (parent, TREES.get(usize::from(word(record, 2))))
-            else {
+            let tree = kept_trees
+                .get(usize::from(word(record, 2)))
+                .copied()
+                .flatten();
+            let own = range(record, 12)?;
+            range(record, 20)?;
+            let (Some(parent), Some(tree)) = (parent, tree) else {
                 kept_categories.push(None);
                 continue;
             };
-            let first = long(record, 8) as usize;
-            let count = long(record, 12) as usize;
-            let listed = first
-                .checked_add(count)
-                .and_then(|end| end.checked_mul(4))
-                .and_then(|end| members.get(first * 4..end))
-                .ok_or_else(|| damaged("category entries"))?;
             kept_categories.push(Some(catalog.categories.len() as u16));
             catalog.categories.push(CatalogCategory {
                 parent,
                 tree,
-                name: text(long(record, 4))?,
-                games: listed
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .filter_map(|game| {
-                        let game = u32::from_be_bytes(*game) as usize;
-                        kept_games.get(game).copied().flatten()
-                    })
-                    .collect(),
+                name: text(long(record, 4)),
+                games: game_list(own),
+                tile: slot(long(record, 28), &tiles),
+                all_tile: slot(long(record, 32), &tiles),
             });
         }
-        for (game, genre) in catalog.games.iter_mut().zip(genres) {
-            game.genre = kept_categories.get(usize::from(genre)).copied().flatten();
+        let launch_count = count(16) as u64;
+        for (record, kept) in games.chunks_exact(game_size).zip(&kept_games) {
+            if kept.is_none() {
+                continue;
+            }
+            let (first, length) = (u64::from(long(record, 16)), u64::from(record[48]));
+            let records = if first + length <= launch_count {
+                &launches[first as usize * launch_size..][..length as usize * launch_size]
+            } else {
+                &[]
+            };
+            let (description, length) = (long(record, 20) as usize, usize::from(word(record, 36)));
+            let flags = word(record, 44);
+            catalog.games.push(CatalogGame {
+                id: long(record, 0),
+                title: text(long(record, 4)),
+                publisher: text(long(record, 8)),
+                reason: text(long(record, 12)),
+                launches: (records.chunks_exact(launch_size))
+                    .filter(|launch| launch[0] == Self::WHDLOAD)
+                    .map(|launch| CatalogLaunch {
+                        // A later way to make a drawer starts the same.
+                        made_from: MADE_FROM
+                            .get(usize::from(launch[1]))
+                            .copied()
+                            .unwrap_or_default(),
+                        disks: launch[2],
+                        // A later answer is no answer this reader knows.
+                        returns: RETURNS
+                            .get(usize::from(launch[3]))
+                            .copied()
+                            .unwrap_or_default(),
+                        drawer: text(long(launch, 4)),
+                        slave: text(long(launch, 8)),
+                        options: text(long(launch, 12)),
+                        quit_key: text(long(launch, 16)),
+                        disk_key: text(long(launch, 20)),
+                        kickstart: text(long(launch, 24)),
+                        kickstart_size: long(launch, 28),
+                        memory: long(launch, 32),
+                    })
+                    .collect(),
+                description: (texts.get(description..description + length))
+                    .map(|bytes| bytes.iter().map(|&byte| char::from(byte)).collect())
+                    .unwrap_or_default(),
+                credit: text(long(record, 24)),
+                tile: slot(long(record, 28), &tiles),
+                cover: slot(long(record, 32), &covers),
+                year: Some(Year(word(record, 38))).filter(|year| year.0 != 0),
+                genre: (kept_categories.get(usize::from(word(record, 40)))).and_then(|kept| *kept),
+                ambient: word(record, 42),
+                ntsc: flags & 1 != 0,
+                favourite: flags & 2 != 0,
+                cd32_pad: flags & 4 != 0,
+                mouse: flags & 8 != 0,
+                recent: word(record, 46),
+                kind: KINDS[usize::from(record[49])],
+                media: MEDIA.get(usize::from(record[50])).copied(),
+                disks: record[51],
+                chipset: CHIPSETS.get(usize::from(record[52])).copied(),
+                model: MODELS.get(usize::from(record[53])).copied(),
+                players: record[54],
+                section: record[55],
+            });
         }
         Ok(catalog)
     }
 }
 
-/// `strings.dat` being built: each text once, offset 0 is the empty string.
+impl CategoryNode {
+    /// Lists `game` in the last category of `path` below this one, adding the categories that
+    /// are missing; with an empty path in this one.
+    pub fn add(&mut self, path: impl IntoIterator<Item = impl AsRef<str>>, game: u32) {
+        let node = path.into_iter().fold(self, |node, name| {
+            let name = name.as_ref();
+            match node.children.iter().position(|child| child.name == name) {
+                Some(found) => &mut node.children[found],
+                None => {
+                    node.children.push(CategoryNode {
+                        name: name.to_string(),
+                        ..CategoryNode::default()
+                    });
+                    node.children.last_mut().expect("just added")
+                }
+            }
+        });
+        node.games.push(game);
+    }
+}
+
+/// `strings.dat` being built: each text once; offset 0 is the empty string.
 struct Strings {
     bytes: Vec<u8>,
     offsets: HashMap<Vec<u8>, u32>,
@@ -384,26 +796,9 @@ impl Default for Strings {
 }
 
 impl Strings {
-    /// The offset of `text` in ISO-8859-1; letters outside it lose their accents, other
-    /// characters become `?`.
+    /// The offset of `text` in ISO-8859-1.
     fn add(&mut self, text: &str) -> u32 {
-        // The base letters of Latin Extended-A, U+0100 to U+017F.
-        const EXTENDED_A: &[u8; 128] = b"AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiJjJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
-        let mut latin1 = Vec::with_capacity(text.len());
-        for c in text.chars() {
-            match c {
-                ' '..='~' | '\u{A0}'..='\u{FF}' => latin1.push(c as u8),
-                'Œ' => latin1.extend(b"OE"),
-                'œ' => latin1.extend(b"oe"),
-                '\u{100}'..='\u{17F}' => latin1.push(EXTENDED_A[c as usize - 0x100]),
-                '‘' | '’' | '‚' | '′' => latin1.push(b'\''),
-                '“' | '”' | '„' | '″' => latin1.push(b'"'),
-                '‐' | '‑' | '–' | '—' | '−' => latin1.push(b'-'),
-                '…' => latin1.extend(b"..."),
-                '™' => latin1.extend(b"TM"),
-                _ => latin1.push(b'?'),
-            }
-        }
+        let latin1 = latin1(text, false);
         if latin1.is_empty() {
             return 0;
         }
@@ -417,218 +812,36 @@ impl Strings {
     }
 }
 
+/// `text` in the printable codes of ISO-8859-1, with `\n` between paragraphs if `paragraphs`:
+/// letters outside it lose their accents, typographic quotes and dashes become `'` `"` `-`,
+/// other spaces a space, other characters `?`.
+fn latin1(text: &str, paragraphs: bool) -> Vec<u8> {
+    // The base letters of Latin Extended-A, U+0100 to U+017F.
+    const EXTENDED_A: &[u8; 128] = b"AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiJjJjKkkLlLlLlLlLlNnNnNnnNnOoOoOoOoRrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs";
+    let mut latin1 = Vec::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            ' '..='~' | '\u{A0}'..='\u{FF}' => latin1.push(c as u8),
+            '\n' if paragraphs => latin1.push(b'\n'),
+            'Œ' => latin1.extend(b"OE"),
+            'œ' => latin1.extend(b"oe"),
+            '\u{100}'..='\u{17F}' => latin1.push(EXTENDED_A[c as usize - 0x100]),
+            '‘' | '’' | '‚' | '′' => latin1.push(b'\''),
+            '“' | '”' | '„' | '″' => latin1.push(b'"'),
+            '‐' | '‑' | '–' | '—' | '−' => latin1.push(b'-'),
+            '…' => latin1.extend(b"..."),
+            '™' => latin1.extend(b"TM"),
+            c if c.is_whitespace() => latin1.push(b' '),
+            _ => latin1.push(b'?'),
+        }
+    }
+    latin1
+}
+
 fn word(bytes: &[u8], at: usize) -> u16 {
     u16::from_be_bytes([bytes[at], bytes[at + 1]])
 }
 
 fn long(bytes: &[u8], at: usize) -> u32 {
     u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct Folder(std::path::PathBuf);
-
-    impl Folder {
-        fn new(name: &str) -> Folder {
-            let path =
-                std::env::temp_dir().join(format!("arl-catalog-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).unwrap();
-            Folder(path)
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn game(id: u32, title: &str, format: CatalogFormat) -> CatalogGame {
-        CatalogGame {
-            id,
-            title: title.to_string(),
-            sort_title: title.to_lowercase(),
-            path: format!("Games/{}/{title}.lha", &title[..1]),
-            arguments: String::new(),
-            cover: format!("{id}.iff"),
-            year: Some(Year(1990 + id as u16)),
-            kind: Kind::Game,
-            format,
-            chipset: Chipset::Ocs,
-            model: AmigaModel::A500,
-            players: 2,
-            disks: 0,
-            genre: None,
-            ntsc: id.is_multiple_of(2),
-            favourite: id == 1,
-            cd32_pad: false,
-            mouse: true,
-        }
-    }
-
-    /// Three games, a genre tree with a child, a folder tree and a year.
-    fn sample() -> StickCatalog {
-        let mut catalog = StickCatalog {
-            created: Timestamp(1_765_843_200),
-            games: vec![
-                game(1, "Agony", CatalogFormat::WhdloadArchive),
-                CatalogGame {
-                    disks: 2,
-                    kind: Kind::Demo,
-                    chipset: Chipset::Aga,
-                    model: AmigaModel::A1200,
-                    path: "Demos/B/Börje.m3u".into(),
-                    ..game(2, "Börje", CatalogFormat::FloppyPlaylist)
-                },
-                CatalogGame {
-                    year: None,
-                    cover: String::new(),
-                    ..game(3, "Zool", CatalogFormat::Floppy)
-                },
-            ],
-            categories: Vec::new(),
-        };
-        for game in [0, 2] {
-            let genre =
-                catalog.add_to_category(CatalogTree::Genres, ["Shooter", "Horizontal"], game);
-            catalog.games[game as usize].genre = genre;
-            catalog.add_to_category(CatalogTree::Folders, ["Games"], game);
-        }
-        catalog.add_to_category(CatalogTree::Years, ["1991"], 0);
-        assert_eq!(
-            catalog.add_to_category(CatalogTree::Years, [""; 0], 1),
-            None
-        );
-        catalog
-    }
-
-    #[test]
-    fn read_back_equal() {
-        let folder = Folder::new("round-trip");
-        let catalog = sample();
-        catalog.write(&folder.0).unwrap();
-        assert_eq!(StickCatalog::read(&folder.0).unwrap(), catalog);
-        let header = fs::read(folder.0.join("catalog.hdr")).unwrap();
-        assert_eq!((header.len(), &header[..4]), (32, &b"ARLC"[..]));
-        assert_eq!(fs::read(folder.0.join("games.dat")).unwrap().len(), 3 * 40);
-        assert_eq!(fs::read(folder.0.join("cats.dat")).unwrap().len(), 4 * 20);
-
-        // Written again over the old files, smaller.
-        let smaller = StickCatalog {
-            games: Vec::new(),
-            categories: Vec::new(),
-            ..catalog
-        };
-        smaller.write(&folder.0).unwrap();
-        assert_eq!(StickCatalog::read(&folder.0).unwrap(), smaller);
-    }
-
-    #[test]
-    fn category_found_or_added() {
-        let mut catalog = sample();
-        let count = catalog.categories.len();
-        let shooter = catalog.category(CatalogTree::Genres, None, "Shooter");
-        assert_eq!((shooter, catalog.categories.len()), (0, count));
-        // The same name in another tree is another category.
-        catalog.category(CatalogTree::Publishers, None, "Shooter");
-        assert_eq!(catalog.categories.len(), count + 1);
-    }
-
-    #[test]
-    fn strings_in_latin1() {
-        let mut strings = Strings::default();
-        let titles = ["Börje", "Łódź – “Ša”…", "Œuvre", "日本", ""];
-        let offsets: Vec<u32> = titles.iter().map(|title| strings.add(title)).collect();
-        assert_eq!(offsets[4], 0);
-        assert_eq!(strings.add("Börje"), offsets[0]);
-        let text = |offset: u32| {
-            let tail = &strings.bytes[offset as usize..];
-            tail[..tail.iter().position(|&b| b == 0).unwrap()].to_vec()
-        };
-        assert_eq!(text(offsets[0]), b"B\xF6rje");
-        assert_eq!(text(offsets[1]), b"L\xF3dz - \"Sa\"...");
-        assert_eq!(text(offsets[2]), b"OEuvre");
-        assert_eq!(text(offsets[3]), b"??");
-    }
-
-    /// A reader of version 1.0 reads a catalog of version 1.1: longer records, a longer header,
-    /// another file, and codes it does not know.
-    #[test]
-    fn reads_a_later_minor_version() {
-        let folder = Folder::new("minor");
-        let catalog = sample();
-        catalog.write(&folder.0).unwrap();
-        let path = |name: &str| folder.0.join(name);
-        let grow = |name: &str, size: usize| {
-            let records: Vec<u8> = fs::read(path(name))
-                .unwrap()
-                .chunks_exact(size)
-                .flat_map(|record| [record, &[0xAB; 4]].concat())
-                .collect();
-            fs::write(path(name), records).unwrap();
-        };
-        grow("games.dat", 40);
-        grow("cats.dat", 20);
-        let mut header = fs::read(path("catalog.hdr")).unwrap();
-        header[6..8].copy_from_slice(&1u16.to_be_bytes());
-        header[24..26].copy_from_slice(&44u16.to_be_bytes());
-        header[26..28].copy_from_slice(&24u16.to_be_bytes());
-        header.extend([0xCD; 8]);
-        fs::write(path("catalog.hdr"), &header).unwrap();
-        fs::write(path("ratings.dat"), [1, 2, 3]).unwrap();
-        assert_eq!(StickCatalog::read(&folder.0).unwrap(), catalog);
-
-        // A new format code for the second game, a new tree for the first category: both are
-        // left out, with the child category and the references to them.
-        let mut games = fs::read(path("games.dat")).unwrap();
-        games[44 + 27] = 9;
-        fs::write(path("games.dat"), games).unwrap();
-        let mut categories = fs::read(path("cats.dat")).unwrap();
-        categories[2..4].copy_from_slice(&7u16.to_be_bytes());
-        fs::write(path("cats.dat"), categories).unwrap();
-        let read = StickCatalog::read(&folder.0).unwrap();
-        let titles: Vec<&str> = read.games.iter().map(|game| game.title.as_str()).collect();
-        assert_eq!(titles, ["Agony", "Zool"]);
-        assert_eq!(read.categories.len(), 2);
-        assert_eq!(read.categories[0].games, [0, 1]);
-        assert_eq!(read.categories[1].games, [0]);
-        assert!(read.games.iter().all(|game| game.genre.is_none()));
-    }
-
-    #[test]
-    fn refuses_another_major_version_and_damage() {
-        let folder = Folder::new("refused");
-        sample().write(&folder.0).unwrap();
-        let header_path = folder.0.join("catalog.hdr");
-        let header = fs::read(&header_path).unwrap();
-
-        let mut major = header.clone();
-        major[4..6].copy_from_slice(&2u16.to_be_bytes());
-        fs::write(&header_path, &major).unwrap();
-        assert!(matches!(
-            StickCatalog::read(&folder.0),
-            Err(StoreError::Damaged(_))
-        ));
-
-        let mut games = header.clone();
-        games[8..12].copy_from_slice(&4u32.to_be_bytes());
-        fs::write(&header_path, &games).unwrap();
-        assert!(matches!(
-            StickCatalog::read(&folder.0),
-            Err(StoreError::Damaged(_))
-        ));
-
-        fs::write(&header_path, &header[..20]).unwrap();
-        assert!(matches!(
-            StickCatalog::read(&folder.0),
-            Err(StoreError::Damaged(_))
-        ));
-
-        fs::remove_file(&header_path).unwrap();
-        assert!(StickCatalog::read(&folder.0).is_err());
-    }
 }

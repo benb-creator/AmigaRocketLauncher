@@ -7,6 +7,7 @@ pub mod files;
 pub mod pegasus;
 pub mod safe_file;
 pub mod stick;
+pub mod stick_state;
 
 pub use db::CacheDb;
 pub use error::StoreError;

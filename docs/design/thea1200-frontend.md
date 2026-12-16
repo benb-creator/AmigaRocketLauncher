@@ -13,7 +13,7 @@ Words: **front end** = the Amiga program `arl` on the stick. **ARL on the PC** =
 | Question | Decision | Reason |
 |---|---|---|
 | What it is | A second program, in C, for a 68020 with AmigaOS 3.1. The hook in `S:User-Startup` starts it before Workbench loads (B §4). It reads what ARL on the PC wrote and writes one small state file | Host execution is refused on the device; the device has no network |
-| Reset | Never. Starting a game and leaving it do not reset the Amiga | User, 2026-12-16 (`decisions.md`) |
+| Reset | Never. Starting a game and leaving it do not reset the Amiga. One exception: a game that takes over the keyboard stays startable, with a note that leaving it is HOME › Start Workbench, a restart (`stick-catalog.md` 5) | User, 2026-12-16 (`decisions.md`) |
 | Games | Every game starts through WHDLoad: its own install, or ARL's generic slave with the game's disk images. The quit key ends in ARL. Games without such a way are listed as "Can't start on THEA1200", with the reason | Same decision; WHDLoad returns to its caller (B §2, verified locally) |
 | During a game | The front end stays in memory, without screen, pictures and buffers, and waits for WHDLoad | Fastest way back; no second start-up path |
 | Screen | 1280×720, 16 bit. One back buffer in RAM; changed rectangles are copied to the screen. 8-bit screen through a colour table as fallback | Works the same with Picasso96, CyberGraphX and neither; the board has 4 MB (B §3) |
@@ -169,7 +169,7 @@ Roles as in `ux.md` 5. Every function is reachable with directions and one butto
 2. One key ends the game, and the user is in ARL, on the game's page.
 3. Times: Play → the game's loader runs within 1 s of ARL's own time; quit key → ARL's page within 1 s after the loader hands back.
 
-A method that cannot keep this is not used. So there is no floppy change with restart and no way back through the device's HOME menu, and B §1.2 (option b) and probe 2's questions about it are closed.
+A method that cannot keep this is not used. So there is no floppy change with restart and no way back through the device's HOME menu, and B §1.2 (option b) and probe 2's questions about it are closed. The one exception (user, 2026-12-16): a game that starts but takes over the keyboard, so that the quit key does nothing, stays startable; its launch record says "does not return", and Details and the launch screen say that leaving it restarts the THEA1200 (`stick-catalog.md` 5).
 
 ### 3.2 Two ways, both WHDLoad
 
@@ -522,7 +522,7 @@ Probe 2 (B §7) asked whether a floppy change with a restart works on the device
 | 13 | File names of WHDLoad installs through the device's folder mount: characters FAT refuses, upper and lower case | R05 by rule; B11 on the device | Such an install cannot start, with that reason |
 | 14 | Does the Boot mode setting last, and how long does the device take from power-on to the hook? | B11 | Not ARL's time; 1.5 counts from the start of `arl` |
 | 15 | RGL's WHDLoad package: its WHDLoad version, and whether its copy runs outside RGL's booter (A §8.7, B §10.7) | Not needed: ARL brings WHDLoad and Kickstarts | RGL's package is used for Kickstarts when it is on the stick |
-| 16 | Tabs: `ux.md` 2.2 names All games · Recent · Genres · Folders · Favourites · More; another order or other words there change only what R05 writes | `ux.md` | The front end shows what the catalog lists |
+| 16 | Tabs: settled by the user, Recent · Favourites · Genres · Folders · All · Browse by ▾; `trees.dat` carries order and words, Browse by as kind 4 (`stick-catalog.md` 6) | – | The front end shows what the catalog lists |
 
 ## Appendix A. Changes made while building
 

@@ -1,6 +1,8 @@
 //! "Prepare stick for THEA1200": puts the library's games on a stick in the formats THEA1200's own
 //! menu loads (`platforms.md` 1: WHDLoad `.lha`, `.adf`, `.hdf`/`.vhd`, `.iso`/`.cue`, `.m3u`) and
-//! writes the stick catalog of route B (`docs/design/stick-catalog.md`).
+//! writes the stick catalog 2.0 of route B (`docs/design/stick-catalog.md`). Launch records,
+//! pictures and descriptions come with task R05 of `thea1200-frontend.md`; until then every game
+//! of the catalog is one that cannot start.
 //!
 //! Layout: `Games/`, `Programs/`, `Demos/` by kind (firmware up to 1.0.2 reads only these), then a
 //! folder per letter or genre, split into ranges such as `AA-AL` above 200 games, as RGL suggests
@@ -8,7 +10,6 @@
 //! several disks are `<Title>.m3u` with the disks in `<Title>/` (relative paths, as in the THEA1200
 //! manual); a cue sheet goes with its tracks into `<Title>/`.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
@@ -22,13 +23,15 @@ use arl_formats::{
     ByteSource, Container, ContainerEntry, ContainerError, Containers, CueSheet, FileSource, Limits,
 };
 use arl_model::{
-    AmigaModel, Availability, CdFormat, Chipset, ControlDevice, DiskImage, FileRef, Game, GenreId,
-    Kind, Machine, Media, Players, Source, SourceId, SourceState, Timestamp, VideoStandard,
+    Availability, CdFormat, ControlDevice, DiskImage, FileRef, Game, GenreId, Kind, Machine, Media,
+    Players, SectionLabel, SortOrder, Source, SourceId, SourceState, Timestamp, VideoStandard,
     WhdloadPacking,
 };
 use arl_observable::{List, Value};
 use arl_store::StoreError;
-use arl_store::catalog::{CatalogFormat, CatalogGame, CatalogTree, StickCatalog};
+use arl_store::catalog::{
+    CatalogGame, CatalogMedia, CatalogTree, CategoryNode, StickCatalog, TreeKind,
+};
 use arl_store::safe_file::SafeFile;
 
 use crate::{
@@ -39,16 +42,11 @@ use crate::{
 #[cfg(test)]
 mod tests;
 
-/// Makes an ILBM cover of `width`×`height` from the bytes of an image file: `arl_media::Ilbm`,
-/// set by the program, since `arl-core` does not depend on `arl-media`.
-pub type CoverEncoder = Arc<dyn Fn(&[u8], u32, u32) -> Option<Vec<u8>> + Send + Sync>;
-
 /// "Prepare stick for THEA1200": copies and converts games and writes the stick catalog.
 pub struct StickPrep {
     ctx: Context,
     this: Weak<StickPrep>,
     folders: Value<PrepFolders>,
-    covers: RefCell<Option<CoverEncoder>>,
     result: Value<Option<Rc<PrepResult>>>,
 }
 
@@ -58,7 +56,6 @@ impl StickPrep {
             ctx: ctx.clone(),
             this: this.clone(),
             folders: Value::new(PrepFolders::default()),
-            covers: RefCell::new(None),
             result: Value::new(None),
         })
     }
@@ -66,11 +63,6 @@ impl StickPrep {
     /// How the games are grouped on the stick; `plan` reads it.
     pub fn folders(&self) -> &Value<PrepFolders> {
         &self.folders
-    }
-
-    /// Sets how catalog covers are made; without it the catalog has none.
-    pub fn set_cover_encoder(&self, encoder: CoverEncoder) {
-        *self.covers.borrow_mut() = Some(encoder);
     }
 
     /// Works out on the target's disk lane what putting the library's games on `target` takes;
@@ -211,7 +203,6 @@ impl StickPrep {
         let task = Preparation {
             root: plan.root,
             works,
-            covers: self.covers.borrow().clone(),
             created: Timestamp(self.ctx.environment.clock.now()),
         };
         let spec = JobSpec {
@@ -308,11 +299,10 @@ pub struct PrepResult {
 /// What the worker needs of a game: its catalog record and the local copies, the chosen first.
 #[derive(Clone, Debug)]
 struct Entry {
-    /// Path, format, disks and the machine are filled in when the copy is chosen.
+    /// Media, disks and the machine are filled in when the copy is chosen.
     game: CatalogGame,
+    sort_title: Arc<str>,
     genre: Option<GenreId>,
-    publisher: Option<Arc<str>>,
-    cover: Option<Arc<Path>>,
     candidates: Vec<Candidate>,
 }
 
@@ -394,7 +384,6 @@ struct Planned {
 struct Preparation {
     root: PathBuf,
     works: Vec<Work>,
-    covers: Option<CoverEncoder>,
     created: Timestamp,
 }
 
@@ -429,36 +418,47 @@ struct Names(HashSet<String>);
 
 impl Entry {
     fn of(game: &Game, candidates: Vec<Candidate>) -> Entry {
+        // Until R05 writes launch records.
+        const REASON: &str =
+            "This ARL does not yet prepare games for its front end on the THEA1200.";
         let controls = game.controls();
         Entry {
             game: CatalogGame {
                 id: game.id().0,
                 title: game.title().to_string(),
-                sort_title: game.sort_title().to_string(),
-                path: String::new(),
-                arguments: String::new(),
-                cover: String::new(),
+                publisher: game.publisher().as_deref().unwrap_or_default().to_string(),
+                reason: REASON.to_string(),
+                launches: Vec::new(),
+                description: String::new(),
+                credit: String::new(),
+                tile: None,
+                cover: None,
                 year: game.year(),
+                genre: None,
+                ambient: 0,
+                ntsc: false,
+                favourite: game.favourite(),
+                cd32_pad: controls.contains(&ControlDevice::Cd32Pad),
+                mouse: controls.contains(&ControlDevice::Mouse),
+                recent: 0,
                 kind: game.kind(),
-                format: CatalogFormat::Floppy,
-                chipset: Chipset::Ocs,
-                model: AmigaModel::A500,
+                media: None,
+                disks: 0,
+                chipset: None,
+                model: None,
                 players: match game.players() {
                     None => 0,
                     Some(Players::One) => 1,
                     Some(Players::TwoTogether | Players::TwoInTurns) => 2,
                     Some(Players::ThreeOrMore) => 3,
                 },
-                disks: 0,
-                genre: None,
-                ntsc: false,
-                favourite: game.favourite(),
-                cd32_pad: controls.contains(&ControlDevice::Cd32Pad),
-                mouse: controls.contains(&ControlDevice::Mouse),
+                section: match SortOrder::TitleAz.section_of(game, Timestamp(0)) {
+                    Some(SectionLabel::Letter(letter)) => letter as u8,
+                    _ => b'#',
+                },
             },
+            sort_title: game.sort_title(),
             genre: game.genre(),
-            publisher: game.publisher(),
-            cover: game.cover().image,
             candidates,
         }
     }
@@ -488,35 +488,29 @@ impl Entry {
     ) -> Work {
         let Candidate { media, machine, .. } = &self.candidates[candidate];
         let game = &mut self.game;
-        (game.model, game.chipset) = (machine.model, machine.chipset);
+        (game.model, game.chipset) = (Some(machine.model), Some(machine.chipset));
         game.ntsc = machine.video == VideoStandard::Ntsc;
-        (game.format, game.disks) = match media {
-            Media::Whdload(_) => (CatalogFormat::WhdloadArchive, 0),
-            Media::Floppies(set) if set.disks.len() + set.save_disks.len() > 1 => {
-                (CatalogFormat::FloppyPlaylist, set.disks.len() as u8)
-            }
-            Media::Floppies(set) => (CatalogFormat::Floppy, set.disks.len() as u8),
-            Media::Cd(_) => (CatalogFormat::Cd, 1),
-            Media::HardFile(_) => (CatalogFormat::HardFile, 0),
+        let (media, disks) = match media {
+            Media::Whdload(_) => (CatalogMedia::WhdloadInstall, 0),
+            Media::Floppies(set) => (CatalogMedia::Floppies, set.disks.len() as u8),
+            Media::Cd(_) => (CatalogMedia::Cd, 1),
+            Media::HardFile(_) => (CatalogMedia::HardFile, 0),
         };
+        (game.media, game.disks) = (Some(media), disks);
         let mut pieces = Vec::new();
-        let (path, folder) = match shape {
-            Shape::InPlace(path) => {
-                let folder = path
-                    .rsplit_once('/')
-                    .map_or("", |(folder, _)| folder)
-                    .to_string();
-                (path, folder)
-            }
+        let folder = match shape {
+            Shape::InPlace(path) => path
+                .rsplit_once('/')
+                .map_or("", |(folder, _)| folder)
+                .to_string(),
             Shape::Single(extension, content, size) => {
                 let name = names.add(&folder, &fat_name(&game.title));
-                let path = format!("{folder}/{name}.{extension}");
                 pieces.push(Piece {
-                    target: path.clone(),
+                    target: format!("{folder}/{name}.{extension}"),
                     size,
                     content,
                 });
-                (path, folder)
+                folder
             }
             Shape::Disks(disks, count) => {
                 let name = names.add(&folder, &fat_name(&game.title));
@@ -533,19 +527,17 @@ impl Entry {
                         content,
                     });
                 }
-                let path = format!("{folder}/{name}.m3u");
                 pieces.push(Piece {
-                    target: path.clone(),
+                    target: format!("{folder}/{name}.m3u"),
                     size: playlist.len() as u64,
                     content: Content::Text(playlist),
                 });
-                (path, folder)
+                folder
             }
             Shape::Cue((cue, size), tracks) => {
                 let name = names.add(&folder, &fat_name(&game.title));
-                let path = format!("{folder}/{name}/{name}.cue");
                 pieces.push(Piece {
-                    target: path.clone(),
+                    target: format!("{folder}/{name}/{name}.cue"),
                     size,
                     content: cue,
                 });
@@ -556,10 +548,9 @@ impl Entry {
                         content,
                     });
                 }
-                (path, folder)
+                folder
             }
         };
-        game.path = path;
         // What an earlier preparation wrote stays.
         pieces.retain(|piece| {
             fs::metadata(root.join(&piece.target)).map_or(true, |found| found.len() != piece.size)
@@ -830,7 +821,7 @@ impl Task for Planning {
                     fat_name(&genre_name(genre.0.split('/').next().unwrap_or_default()))
                 }
                 (PrepFolders::Genres, None) => "Other".to_string(),
-                (PrepFolders::Letters, _) => match game.sort_title.chars().next() {
+                (PrepFolders::Letters, _) => match entry.sort_title.chars().next() {
                     Some(letter) if letter.is_ascii_alphabetic() => {
                         letter.to_ascii_uppercase().to_string()
                     }
@@ -841,7 +832,7 @@ impl Task for Planning {
         }
         let mut folder_of = vec![String::new(); entries.len()];
         for ((kind, group), mut members) in groups {
-            members.sort_by(|&a, &b| entries[a].game.sort_title.cmp(&entries[b].game.sort_title));
+            members.sort_by(|&a, &b| entries[a].sort_title.cmp(&entries[b].sort_title));
             let folder = format!("{kind}/{group}");
             if members.len() <= FOLDER_LIMIT {
                 for index in members {
@@ -850,7 +841,7 @@ impl Task for Planning {
                 continue;
             }
             let prefix = |index: usize| {
-                let start: String = entries[index].game.sort_title.chars().take(2).collect();
+                let start: String = entries[index].sort_title.chars().take(2).collect();
                 fat_name(&start).to_uppercase()
             };
             for chunk in members.chunks(FOLDER_LIMIT) {
@@ -948,59 +939,84 @@ impl Task for Preparation {
 }
 
 impl Preparation {
-    /// The catalog of the games on the stick, with covers made where missing or older than the image.
+    /// The catalog of the games on the stick: the trees with a tab in the order of the Library's
+    /// tabs (`ux.md` 2.2), Browse by, then the other trees that have games.
     fn write_catalog(&self, mut placed: Vec<&Work>) -> Result<(), Stop> {
-        let folder = self.root.join(StickCatalog::FOLDER);
-        let covers = folder.join("covers");
-        let (width, height) = StickCatalog::COVER_SIZE;
-        let modified = |path: &Path| fs::metadata(path).and_then(|found| found.modified()).ok();
-        placed.sort_by(|a, b| a.entry.game.sort_title.cmp(&b.entry.game.sort_title));
-        let mut catalog = StickCatalog {
-            created: self.created,
-            games: Vec::with_capacity(placed.len()),
-            categories: Vec::new(),
-        };
-        let mut drawn = HashSet::new();
+        // The Library's words; R05 takes them in the user's language.
+        const NO_GENRE: &str = "Genre not known";
+        placed.sort_by(|a, b| a.entry.sort_title.cmp(&b.entry.sort_title));
+        let mut catalog = StickCatalog::new(self.created);
+        let mut genres = CategoryNode::default();
+        let mut folders = CategoryNode::default();
+        let mut years = CategoryNode::default();
+        let mut publishers = CategoryNode::default();
+        let (mut unknown, mut all, mut stuck) = (Vec::new(), Vec::new(), Vec::new());
         for (index, work) in placed.into_iter().enumerate() {
             let index = index as u32;
-            let entry = &work.entry;
-            let mut game = entry.game.clone();
-            if let Some(genre) = &entry.genre {
-                let path = genre.0.split('/').map(genre_name);
-                game.genre = catalog.add_to_category(CatalogTree::Genres, path, index);
+            let game = &work.entry.game;
+            match &work.entry.genre {
+                Some(genre) => genres.add(genre.0.split('/').map(genre_name), index),
+                None => unknown.push(index),
             }
-            catalog.add_to_category(CatalogTree::Folders, work.folder.split('/'), index);
+            folders.add(work.folder.split('/'), index);
             if let Some(year) = game.year {
-                catalog.add_to_category(CatalogTree::Years, [year.0.to_string()], index);
+                years.add(
+                    [format!("{}s", year.0 - year.0 % 10), year.0.to_string()],
+                    index,
+                );
             }
-            if let Some(publisher) = &entry.publisher {
-                catalog.add_to_category(CatalogTree::Publishers, [publisher], index);
+            if !game.publisher.is_empty() {
+                publishers.add([&game.publisher], index);
             }
-            if let (Some(encoder), Some(image)) = (&self.covers, &entry.cover) {
-                let name = format!("{}.iff", game.id);
-                let path = covers.join(&name);
-                let made = modified(&path);
-                let fresh = made.is_some() && made >= modified(image);
-                let cover = (!fresh)
-                    .then(|| fs::read(image).ok())
-                    .flatten()
-                    .and_then(|bytes| encoder(&bytes, width, height));
-                if let Some(cover) = &cover {
-                    SafeFile::save(&path, cover)?;
-                }
-                if fresh || cover.is_some() {
-                    game.cover = name.clone();
-                    drawn.insert(name);
-                }
+            if game.kind == Kind::Game {
+                all.push(index);
             }
-            catalog.games.push(game);
+            if game.launches.is_empty() {
+                stuck.push(index);
+            }
+            catalog.games.push(game.clone());
         }
-        for file in fs::read_dir(&covers).into_iter().flatten().flatten() {
-            if !drawn.contains(file.file_name().to_string_lossy().as_ref()) {
-                let _ = fs::remove_file(file.path());
+        // Last, apart from Other.
+        if !unknown.is_empty() {
+            genres.children.push(CategoryNode {
+                name: NO_GENRE.to_string(),
+                games: unknown,
+                children: Vec::new(),
+            });
+        }
+        let tree = |name: &str, tab: &str, kind| CatalogTree {
+            name: name.to_string(),
+            tab: tab.to_string(),
+            kind,
+        };
+        catalog.trees.extend([
+            tree("Recently played", "Recent", TreeKind::RecentlyPlayed),
+            tree("Favourites", "Favourites", TreeKind::Favourites),
+        ]);
+        let genre_tree = catalog.add_tree("Genres", "Genres", genres);
+        catalog.add_tree("Folders", "Folders", folders);
+        catalog.trees.extend([
+            tree("All games", "All", TreeKind::Games(all)),
+            tree("Browse by", "Browse by", TreeKind::BrowseBy),
+        ]);
+        for (name, root) in [("Years", years), ("Publishers", publishers)] {
+            if !root.children.is_empty() {
+                catalog.add_tree(name, "", root);
             }
         }
-        Ok(catalog.write(&folder)?)
+        if !stuck.is_empty() {
+            catalog
+                .trees
+                .push(tree("Can't start on THEA1200", "", TreeKind::Games(stuck)));
+        }
+        for (index, category) in catalog.categories.iter().enumerate() {
+            if category.tree == genre_tree {
+                for &game in &category.games {
+                    catalog.games[game as usize].genre = Some(index as u16);
+                }
+            }
+        }
+        Ok(catalog.write(&self.root.join(StickCatalog::FOLDER))?)
     }
 }
 
