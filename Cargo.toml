@@ -74,6 +74,9 @@ qrcodegen = "1.8.0"
 
 slotmap = "1.1.1"
 
+# Textures without lifetimes: one `DisplaySession` owns renderer and textures and is dropped as a whole.
+sdl3 = { version = "0.23.0", features = ["unsafe_textures"] }
+
 # The stubs of T00 do not use their dependencies yet; set both back to "warn" when all crates are implemented.
 [workspace.lints.cargo]
 unused_dependencies = "allow"
