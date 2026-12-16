@@ -1985,6 +1985,8 @@ pub(crate) mod tests {
         });
         let case = |bench: &Bench| bench.screen.empty.as_ref().map(|empty| empty.case.clone());
         assert_eq!(case(&bench), None);
+        // The filters count every game: the grid opens without them.
+        assert!(bench.app().browser().made_filters().is_none());
         // A filter that leaves nothing: Reset filters brings the games back.
         let filters = bench.app().browser().filters().clone();
         filters.set_ticked(

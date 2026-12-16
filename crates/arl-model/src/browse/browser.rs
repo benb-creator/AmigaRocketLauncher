@@ -37,6 +37,8 @@ pub struct Browser {
     trees: Rc<dyn List<Rc<CategoryTree>>>,
     visibility: Rc<Visibility>,
     filters: OnceCell<Rc<Filters>>,
+    /// The filters' `active_count` once they are made.
+    active_filters: Value<u32>,
     search: OnceCell<Rc<Search>>,
     view: Value<Rc<LibraryView>>,
     tree: Cell<TreeId>,
@@ -85,6 +87,7 @@ impl Browser {
                 trees,
                 visibility,
                 filters: OnceCell::new(),
+                active_filters: Value::new(0),
                 search: OnceCell::new(),
                 tree: Cell::new(TreeId::All),
                 path: RefCell::new(Vec::new()),
@@ -151,10 +154,30 @@ impl Browser {
         &self.visibility
     }
 
-    /// Made at the first call.
+    /// Made at the first call; they count every game, so the grid does without them until the
+    /// View panel opens.
     pub fn filters(&self) -> &Rc<Filters> {
-        self.filters
-            .get_or_init(|| Filters::new(&self.library, &self.visibility, &self.turn))
+        self.filters.get_or_init(|| {
+            let filters = Filters::new(&self.library, &self.visibility, &self.turn);
+            let this = self.this.clone();
+            let count = filters.active_count().observe(move |count| {
+                if let Some(browser) = this.upgrade() {
+                    browser.active_filters.set(*count);
+                }
+            });
+            self.subscriptions.borrow_mut().add(count);
+            filters
+        })
+    }
+
+    /// The filters, if something made them.
+    pub fn made_filters(&self) -> Option<&Rc<Filters>> {
+        self.filters.get()
+    }
+
+    /// The number of filters with a ticked value, without making the filters: 0 until then.
+    pub fn active_filters(&self) -> &Value<u32> {
+        &self.active_filters
     }
 
     /// Made at the first call; it finds publishers and years.
@@ -1471,5 +1494,38 @@ pub(crate) mod tests {
 
         let json = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<BrowserState>(&json).unwrap(), state);
+    }
+
+    #[test]
+    fn the_filter_count_is_there_before_the_filters() {
+        let (turn, library) = library();
+        let mut generator = Generator::new();
+        for _ in 0..20 {
+            generator.add(&library);
+        }
+        let browser = Browser::new(&library, &turn);
+        browser.restore(&BrowserState::default());
+        assert_eq!(browser.active_filters().get(), 0);
+        assert!(
+            browser.made_filters().is_none(),
+            "the filters count every game: only the View panel makes them"
+        );
+
+        let genre = FacetValue::Genre(GenreId("shooter".into()));
+        browser
+            .filters()
+            .set_ticked(FilterId::Genre, std::slice::from_ref(&genre));
+        assert_eq!(browser.active_filters().get(), 1);
+        browser.filters().reset();
+        assert_eq!(browser.active_filters().get(), 0);
+
+        // A stored filter makes them at once.
+        let other = Browser::new(&library, &turn);
+        other.restore(&BrowserState {
+            filters: vec![(FilterId::Genre, vec![genre])],
+            ..BrowserState::default()
+        });
+        assert!(other.made_filters().is_some());
+        assert_eq!(other.active_filters().get(), 1);
     }
 }

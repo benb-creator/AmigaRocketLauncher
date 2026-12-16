@@ -1875,3 +1875,9 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `AmigaVision` | – | Subcategory "Editor" makes a title an application | Level editors listed as games |
 | `Matcher`, `ReferenceIndex` | K (T13) | Titles whose numbers differ do not join (a machine's number such as CD32 does not count); of several games with the title the one with the year, then the publisher, then without a note in brackets; another subtitle of the same main title; the title after a person's name ("Sid Meier's Civilization") | Well-known games were unsure matches |
 | `Wikidata` | K.41 | Of several items of a game, the one with its title | Utopia got the item of its add-on |
+
+### K.62 fix-browse-freeze: no long work on the main thread when the library opens or grows
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `Browser` (T22) | K.36 | `active_filters() -> &Value<u32>` (the filters' `active_count` once made, 0 before) and `made_filters() -> Option<&Rc<Filters>>`. `Filtering` (View button, empty state) uses them, so the library screen no longer makes the filters; the View panel does | Making them counts every game: 9 ms of the 10 ms of "Start browsing" with 9,400 games |

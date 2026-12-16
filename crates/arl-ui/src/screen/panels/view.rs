@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use arl_core::App;
 use arl_model::{
-    Browser, CategoryName, FacetValue, Filter, FilterId, FilterValue, Filters, Format, SortOrder,
-    Source, SourceId, SourceKind, SourceState, Year,
+    Browser, CategoryName, FacetValue, Filter, FilterId, FilterValue, Format, SortOrder, Source,
+    SourceId, SourceKind, SourceState, Year,
 };
 use arl_observable::{List, Observable, ObservableVec, Subscriptions};
 
@@ -23,14 +23,14 @@ use crate::{Action, NodeId, Ui};
 
 /// What the View panel filters by: the source ticks and the browser's filters.
 pub struct Filtering {
-    filters: Rc<Filters>,
+    browser: Rc<Browser>,
     sources: Rc<ObservableVec<Rc<Source>>>,
 }
 
 impl Filtering {
     pub fn new(app: &App) -> Filtering {
         Filtering {
-            filters: app.browser().filters().clone(),
+            browser: app.browser().clone(),
             sources: app.library().sources().clone(),
         }
     }
@@ -43,12 +43,14 @@ impl Filtering {
             .snapshot()
             .iter()
             .any(|source| !source.ticked());
-        self.filters.active_count().get() + u32::from(unticked)
+        self.browser.active_filters().get() + u32::from(unticked)
     }
 
     /// Unticks every value of the filters and ticks every source.
     pub fn reset(&self) {
-        self.filters.reset();
+        if let Some(filters) = self.browser.made_filters() {
+            filters.reset();
+        }
         for source in self.sources.snapshot() {
             source.set_ticked(true);
         }
@@ -56,7 +58,7 @@ impl Filtering {
 
     /// Marks `watch` whenever `active` may change, as long as `subscriptions` live.
     pub fn watch(&self, watch: &Watch, subscriptions: &mut Subscriptions) {
-        subscriptions.add(watch.on(self.filters.active_count().changed()));
+        subscriptions.add(watch.on(self.browser.active_filters().changed()));
         // Tracking: also the sources' ticks.
         subscriptions.add(watch.on(self.sources.changed()));
     }
