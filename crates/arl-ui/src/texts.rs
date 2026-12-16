@@ -187,6 +187,7 @@ words! {
     Maze => "Maze",
     SingleScreenArcade => "Single-screen arcade",
     Pinball => "Pinball",
+    OtherAction => "Other action games",
     ActionAdventure => "Action-adventure",
     Adventure => "Adventure",
     PointAndClick => "Point-and-click",

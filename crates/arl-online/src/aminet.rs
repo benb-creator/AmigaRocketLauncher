@@ -275,13 +275,74 @@ impl<'a> Package<'a> {
             && !BLOCKED.contains(&(self.dir, self.name.0))
     }
 
+    /// What the package is, as its description says: game directories also hold movies, music,
+    /// pictures and tools for games, and game/gag holds jokes rather than games.
+    fn kind(&self) -> Kind {
+        const NOT_PLAYABLE: [&str; 6] = [
+            "non playable",
+            "non-playable",
+            "not playable",
+            "movie",
+            "slideshow",
+            "slide show",
+        ];
+        const GAMES: [&str; 8] = [
+            "game", "games", "spiel", "clone", "player", "players", "jump", "playable",
+        ];
+        const SHOWS: [&str; 7] = [
+            "music",
+            "tunes",
+            "soundtrack",
+            "pictures",
+            "picture",
+            "animation",
+            "anim",
+        ];
+        const TOOLS: [&str; 15] = [
+            "editor",
+            "leveleditor",
+            "tool",
+            "tools",
+            "utility",
+            "cheat",
+            "trainer",
+            "solver",
+            "creator",
+            "generator",
+            "viewer",
+            "font",
+            "fonts",
+            "icon",
+            "screensaver",
+        ];
+        let short = self.short.to_lowercase();
+        if NOT_PLAYABLE.iter().any(|text| short.contains(text)) {
+            return Kind::Demo;
+        }
+        let words: Vec<&str> = short
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect();
+        let says = |list: &[&str]| words.iter().any(|word| list.contains(word));
+        if says(&GAMES) {
+            Kind::Game
+        } else if says(&SHOWS) {
+            Kind::Demo
+        } else if says(&TOOLS) || self.dir == "game/gag" {
+            Kind::Application
+        } else {
+            Kind::Game
+        }
+    }
+
     /// The catalog entry; `day` is the start of the day the INDEX was made.
     fn entry(&self, day: i64, now: Timestamp) -> CatalogEntry {
         let path = format!("{}/{}", self.dir, self.name.0);
         let format = self.name.format();
+        let kind = self.kind();
         let mut record = MetadataRecord::new(ProviderId(KEY.into()), now);
         record.title = Some(self.name.title());
-        record.kind = Some(Kind::Game);
+        record.kind = Some(kind);
         if !self.short.is_empty() {
             record.descriptions.push(Text {
                 language: None,
@@ -290,20 +351,24 @@ impl<'a> Package<'a> {
                 address: None,
             });
         }
-        // Labels the genre mapper knows; the other directories say nothing about the genre.
+        // Labels the genre mapper knows; the other directories say nothing about the genre. The
+        // short description may name it: "Tetris clone" (a hint of the genre mapper).
         let label = match self.dir {
             "game/actio" => Some("Action"),
-            "game/board" => Some("Board Game"),
+            "game/board" => Some("Tabletop game"),
             "game/jump" => Some("Platform"),
             "game/race" => Some("Racing"),
             "game/role" => Some("RPG"),
             "game/shoot" => Some("Shooter"),
             "game/strat" => Some("Strategy"),
             "game/text" => Some("Text Adventure"),
-            "game/think" => Some("Puzzle"),
+            "game/think" => Some("Thinking game"),
             _ => None,
         };
         record.genre_labels.extend(label.map(String::from));
+        if !self.short.is_empty() {
+            record.genre_labels.push(format!("about:{}", self.short));
+        }
         if self.dir == "game/2play" {
             record.players = Some(Players::TwoTogether);
         }
@@ -339,7 +404,7 @@ impl<'a> Package<'a> {
                 format,
             }],
             entry: path,
-            kind: Kind::Game,
+            kind,
             record,
             machine,
             licence: LICENCE.into(),
@@ -700,6 +765,67 @@ mod tests {
     }
 
     #[test]
+    fn packages_that_are_no_games_are_demos_or_applications() {
+        let kind = |line: &str| Package::parse(line).unwrap().kind();
+        for (line, expected) in [
+            (
+                "FatalM2.lha game/shoot 482K 999 Shoot 'em up style game",
+                Kind::Game,
+            ),
+            (
+                "Aquaria.lha game/actio 3.3M 476 Aquaria, underwater game",
+                Kind::Game,
+            ),
+            (
+                "Brian.dms game/demo 384K 999 GREAT AGA platform game demo",
+                Kind::Game,
+            ),
+            (
+                "Wonderland.lha game/jump 124K 999 Jump'n'run + editor",
+                Kind::Game,
+            ),
+            (
+                "CNGP.lha game/gag 22K 999 Stupid number guessing game.",
+                Kind::Game,
+            ),
+            (
+                "Fnurr.lha game/actio 9K 999 Guide a Hot Dog to safety.",
+                Kind::Game,
+            ),
+            (
+                "ring1.lha game/demo 591K 999 Non playable demo of Dungeonmaster style",
+                Kind::Demo,
+            ),
+            (
+                "EDoom_15.lha game/demo 2.6M 999 EvilsDoom Movie Part 15 of 18",
+                Kind::Demo,
+            ),
+            (
+                "Hook.lha game/demo 116K 999 Slide show of pictures from game 'Hook'",
+                Kind::Demo,
+            ),
+            (
+                "mbmus.lha game/misc 202K 999 Extra music for Megaball",
+                Kind::Demo,
+            ),
+            (
+                "Diamond.lha game/misc 340K 999 Tools for Diamond Caves V1.7",
+                Kind::Application,
+            ),
+            (
+                "Cheat.lha game/gag 9K 999 The BEST cheat finder ever",
+                Kind::Application,
+            ),
+            (
+                "HAMCu.lha game/gag 10K 999 Neat screen hack using copper list.",
+                Kind::Application,
+            ),
+        ] {
+            assert_eq!(kind(line), expected, "{line}");
+        }
+    }
+
+    #[test]
     fn text_is_utf8_or_latin1_without_control_characters() {
         assert_eq!(decode(b"Mort\xe1l Szombat"), "Mortál Szombat");
         assert_eq!(decode("Mortál".as_bytes()), "Mortál");
@@ -809,7 +935,11 @@ mod tests {
         assert_eq!(fatal.kind, Kind::Game);
         assert_eq!(fatal.record.title.as_deref(), Some("FatalM2"));
         assert!(fatal.record.descriptions[0].text.contains("full version"));
-        assert_eq!(fatal.record.genre_labels, ["Shooter"]);
+        assert_eq!(
+            fatal.record.genre_labels,
+            ["Shooter", "about:Shoot 'em up style game (full version)"],
+            "the description may name the genre"
+        );
         assert!(
             fatal
                 .record
@@ -844,7 +974,7 @@ mod tests {
 
         let crossings = entry(&catalog, "game/race/ManicCrossings.adf");
         assert_eq!(crossings.machine, Some(MachineProfile::A1200));
-        assert_eq!(crossings.record.genre_labels, ["Racing"]);
+        assert_eq!(crossings.record.genre_labels[0], "Racing");
 
         let fynn = entry(&catalog, "game/2play/Fynn_Thorin_CD32.iso.zip");
         assert_eq!(fynn.files[0].format, Some(Format::Cd));

@@ -9,8 +9,8 @@ use arl_model::{
 use crate::provider::catalog::OnlineCatalog;
 use crate::provider::local::LocalFiles;
 use crate::{
-    AmigaVision, GenreMapper, GenreTree, LibretroThumbnails, WhdloadDb, WhdloadDe, Wikidata,
-    Wikipedia,
+    AmigaVision, GenreMapper, GenreTree, LibretroThumbnails, Mapping, Naming, WhdloadDb, WhdloadDe,
+    Wikidata, Wikipedia,
 };
 
 /// A field of the merged metadata that has its own order of providers.
@@ -223,9 +223,11 @@ impl Merger {
             }
         }
 
-        // The genre: the first provider whose labels name one other than `other`; the labels of the
-        // providers after it may name a narrower genre of the same level-1 genre (AmigaVision's
-        // "Shoot'em Up" with a "vertically scrolling shooter"). Secondary genres of all providers.
+        // The genre: the first provider whose labels name one of their own (not only "Action" or
+        // `other`), else the first that names one at all. The labels of the providers after it
+        // and the title may name the sub-genre its labels leave open (AmigaVision's "Shoot'em Up"
+        // with a "vertically scrolling shooter", "Sports" with "Sensible Soccer"), or a genre where
+        // none names one of its own. Secondary genres of all providers.
         let labelled = Self::ranked(records, policy.order(Genre));
         merged.genre_labels = labelled
             .iter()
@@ -237,37 +239,33 @@ impl Merger {
             .into_iter()
             .filter(|record| !record.genre_labels.is_empty() && order.contains(&record.provider))
             .collect();
-        let mapped: Vec<(Option<GenreId>, Vec<GenreId>)> = labelled
+        let mapped: Vec<Mapping> = labelled
             .iter()
             .map(|record| self.genres.map(&record.genre_labels))
             .collect();
-        let chosen = mapped.iter().enumerate().find_map(|(at, (genre, _))| {
-            genre
-                .clone()
-                .filter(|genre| &*genre.0 != GenreTree::OTHER)
-                .map(|genre| (at, genre))
-        });
-        merged.genre = match chosen {
-            Some((at, genre)) => {
-                providers.push(&labelled[at].provider);
-                let labels: Vec<String> = labelled[at..]
-                    .iter()
-                    .flat_map(|record| record.genre_labels.iter().cloned())
-                    .collect();
-                let (narrower, _) = self.genres.map(&labels);
-                Some(
-                    narrower
-                        .filter(|narrower| GenreTree::top(narrower) == GenreTree::top(&genre))
-                        .unwrap_or(genre),
-                )
-            }
-            None => mapped.iter().find_map(|(genre, _)| genre.clone()),
-        };
+        let chosen = (mapped.iter())
+            .position(|mapping| mapping.naming > Naming::Weak)
+            .or_else(|| mapped.iter().position(|mapping| mapping.primary.is_some()));
+        let mut labels: Vec<String> = labelled[chosen.unwrap_or(0)..]
+            .iter()
+            .flat_map(|record| record.genre_labels.iter().cloned())
+            .collect();
+        labels.extend(
+            merged
+                .title
+                .iter()
+                .map(|title| GenreMapper::hint(&title.value)),
+        );
+        let mapping = chosen.map_or_else(Mapping::default, |at| mapped[at].clone());
+        merged.genre = self.genres.narrow(mapping, &labels).primary;
+        if let Some(at) = chosen {
+            providers.push(&labelled[at].provider);
+        }
         if let Some(genre) = &merged.genre {
             let top = GenreTree::top(genre);
-            for other in mapped
-                .iter()
-                .flat_map(|(genre, more)| genre.iter().chain(more))
+            for other in (mapped.iter())
+                .filter(|mapping| mapping.naming > Naming::Weak)
+                .flat_map(|mapping| mapping.primary.iter().chain(&mapping.secondary))
             {
                 if &*other.0 != GenreTree::OTHER
                     && GenreTree::top(other) != top
@@ -710,7 +708,7 @@ mod tests {
                 vec![genre("shooter/shmup/other")]
             )
         );
-        // "Action" alone names no genre; the next provider's does.
+        // "Action" alone names no genre of its own; the next provider's counts more.
         assert_eq!(
             genre_of(&[
                 ("amigavision", &["Action"]),
@@ -723,12 +721,206 @@ mod tests {
                 ("amigavision", &["Action"]),
                 ("catalog", &["Midi-Programm"])
             ]),
-            (Some(genre(GenreTree::OTHER)), Vec::new())
+            (Some(genre(GenreTree::ACTION)), Vec::new())
+        );
+        assert_eq!(
+            genre_of(&[
+                ("amigavision", &["Simulation"]),
+                ("wikidata", &["business simulation game"])
+            ]),
+            (Some(genre("strategy/economy")), Vec::new()),
+            "\"Simulation\" alone says how, not what"
+        );
+        assert_eq!(
+            genre_of(&[
+                ("amigavision", &["Sports"]),
+                ("wikidata", &["association football video game"])
+            ]),
+            (Some(genre("sports/football/action")), Vec::new())
+        );
+        assert_eq!(
+            genre_of(&[
+                ("amigavision", &["Compilation"]),
+                ("wikidata", &["platform game"])
+            ]),
+            (Some(genre("platform/action")), Vec::new())
         );
         assert_eq!(
             genre_of(&[("catalog", &["Midi-Programm"])]),
             (None, Vec::new())
         );
+    }
+
+    #[test]
+    fn the_title_narrows_the_genre_or_names_one() {
+        let merger = merger();
+        let genre_of = |title: &str, amigavision: &[&str]| {
+            let mut local = record(LocalFiles::ID);
+            local.title = Some(title.into());
+            let mut av = record(AmigaVision::ID);
+            av.genre_labels = labels(amigavision);
+            merger.merge(&[local, av], &english()).genre
+        };
+        assert_eq!(
+            genre_of("Sensible Soccer", &["Sports"]),
+            Some(genre("sports/football/action"))
+        );
+        assert_eq!(
+            genre_of("Pinball Dreams", &["Action"]),
+            Some(genre("arcade/pinball"))
+        );
+        assert_eq!(
+            genre_of("Flight of the Amazon Queen", &["Adventure"]),
+            Some(genre("adventure/other")),
+            "never another level-1 genre than the labels"
+        );
+        assert_eq!(
+            genre_of("Pinball Dreams", &[]),
+            Some(genre("arcade/pinball"))
+        );
+        // Other holds what no genre fits; a game nothing is known of has no genre.
+        assert_eq!(
+            genre_of("Some Game", &["Compilation"]),
+            Some(genre(GenreTree::OTHER))
+        );
+        assert_eq!(genre_of("Xyzzy", &[]), None);
+    }
+
+    /// File names as users have them, through matcher, providers and merge, with the shipped
+    /// AmigaVision and Wikidata snapshots.
+    #[test]
+    fn real_names_get_their_genre_and_sub_genre() {
+        use std::path::Path;
+
+        use arl_formats::FileName;
+        use arl_model::{Format, MatchState};
+
+        use crate::{Clues, KnownGame, Matcher, Providers, Reference, ReferenceIndex};
+
+        const NAMES: [(&str, &str); 32] = [
+            (
+                "Xenon 2 - Megablast (1989)(Image Works)(Disk 1 of 2).adf",
+                "shooter/shmup/vertical",
+            ),
+            ("Silkworm (1989)(Virgin).adf", "shooter/shmup/horizontal"),
+            ("SWIV (1991)(Storm).adf", "shooter/shmup/vertical"),
+            (
+                "Gloom (1995)(Black Magic)(Disk 1 of 2).adf",
+                "shooter/first-person",
+            ),
+            ("Operation Wolf (1988)(Ocean).adf", "shooter/gallery"),
+            (
+                "Bubble Bobble (1989)(Firebird).adf",
+                "platform/single-screen",
+            ),
+            ("Another World (1991)(Delphine).adf", "platform/cinematic"),
+            (
+                "Street Fighter II (1992)(U.S. Gold)(Disk 1 of 5).adf",
+                "fighting/one-on-one",
+            ),
+            ("Golden Axe (1990)(Virgin).adf", "fighting/beat-em-up"),
+            (
+                "Arkanoid (1987)(Discovery Software).adf",
+                "arcade/bat-and-ball",
+            ),
+            ("Pac-Mania (1988)(Grandslam).adf", "arcade/maze"),
+            (
+                "Pinball Dreams (1992)(21st Century)(Disk 1 of 2).adf",
+                "arcade/pinball",
+            ),
+            (
+                "Indiana Jones and the Fate of Atlantis (1992)(LucasArts)(Disk 1 of 11).adf",
+                "adventure/point-and-click",
+            ),
+            (
+                "Hitchhiker's Guide to the Galaxy, The (1986)(Infocom).adf",
+                "adventure/text",
+            ),
+            ("Dungeon Master (1988)(FTL).adf", "rpg/dungeon"),
+            (
+                "Bard's Tale, The (1986)(Electronic Arts).adf",
+                "rpg/dungeon",
+            ),
+            (
+                "Dune II - The Battle for Arrakis (1993)(Virgin)(Disk 1 of 3).adf",
+                "strategy/real-time",
+            ),
+            ("Populous (1989)(Electronic Arts).adf", "strategy/real-time"),
+            ("SimCity (1989)(Maxis).adf", "strategy/economy"),
+            (
+                "Sid Meier's Civilization (1992)(MicroProse)(Disk 1 of 4).adf",
+                "strategy/turn-based",
+            ),
+            (
+                "F-19 Stealth Fighter (1990)(MicroProse)(Disk 1 of 3).adf",
+                "simulation/flight",
+            ),
+            (
+                "Lotus Esprit Turbo Challenge (1990)(Gremlin)[cr Crystal].adf",
+                "racing/behind-view",
+            ),
+            (
+                "Sensible Soccer v1.1 (1992)(Renegade)[cr Crystal].adf",
+                "sports/football/action",
+            ),
+            (
+                "Player Manager (1990)(Anco).adf",
+                "sports/football/management",
+            ),
+            ("Pro Tennis Tour (1989)(Ubi Soft).adf", "sports/racket"),
+            ("Winter Games (1987)(Epyx).adf", "sports/multi-event"),
+            (
+                "Lemmings (1991)(Psygnosis)[cr Skid Row][f].adf",
+                "puzzle/action",
+            ),
+            ("Tetris (1988)(Mirrorsoft).adf", "puzzle/falling-blocks"),
+            ("Battle Chess (1988)(Interplay).adf", "board/board"),
+            ("DungeonMaster_v1.2_0833.lha", "rpg/dungeon"),
+            (
+                "SensibleWorldOfSoccer_v1.7_0840.lha",
+                "sports/football/action",
+            ),
+            ("Populous_v1.1_0069.lha", "strategy/real-time"),
+        ];
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let providers = Providers::all(&assets, &assets.join("none"), &[], Language(*b"en"));
+        let index = Arc::new(ReferenceIndex::new(providers.references()));
+        let matcher = Matcher::new(index.clone());
+        let ctx = crate::index::tests::Context::new(&assets.join("none"));
+        let merger = merger();
+        let mut wrong = Vec::new();
+        for (file, expected) in NAMES {
+            let whdload = file.ends_with(".lha");
+            let name = FileName::parse(file).name;
+            let clues = Clues {
+                slaves: (whdload.then(|| format!("{}.slave", Reference::whdload_name(file))))
+                    .into_iter()
+                    .collect(),
+                format: if whdload {
+                    Format::Whdload
+                } else {
+                    Format::Floppy
+                },
+                hashes: Vec::new(),
+                embedded_ids: Vec::new(),
+                name,
+            };
+            let known = match matcher.matches(&clues).0 {
+                MatchState::Sure { known, .. } => index.get(&known).cloned(),
+                _ => None::<KnownGame>,
+            };
+            let mut local = record(LocalFiles::ID);
+            local.title = Some(clues.name.title.clone());
+            let mut records = vec![local];
+            for provider in providers.offline() {
+                records.extend(provider.record(known.as_ref(), &clues, &ctx).unwrap());
+            }
+            let genre = merger.merge(&records, &english()).genre;
+            if genre != Some(GenreId(expected.into())) {
+                wrong.push((file, genre));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

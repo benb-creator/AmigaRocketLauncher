@@ -395,7 +395,9 @@ Format: **Level 1** (≈ total): level 2 ≈ count; level 3 in brackets.
   multi-directional 40] · run and gun (platform shooter) 115 · top-down and isometric 230 ·
   first-person and 3D 60 · gallery and target 30
 - **Fighting** (220): scrolling beat 'em up 110 · one-on-one fighting 110
-- **Arcade** (235): bat and ball 45 · maze 60 · single-screen arcade 100 · pinball 30
+- **Arcade** (235): bat and ball 45 · maze 60 · single-screen arcade 100 · pinball 30 · other
+  action games (games whose sources say only "Action": 625 AmigaVision titles, Aminet's
+  game/actio, 161 Amigaland posts)
 - **Action-adventure** (100): no split
 - **Adventure** (445): point-and-click 150 · text and illustrated text 170 · other graphic
   adventure (icon/parser, interactive movie) 125
@@ -412,7 +414,10 @@ Format: **Level 1** (≈ total): level 2 ≈ count; level 3 in brackets.
   logic, tile and maze 120 · word, quiz and trivia 50
 - **Board, cards and casino** (95): chess and board games 45 · cards and casino 50
 - **Educational and kids** (70): no split
-- **Other**: compilations, utilities, unknown
+- **Other**: compilations and labels that name no genre (Music, Horror, Party alone)
+
+Games of which no source names a genre are not in Other: the Genres tree lists them last, under
+"Genre not known" (`GenreClassifier::UNKNOWN`), so that Other stays small.
 
 Each game gets one **primary** leaf (shown in genre browsing) and may get secondary leaves (shown
 in filters). Demos, disk magazines and applications are not genres; they are a separate
@@ -470,10 +475,64 @@ Normalize a source label (lower case, remove `'`, `-`, spaces → `shootemup`, `
 | `chess`, `board`, "Board Game"; `cards`, `casino`, `gambling` | board/board; board/cards-casino |
 | `educational`, `education`, `kids` | educational |
 | `compilation` | other (and mark as compilation) |
-| `action` alone, `music`, `horror`, `stealth`, `sandbox`, `party` | use the next tag; else other |
+| `action` alone | use the next source; else arcade/action (other action games) |
+| `music`, `horror`, `stealth`, `sandbox`, `party` | use the next tag; else other |
 
 Order of sources for the genre: OpenRetro tags → LaunchBox genres → Wikidata P136 labels →
 user. Keep the source labels in the metadata file so the mapping can be re-run when the tree changes.
+
+### 3.5 As built (fix-genres, 2026-12-16)
+
+The code is `GenreMapper` (`crates/arl-metadata/src/genre.rs`); its rule tables are the reference,
+this is a summary.
+
+- **Naming**: rows that name a sub-genre ("puzzle-platform game") name it fully (`Sub`); the
+  "(rest)" rows and plain "Shoot 'em up" or "Football" name the main genre and take its largest
+  sub-genre as a default (`Main`); "Action", "Simulation", "Arcade" alone and `other` name no
+  genre of their own (`Weak`).
+- **Sources merged**: user, AmigaVision, online catalog, Wikidata, local files. The first source
+  whose labels name a genre of their own (`Main` or `Sub`) gives the genre; where it names only the
+  main genre, the labels of the sources after it and the game's title may name a sub-genre of the
+  same main genre ("Sports" with "association football video game", "RPG" with the title
+  "Dungeon Master"). When no source names one of its own, any of them or the title may.
+- **Hints**: a label `about:<text>` (Aminet's one-line descriptions, the title in the merge) only
+  narrows or fills in, never changes the main genre that labels name. Titles placed the main
+  genre the same way as the sources' labels for 89 % of the games that have labels (survey below).
+- **Vocabulary**: every genre of the Wikidata snapshot but themes and settings (science fiction,
+  cyberpunk, Christmas, …: 33 labels) maps to the tree (test `every_wikidata_genre_is_mapped_or_a_theme`);
+  Amigaland's German labels with their misspellings ("Adventrue", "Stretegie", "Jum´n Run",
+  "Politsimulation"); AmigaVision's subcategories ("Editor" makes the title an application);
+  names of games that gave a style its name ("Tetris clone", "Boulderdash clone", "R-Type").
+- **Aminet directories**: actio "Action", board "Tabletop game" (board, card and table games,
+  `Main`), jump "Platform", race "Racing", role "RPG", shoot "Shooter", strat "Strategy", text
+  "Text Adventure", think "Thinking game" (puzzle unless the description says chess, cards …,
+  `Weak`); 2play, demo, misc and wb name no genre, their descriptions may. game/gag and packages
+  whose description says movie, slide show, music, pictures, editor, tools … are demos or
+  applications, not games.
+- **archive.org**: the TOSEC list has no subjects; the flag `[SEUCK]` (Shoot-'Em-Up Construction
+  Kit) gives shooter/shmup/vertical.
+- **Online games** get the genre of their entry when the catalog is read, before the metadata
+  service enriches them (thousands of online games take hours).
+
+Survey of 281 TOSEC-style names of well-known games, 144 WHDLoad archives of well-known games and
+120 random WHDLoad archives, through matcher, providers and merge (Amiberry's WHDLoad database,
+archive hashes as the hash job finds them), and of the lists of Amigaland (689 entries), archive.org
+(1,193) and Aminet (5,116), fetched once on 2026-12-16:
+
+| Set | Before: Other | Before: no genre | After: Other | After: Genre not known | After: sub-genre named, not the default |
+|---|---|---|---|---|---|
+| TOSEC names, well-known | 3 % | 8 % | 0 % | 3 % | 52 % |
+| WHDLoad archives, well-known | 3 % | 1 % | 0 % | 1 % | 52 % |
+| WHDLoad archives, random | 6 % | 44 % | 0 % | 42 % | 21 % |
+| Amigaland | 11 % | 1 % | 0 % | 0 % | 42 % |
+| archive.org | 4 % | 75 % | 0 % | 56 % | 21 % |
+| Aminet | 6 % | 40 % | 0 % | 21 % (and 5 % applications, 1 % demos) | 27 % |
+
+Before, "no genre" was listed under Other too, and so was every online game until the metadata
+service had enriched it. What is left without a genre has no genre in any source we have:
+AmigaVision leaves 1,358 games without subcategory, the Wikidata snapshot has no P136 for 3,792 of
+5,750 items, archive.org's public-domain list has only TOSEC names. LaunchBox or TheGamesDB data
+(decision: once their permission arrives) or OpenRetro's tags would fill most of it.
 
 ---
 

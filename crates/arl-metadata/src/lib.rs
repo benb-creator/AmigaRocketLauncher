@@ -6,7 +6,7 @@ pub mod matcher;
 pub mod merge;
 pub mod provider;
 
-pub use genre::{GenreMapper, GenreTree};
+pub use genre::{GenreMapper, GenreTree, Mapping, Naming};
 pub use index::Reference;
 pub use index::ReferenceIndex;
 pub use matcher::Matcher;

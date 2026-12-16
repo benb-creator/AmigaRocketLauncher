@@ -16,8 +16,10 @@ pub struct GenreTree {
 }
 
 impl GenreTree {
-    /// The genre of games no rule places: compilations and labels such as "Action" alone.
+    /// The genre of games no rule places: compilations and labels such as "Music" alone.
     pub const OTHER: &'static str = "other";
+    /// The genre of games labelled "Action" and nothing more.
+    pub const ACTION: &'static str = "arcade/action";
 
     /// Reads `{"format": 1, "genres": [{"id": "shooter/shmup", "name": "Shoot 'em up"}, …]}`,
     /// parents before their children.
@@ -102,6 +104,28 @@ pub struct GenreMapper {
     rules: Vec<Rule>,
 }
 
+/// What labels say of a game's genre.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mapping {
+    /// The genre the game is listed under.
+    pub primary: Option<GenreId>,
+    /// Genres in other level-1 genres than the primary one, never `other`.
+    pub secondary: Vec<GenreId>,
+    pub naming: Naming,
+}
+
+/// How far labels name the primary genre.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Naming {
+    /// No genre of their own: nothing, `other`, or "Action" or "Simulation" alone.
+    #[default]
+    Weak,
+    /// A level-1 genre; the sub-genre is the largest one the labels leave open ("Platform").
+    Main,
+    /// The sub-genre too ("puzzle-platform game").
+    Sub,
+}
+
 /// A rule of `metadata.md` 3.4: labels with a key of `main`, and of `with` where it is not empty,
 /// map to `genre`. Rules with the same `main` are one family, of which only the first match counts.
 struct Rule {
@@ -110,8 +134,7 @@ struct Rule {
     with: &'static str,
     /// The rule's leaf, or its nearest ancestor in the tree.
     genre: Option<GenreId>,
-    /// Applies only when nothing matched before.
-    alone: bool,
+    naming: Naming,
 }
 
 /// A word or a run of words of a label, joined: "shootemup" for "Shoot 'em up".
@@ -123,106 +146,149 @@ struct Key {
 
 impl GenreMapper {
     const ID_LABEL: &'static str = "genre:";
+    /// The start of a label that is a text which may name the genre, such as a package's short
+    /// description or a title: it only narrows what the other labels name, or names a genre where
+    /// they name none of their own.
+    pub const HINT: &'static str = "about:";
 
     pub fn new(tree: Arc<GenreTree>) -> GenreMapper {
         // Keys are the folded words of a label and runs of up to four of them, joined; German
-        // compounds also give their parts ("Rennspiel": renn, spiel).
-        const SHMUP: &str = "shootemup shootemups shmup scrollingshooter";
+        // compounds also give their parts ("Rennspiel": renn, spiel). Names of games that gave a
+        // style its name ("Tetris clone") count as that style; misspellings of the sites too.
+        const SHMUP: &str = "shootemup shootemups shotemup shmup shmups scrollingshooter \
+            railshooter fixedshooter multidirectionalshooter caveflyer galaga galaxian invaders \
+            spaceinvaders asteroids";
+        const SHMUP_HORIZONTAL: &str = "rtype gradius nemesis uridium katakis";
+        // SEUCK: games of the Shoot-'Em-Up Construction Kit, which scrolls vertically.
+        const SHMUP_VERTICAL: &str = "xevious raiden xenon swiv seuck";
         const SHOOTER: &str = "shooter shooters shooting baller ballerspiel";
         const HORIZONTAL: &str = "horizontal horizontally sideways sidescrolling";
         const VERTICAL: &str = "vertical vertically";
-        const RUN_AND_GUN: &str = "runandgun runngun";
-        const PLATFORM: &str =
-            "platform platforms platformer plattform jumpandrun jumpnrun jumprun";
+        const RUN_AND_GUN: &str = "runandgun runngun contra";
+        const PLATFORM: &str = "platform platforms platformer plattform jumpandrun jumpnrun \
+            jumprun jumnrun metroidvania";
         const TOP_DOWN: &str = "topdown overhead isometric isometrisch";
-        const FIRST_PERSON: &str = "firstperson 1stperson 3d ego egoshooter fps";
-        const GALLERY: &str = "lightgun gallery target shootinggallery";
+        const FIRST_PERSON: &str = "firstperson 1stperson thirdperson 3d ego egoshooter fps";
+        const DOOM: &str = "doomclone wolfenstein firstpersonshooter";
+        const GALLERY: &str = "lightgun target shootinggallery cabal skeet";
         const BEAT_EM_UP: &str = "beatemup beatemups brawler prugel";
-        const FIGHTING: &str = "fighting fighter kampfspiel";
-        const BAT_AND_BALL: &str = "batandball breakout ballandpaddle";
+        const HACK_AND_SLASH: &str = "hackandslash hacknslash";
+        const FIGHTING: &str = "fighting kampfspiel karate kungfu martialarts streetfighter \
+            mortalkombat";
+        const BAT_AND_BALL: &str = "batandball breakout ballandpaddle arkanoid pong";
         const PINBALL: &str = "pinball flipper";
+        const MAZE_CHASE: &str = "mazechase mazegame mazevideogame pacman pacmania bomberman \
+            dynablaster pengo";
+        const SINGLE_SCREEN: &str =
+            "tron lightcycle lightcycles snake nibbles qix zolyx gamewatch lcdgame";
         const MAZE: &str = "maze mazes labyrinth";
         const ACTION: &str = "action aktion";
         const QUICK: &str = "action aktion reaction reaktion realtime";
-        const PUZZLE: &str = "puzzle puzzles denkspiel denk knobelspiel knobel logic logik";
+        const PUZZLE: &str = "puzzle puzzles puuzle denkspiel denk knobelspiel knobel logic logik";
+        const LOGIC: &str = "sokoban mastermind minesweeper mahjong mahjongg shanghai sudoku \
+            nonogram picross";
+        const ACTION_PUZZLE: &str = "lemmings boulderdash rocksanddiamonds pipemania pipedream";
         const FLIP_SCREEN: &str = "flipscreen singlescreen flickscreen";
-        const CINEMATIC: &str = "climber climbing cinematic rotoscoped rotoscoping";
-        const CUTE: &str = "cute jumponthings jumpandrun jumpnrun jumprun mascot";
-        const ACTION_ADVENTURE: &str = "actionadventure actionabenteuer";
-        const ADVENTURE: &str = "adventure adventures abenteuer";
+        const SINGLE_SCREEN_PLATFORM: &str = "loderunner bubblebobble";
+        const CINEMATIC: &str = "climber climbing cinematic rotoscoped rotoscoping vertical";
+        const CUTE: &str = "cute jumponthings jumpandrun jumpnrun jumprun jumnrun mascot";
+        const ACTION_ADVENTURE: &str =
+            "actionadventure actionadvendure actionabenteuer survivalhorror";
+        const ADVENTURE: &str = "adventure adventures adventrue advendure abenteuer";
         const POINT_AND_CLICK: &str = "pointandclick pointnclick pointclick";
-        const TEXT: &str = "text textadventure interactivefiction";
-        const OTHER_ADVENTURE: &str =
-            "visualnovel interactivemovie graphicadventure grafikadventure";
-        const RPG: &str = "rpg rpgs roleplaying roleplay rollenspiel crpg";
+        const TEXT: &str = "text textadventure interactivefiction textbased";
+        const OTHER_ADVENTURE: &str = "visualnovel interactivemovie interactivefilm \
+            graphicadventure grafikadventure firstpersonadventure";
+        const RPG: &str =
+            "rpg rpgs roleplaying roleplay rollenspiel crpg roguelike nethack moria angband";
         const DUNGEON: &str = "firstperson dungeon dungeoncrawl dungeoncrawler 3d";
         const DUNGEON_CRAWL: &str = "dungeoncrawl dungeoncrawler";
+        const RPG_ACTION: &str = "action aktion hackandslash";
         const WARGAME: &str = "wargame wargames kriegsspiel";
-        const STRATEGY: &str = "strategy strategic strategie";
+        const STRATEGY: &str = "strategy strategic strategie startegie stretegie";
         const REAL_TIME: &str = "realtime rts echtzeit godgame godgames";
         const GOD_GAME: &str = "godgame godgames rts echtzeitstrategie";
         const TURN_BASED: &str = "turnbased 4x rundenbasiert rundenstrategie";
         const FOUR_X: &str = "4x rundenstrategie";
-        const MANAGEMENT: &str = "management manager trading trade handel economy economic \
-            business wirtschaft wirtschafts wirtschaftssimulation wirtschaftsimulation aufbau \
-            tycoon";
-        const TACTICS: &str = "tactical tactics squad taktik taktisch";
-        const FLIGHT: &str = "flight flightsim flug flugsimulator flugsimulation";
+        const SPACE_FLIGHT: &str = "spaceflight spacetrading spacecombat spacesim spacesimulator";
+        const MANAGEMENT: &str = "management trading trade handel economy economic business \
+            wirtschaft wirtschafts wirtschaftssimulation wirtschaftsimulation aufbau tycoon \
+            citybuilding citybuilder government polit stockmarket";
+        // A "Manager" in a title is mostly one of a sport.
+        const MANAGER: &str = "management manager";
+        const TACTICS: &str = "tactical tactics squad taktik taktisch artillery";
+        const FLIGHT: &str =
+            "flight flightsim flug flugsimulator flugsimulation helicopter hubschrauber";
         const SPACE: &str = "space weltraum";
         const SIMULATION: &str = "simulation simulations simulator simulators sim simulationen";
         const VEHICLES: &str = "tank tanks panzer submarine submarines uboot boat boats boot ship \
             ships schiff naval vehicle vehicles train trains truck";
         const LIFE: &str = "life leben";
         const RACING: &str = "racing racer race races rennspiel renn rennen autorennen driving \
-            drive fahren formel formula f1 motorsport rally rallye kart";
+            drive fahren formel formula f1 motorsport rally rallye kart speedway";
         const MOTORBIKES: &str = "motorbike motorbikes motorcycle motorcycles motorrad bike bikes \
-            boat boats powerboat jetski motocross";
+            boat boats powerboat jetski motocross superbike";
+        const MOTORCYCLE: &str =
+            "motorbike motorbikes motorcycle motorcycles motorrad motocross superbike";
         const COMBAT: &str = "combat vehicularcombat carcombat";
-        const VEHICULAR_COMBAT: &str = "vehicularcombat carcombat";
+        const VEHICULAR_COMBAT: &str = "vehicularcombat carcombat destructionderby";
         const TEAM: &str = "americanfootball basketball icehockey eishockey hockey rugby cricket \
             baseball volleyball handball teamsport";
-        const FOOTBALL: &str = "football soccer fussball";
+        const FOOTBALL: &str = "football soccer fussball bundesliga kickoff";
         const GOLF_CUE_TARGET: &str =
             "golf minigolf snooker pool billiards billard darts bowling bowls kegeln";
         const RACKET: &str = "tennis squash tabletennis tischtennis badminton pingpong";
-        const COMBAT_SPORTS: &str = "boxing boxen wrestling ringen kickboxing";
+        const COMBAT_SPORTS: &str = "boxing boxen wrestling ringen kickboxing judo sumo";
         const MULTI_EVENT: &str = "olympics olympic olympia olympiade winter wintersport skiing \
-            ski athletics leichtathletik decathlon zehnkampf multievent extreme skateboard \
+            ski athletics leichtathletik decathlon zehnkampf multievent skateboard \
             skateboarding surfing snowboarding bmx";
         const SPORTS: &str = "sport sports fishing fischen angeln";
-        const FALLING_BLOCKS: &str =
-            "tetris fallingblocks fallingblock match3 columns tilematching";
-        const WORD_QUIZ: &str = "quiz trivia word words wort ratespiel";
+        const FALLING_BLOCKS: &str = "tetris fallingblocks fallingblock match3 columns \
+            tilematching puyo drmario samegame puzzlebobble bustamove";
+        const WORD_QUIZ: &str =
+            "quiz trivia word words wort ratespiel gameshow hangman crossword scrabble";
         const BOARD: &str = "chess schach board boardgame brett brettspiel backgammon draughts \
-            checkers reversi othello";
+            checkers reversi othello monopoly connectfour viergewinnt 4wins battleship \
+            battleships schiffeversenken stratego riskclone";
+        // Aminet's game/board: board, card and other table games.
+        const TABLETOP: &str = "tabletop";
         const CARDS: &str = "cards card cardgame karten kartenspiel casino gambling glucksspiel \
-            poker blackjack solitaire patience roulette slots bingo";
-        const EDUCATIONAL: &str =
-            "educational education edutainment kids children lernspiel lern kinder lernen";
+            poker blackjack solitaire patience roulette slots bingo dice yahtzee kniffel \
+            fruitmachine doppelkopf skat schafkopf rommee canasta";
+        const EDUCATIONAL: &str = "educational education edutainment kids children lernspiel \
+            lern kinder lernen typing";
         const COMPILATION: &str = "compilation compilations sammlung kompilation";
         const REACTION: &str = "reaction reaktion geschicklichkeit geschicklichkeits dexterity";
         const ARCADE: &str = "arcade";
-        const WEAK: &str = "action aktion music musik horror stealth sandbox party";
+        // Aminet's game/think: puzzles, board and card games.
+        const THINKING: &str = "thinking";
+        const WEAK: &str = "music musik horror stealth sandbox party";
         const NONE: &str = "";
         // The rows of 3.4 that combine or name a sub-genre, in the table's order; sports come
         // before `management`, so that sports management stays in sports, and team sports before
-        // football, so that American football is not football.
+        // football, so that American football is not football. Space trading is space flight.
         const SPECIFIC: &[(&str, &str, &str)] = &[
             (SHMUP, HORIZONTAL, "shooter/shmup/horizontal"),
             (SHMUP, VERTICAL, "shooter/shmup/vertical"),
-            (SHMUP, NONE, "shooter/shmup/other"),
+            (SHMUP_HORIZONTAL, NONE, "shooter/shmup/horizontal"),
+            (SHMUP_VERTICAL, NONE, "shooter/shmup/vertical"),
             (RUN_AND_GUN, NONE, "shooter/run-and-gun"),
             (SHOOTER, PLATFORM, "shooter/run-and-gun"),
             (SHOOTER, TOP_DOWN, "shooter/top-down"),
             (SHOOTER, FIRST_PERSON, "shooter/first-person"),
+            (DOOM, NONE, "shooter/first-person"),
             (GALLERY, NONE, "shooter/gallery"),
             (BEAT_EM_UP, NONE, "fighting/beat-em-up"),
             (FIGHTING, NONE, "fighting/one-on-one"),
+            (RACKET, NONE, "sports/racket"),
             (BAT_AND_BALL, NONE, "arcade/bat-and-ball"),
             (PINBALL, NONE, "arcade/pinball"),
+            (MAZE_CHASE, NONE, "arcade/maze"),
+            (SINGLE_SCREEN, NONE, "arcade/single-screen"),
             (MAZE, QUICK, "arcade/maze"),
             (PLATFORM, PUZZLE, "platform/puzzle"),
             (PLATFORM, FLIP_SCREEN, "platform/single-screen"),
+            (SINGLE_SCREEN_PLATFORM, NONE, "platform/single-screen"),
             (PLATFORM, CINEMATIC, "platform/cinematic"),
             (PLATFORM, CUTE, "platform/jump-and-run"),
             (ACTION_ADVENTURE, NONE, "action-adventure"),
@@ -232,23 +298,24 @@ impl GenreMapper {
             (OTHER_ADVENTURE, NONE, "adventure/other"),
             (RPG, DUNGEON, "rpg/dungeon"),
             (DUNGEON_CRAWL, NONE, "rpg/dungeon"),
-            (RPG, ACTION, "rpg/action"),
+            (RPG, RPG_ACTION, "rpg/action"),
+            (HACK_AND_SLASH, NONE, "fighting/beat-em-up"),
+            (FOUR_X, NONE, "strategy/turn-based"),
             (WARGAME, NONE, "strategy/wargames"),
             (STRATEGY, REAL_TIME, "strategy/real-time"),
             (GOD_GAME, NONE, "strategy/real-time"),
             (STRATEGY, TURN_BASED, "strategy/turn-based"),
-            (FOUR_X, NONE, "strategy/turn-based"),
             (TEAM, NONE, "sports/team"),
-            (FOOTBALL, MANAGEMENT, "sports/football/management"),
-            (FOOTBALL, NONE, "sports/football/action"),
+            (FOOTBALL, MANAGER, "sports/football/management"),
             (GOLF_CUE_TARGET, NONE, "sports/golf-cue-target"),
-            (RACKET, NONE, "sports/racket"),
             (COMBAT_SPORTS, NONE, "sports/combat"),
             (MULTI_EVENT, NONE, "sports/multi-event"),
-            (SPORTS, MANAGEMENT, "sports/other"),
+            (SPORTS, MANAGER, "sports/other"),
+            (SPACE_FLIGHT, NONE, "simulation/flight"),
             (MANAGEMENT, NONE, "strategy/economy"),
             (TACTICS, NONE, "strategy/tactics"),
             (FLIGHT, NONE, "simulation/flight"),
+            (MOTORCYCLE, NONE, "racing/motorbikes"),
             (SIMULATION, SPACE, "simulation/flight"),
             (SIMULATION, VEHICLES, "simulation/vehicles"),
             (SIMULATION, LIFE, "simulation/life"),
@@ -257,7 +324,9 @@ impl GenreMapper {
             (RACING, COMBAT, "racing/vehicular-combat"),
             (VEHICULAR_COMBAT, NONE, "racing/vehicular-combat"),
             (FALLING_BLOCKS, NONE, "puzzle/falling-blocks"),
+            (ACTION_PUZZLE, NONE, "puzzle/action"),
             (PUZZLE, QUICK, "puzzle/action"),
+            (LOGIC, NONE, "puzzle/logic"),
             (WORD_QUIZ, NONE, "puzzle/word-quiz"),
             (BOARD, NONE, "board/board"),
             (CARDS, NONE, "board/cards-casino"),
@@ -265,8 +334,11 @@ impl GenreMapper {
             (COMPILATION, NONE, GenreTree::OTHER),
         ];
         // The "(rest)" rows, after every specific one: "Shooter" alone counts as a shoot 'em up,
-        // and "Strategy" alone as turn-based, the largest groups the labels leave open.
+        // and "Strategy" alone as turn-based, the largest groups the labels leave open. Shoot 'em
+        // ups and football first, as they name a sub-genre, but leave its own sub-genres open.
         const REST: &[(&str, &str, &str)] = &[
+            (SHMUP, NONE, "shooter/shmup/other"),
+            (FOOTBALL, NONE, "sports/football/action"),
             (SHOOTER, NONE, "shooter/shmup/other"),
             (PLATFORM, NONE, "platform/action"),
             (ADVENTURE, NONE, "adventure/other"),
@@ -277,37 +349,47 @@ impl GenreMapper {
             (MAZE, NONE, "puzzle/logic"),
             (PUZZLE, NONE, "puzzle/logic"),
             (REACTION, NONE, "arcade/single-screen"),
+            (TABLETOP, NONE, "board/board"),
         ];
         // Labels that name a genre only when no other does: "Simulation" with racing or sports
-        // words says how, not what.
+        // words says how, not what; "Action" alone is any action game.
         const ALONE: &[(&str, &str, &str)] = &[
             (SIMULATION, NONE, "simulation/life"),
             (ARCADE, NONE, "arcade/single-screen"),
+            (THINKING, NONE, "puzzle/logic"),
+            (ACTION, NONE, GenreTree::ACTION),
             (WEAK, NONE, GenreTree::OTHER),
         ];
 
-        let rules = SPECIFIC
-            .iter()
-            .chain(REST)
-            .map(|rule| (rule, false))
-            .chain(ALONE.iter().map(|rule| (rule, true)))
-            .map(|(&(main, with, leaf), alone)| {
-                // A tree without the leaf takes its nearest ancestor.
-                let genre = leaf
-                    .match_indices('/')
-                    .map(|(end, _)| &leaf[..end])
-                    .chain([leaf])
-                    .rev()
-                    .find_map(|id| tree.get(id))
-                    .cloned();
-                Rule {
-                    main,
-                    with,
-                    genre,
-                    alone,
-                }
-            })
-            .collect();
+        let rules = [
+            (SPECIFIC, Naming::Sub),
+            (REST, Naming::Main),
+            (ALONE, Naming::Weak),
+        ]
+        .into_iter()
+        .flat_map(|(rules, naming)| rules.iter().map(move |rule| (rule, naming)))
+        .map(|(&(main, with, leaf), naming)| {
+            // A tree without the leaf takes its nearest ancestor.
+            let genre = leaf
+                .match_indices('/')
+                .map(|(end, _)| &leaf[..end])
+                .chain([leaf])
+                .rev()
+                .find_map(|id| tree.get(id))
+                .cloned();
+            // `other` names no genre of its own, wherever it comes from.
+            let naming = match leaf == GenreTree::OTHER {
+                true => Naming::Weak,
+                false => naming,
+            };
+            Rule {
+                main,
+                with,
+                genre,
+                naming,
+            }
+        })
+        .collect();
         GenreMapper { tree, rules }
     }
 
@@ -317,27 +399,91 @@ impl GenreMapper {
         format!("{}{}", GenreMapper::ID_LABEL, genre.0)
     }
 
+    /// A text as a label that may name the genre (`HINT`).
+    pub fn hint(text: &str) -> String {
+        format!("{}{text}", GenreMapper::HINT)
+    }
+
     /// The primary genre and the secondary ones. A label of a genre (`label`) maps to that genre
-    /// and comes first; the other labels go through the rules. Secondary genres are in other
-    /// level-1 genres than the primary one, never `other`.
-    pub fn map(&self, labels: &[String]) -> (Option<GenreId>, Vec<GenreId>) {
+    /// and comes first; the other labels go through the rules, hints (`hint`) last.
+    pub fn map(&self, labels: &[String]) -> Mapping {
+        let (hints, named): (Vec<&String>, Vec<&String>) = labels
+            .iter()
+            .partition(|label| label.trim_start().starts_with(GenreMapper::HINT));
+        let mapping = Mapping::of(self.found(&named));
+        match hints.is_empty() {
+            true => mapping,
+            false => self.narrow(mapping, labels),
+        }
+    }
+
+    /// The mapping narrowed by more labels, hints among them: a sub-genre of the same level-1
+    /// genre where the mapping names only the level-1 genre, any genre where it names none of its
+    /// own.
+    pub fn narrow(&self, mapping: Mapping, labels: &[String]) -> Mapping {
+        if mapping.naming == Naming::Sub {
+            return mapping;
+        }
+        let found = self.found(&labels.iter().collect::<Vec<_>>());
+        // The rules go from the narrowest to the widest: the first genre of the same level-1 genre
+        // is at least as narrow as the mapping's.
+        let better = match &mapping.primary {
+            Some(primary) if mapping.naming == Naming::Main => {
+                found.iter().position(|(genre, naming)| {
+                    *naming > Naming::Weak && GenreTree::top(genre) == GenreTree::top(primary)
+                })
+            }
+            Some(_) => found.iter().position(|(_, naming)| *naming > Naming::Weak),
+            // Where nothing else names one, "an arcade game" says more than nothing.
+            None => (found.iter()).position(|(genre, _)| &*genre.0 != GenreTree::OTHER),
+        };
+        let Some(at) = better else {
+            return mapping;
+        };
+        let chosen = found[at].clone();
+        let rest: Vec<(GenreId, Naming)> = match mapping.naming {
+            Naming::Main => (mapping.secondary.into_iter())
+                .map(|genre| (genre, Naming::Sub))
+                .collect(),
+            Naming::Weak | Naming::Sub => found,
+        };
+        Mapping::of(std::iter::once(chosen).chain(rest).collect())
+    }
+
+    /// The genres the labels name, in the order of the rules, each with how far it is named.
+    fn found(&self, labels: &[&String]) -> Vec<(GenreId, Naming)> {
         const APOSTROPHES: [char; 6] = ['\'', '’', '‘', '‚', '`', '´'];
         const ENDS: &str = "spiel spiele simulation simulator sport shooter rennen";
-        let mut found: Vec<GenreId> = Vec::new();
+        let mut found: Vec<(GenreId, Naming)> = Vec::new();
         let mut keys: Vec<Key> = Vec::new();
         // Words that a rule has used, per label.
         let mut used: Vec<Vec<bool>> = Vec::with_capacity(labels.len());
         for (label, text) in labels.iter().enumerate() {
-            let id = text.trim().strip_prefix(GenreMapper::ID_LABEL);
+            let text = text.trim();
+            let text = text.strip_prefix(GenreMapper::HINT).unwrap_or(text);
+            let id = text.strip_prefix(GenreMapper::ID_LABEL);
             if let Some(genre) = id.and_then(|id| self.tree.get(id)) {
-                found.push(genre.clone());
+                found.push((genre.clone(), Naming::Sub));
                 used.push(Vec::new());
                 continue;
             }
-            // Lower case and folded, apostrophes dropped: "Shoot-´em-Up" is shoot, em, up.
+            // Lower case and folded, apostrophes dropped, CamelCase split: "Shoot-´em-Up" is
+            // shoot, em, up; "AtomicTetris" atomic, tetris.
             let words: Vec<String> = text
                 .split(|c: char| !c.is_alphanumeric() && !APOSTROPHES.contains(&c))
                 .map(|word| word.replace(APOSTROPHES, ""))
+                .flat_map(|word| {
+                    let (mut parts, mut part, mut lower) = (Vec::new(), String::new(), false);
+                    for c in word.chars() {
+                        if lower && c.is_uppercase() {
+                            parts.push(std::mem::take(&mut part));
+                        }
+                        lower = c.is_lowercase();
+                        part.push(c);
+                    }
+                    parts.push(part);
+                    parts
+                })
                 .filter(|word| !word.is_empty())
                 .map(|word| {
                     if word.is_ascii() {
@@ -382,7 +528,7 @@ impl GenreMapper {
         let mut matched = !found.is_empty();
         let mut families: Vec<&str> = Vec::new();
         for rule in &self.rules {
-            if (rule.alone && matched) || families.contains(&rule.main) {
+            if (rule.naming == Naming::Weak && matched) || families.contains(&rule.main) {
                 continue;
             }
             let Some(main) = keys
@@ -401,25 +547,35 @@ impl GenreMapper {
                 used[key.label][key.words.clone()].fill(true);
             }
             families.push(rule.main);
-            found.extend(rule.genre.clone());
+            found.extend(rule.genre.clone().map(|genre| (genre, rule.naming)));
             matched = true;
         }
+        found
+    }
+}
 
+impl Mapping {
+    /// The first genre found is the primary one; the others of other level-1 genres are secondary.
+    fn of(found: Vec<(GenreId, Naming)>) -> Mapping {
         let mut found = found.into_iter();
-        let primary = found.next();
+        let Some((primary, naming)) = found.next() else {
+            return Mapping::default();
+        };
+        let top = GenreTree::top(&primary);
         let mut secondary: Vec<GenreId> = Vec::new();
-        if let Some(primary) = &primary {
-            let top = GenreTree::top(primary);
-            for genre in found {
-                if &*genre.0 != GenreTree::OTHER
-                    && GenreTree::top(&genre) != top
-                    && !secondary.contains(&genre)
-                {
-                    secondary.push(genre);
-                }
+        for (genre, _) in found {
+            if &*genre.0 != GenreTree::OTHER
+                && GenreTree::top(&genre) != top
+                && !secondary.contains(&genre)
+            {
+                secondary.push(genre);
             }
         }
-        (primary, secondary)
+        Mapping {
+            primary: Some(primary),
+            secondary,
+            naming,
+        }
     }
 }
 
@@ -438,7 +594,8 @@ pub(crate) mod tests {
 
     fn map(mapper: &GenreMapper, labels: &[&str]) -> (Option<GenreId>, Vec<GenreId>) {
         let labels: Vec<String> = labels.iter().map(|label| label.to_string()).collect();
-        mapper.map(&labels)
+        let mapping = mapper.map(&labels);
+        (mapping.primary, mapping.secondary)
     }
 
     /// Checks the primary genre of each label set.
@@ -453,7 +610,7 @@ pub(crate) mod tests {
     fn the_shipped_tree_has_the_ids_of_3_3_with_parents_first() {
         let tree = tree();
         let all = tree.all();
-        assert_eq!(all.len(), 67);
+        assert_eq!(all.len(), 68);
         assert_eq!(all.first(), Some(&genre("platform")));
         assert_eq!(all.last(), Some(&genre(GenreTree::OTHER)));
         for (at, genre) in all.iter().enumerate() {
@@ -507,7 +664,6 @@ pub(crate) mod tests {
             (&["1st-person", "Shooter"], "shooter/first-person"),
             (&["lightgun"], "shooter/gallery"),
             (&["Light gun shooter"], "shooter/gallery"),
-            (&["gallery"], "shooter/gallery"),
             (&["target"], "shooter/gallery"),
             (&["beatemup"], "fighting/beat-em-up"),
             (&["Beat 'em Up"], "fighting/beat-em-up"),
@@ -622,7 +778,7 @@ pub(crate) mod tests {
             (&["education"], "educational"),
             (&["kids"], "educational"),
             (&["compilation"], GenreTree::OTHER),
-            (&["action"], GenreTree::OTHER),
+            (&["action"], GenreTree::ACTION),
             (&["action", "racing"], "racing/behind-view"),
             (&["music"], GenreTree::OTHER),
             (&["horror"], GenreTree::OTHER),
@@ -676,11 +832,44 @@ pub(crate) mod tests {
             (&["Glücksspiel"], "board/cards-casino"),
             (&["Lernspiel"], "educational"),
             (&["Action Compilation"], GenreTree::OTHER),
+            (&["Adventrue"], "adventure/other"),
+            (&["Stretegie"], "strategy/turn-based"),
+            (&["Action Puuzle"], "puzzle/action"),
+            (&["Action + Jum´n Run"], "platform/jump-and-run"),
+            (&["Politsimulation"], "strategy/economy"),
+            (&["Boulderdash-Clone"], "puzzle/action"),
+            (&["Strategie", "Poker"], "board/cards-casino"),
+            (&["Action"], GenreTree::ACTION),
             // Aminet directories.
             (&["Shooter"], "shooter/shmup/other"),
-            (&["Board Game"], "board/board"),
+            (&["Tabletop game"], "board/board"),
+            (&["Thinking game"], "puzzle/logic"),
+            (&["Text Adventure"], "adventure/text"),
+            // archive.org: TOSEC's flag of the Shoot-'Em-Up Construction Kit.
+            (&["SEUCK"], "shooter/shmup/vertical"),
             // Wikidata.
             (&["platform game"], "platform/action"),
+            (&["Metroidvania"], "platform/action"),
+            (&["rail shooter"], "shooter/shmup/other"),
+            (&["cabal shooter"], "shooter/gallery"),
+            (&["hack and slash"], "fighting/beat-em-up"),
+            (&["role-playing video game", "hack and slash"], "rpg/action"),
+            (&["karate video game"], "fighting/one-on-one"),
+            (&["maze video game"], "arcade/maze"),
+            (&["rocks-and-diamonds video game"], "puzzle/action"),
+            (&["sokoban video game"], "puzzle/logic"),
+            (&["mahjong solitaire video game"], "puzzle/logic"),
+            (&["interactive film"], "adventure/other"),
+            (&["survival horror"], "action-adventure"),
+            (&["roguelike"], "rpg/party"),
+            (&["4X", "computer wargame"], "strategy/turn-based"),
+            (&["artillery game"], "strategy/tactics"),
+            (&["city-building game"], "strategy/economy"),
+            (&["government simulation game"], "strategy/economy"),
+            (&["Stock Market Game"], "strategy/economy"),
+            (&["space trading and combat game"], "simulation/flight"),
+            (&["motorcycle simulation game"], "racing/motorbikes"),
+            (&["game show"], "puzzle/word-quiz"),
             (&["vertically scrolling shooter"], "shooter/shmup/vertical"),
             (&["action-adventure game"], "action-adventure"),
             (&["role-playing video game", "dungeon crawl"], "rpg/dungeon"),
@@ -692,6 +881,140 @@ pub(crate) mod tests {
             (&["sports management game"], "sports/other"),
             (&["puzzle-platform game"], "platform/puzzle"),
         ]);
+    }
+
+    /// Every genre of the shipped Wikidata snapshot places a game, but for themes and settings.
+    #[test]
+    fn every_wikidata_genre_is_mapped_or_a_theme() {
+        const THEMES: [&str; 33] = [
+            "3D computer graphics software",
+            "Christmas video game",
+            "LGBT-themed video game",
+            "Western video game",
+            "advergame",
+            "biopunk",
+            "casual game",
+            "crossover fiction",
+            "cyberpunk video game",
+            "dystopian fiction",
+            "erotic video game",
+            "fantasy video game",
+            "film noir",
+            "gallows humor",
+            "game creation system",
+            "graphics software",
+            "halloween video game",
+            "historical video game",
+            "minigame collection",
+            "neo-noir video game",
+            "parody",
+            "post-apocalyptic video game",
+            "propaganda",
+            "satirical video game",
+            "science fiction video game",
+            "side-scrolling video game",
+            "space opera video game",
+            "survival game",
+            "urban crawl",
+            "vampire video game",
+            "video game about pirates",
+            "video game with LGBT character",
+            "zombie video game",
+        ];
+        let mapper = GenreMapper::new(tree());
+        let items: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../assets/db/wikidata-amiga.json")).unwrap();
+        let mut labels: Vec<&str> = (items.iter())
+            .flat_map(|item| item["genres"].as_array().into_iter().flatten())
+            .filter_map(|genre| genre.as_str())
+            .collect();
+        labels.sort_unstable();
+        labels.dedup();
+        assert!(labels.len() > 100);
+        for label in labels {
+            let (genre, _) = map(&mapper, &[label]);
+            assert_eq!(
+                genre.is_none(),
+                THEMES.contains(&label),
+                "{label}: {genre:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn naming_says_how_far_the_labels_name_the_genre() {
+        let mapper = GenreMapper::new(tree());
+        let naming = |labels: &[&str]| {
+            let labels: Vec<String> = labels.iter().map(|label| label.to_string()).collect();
+            mapper.map(&labels).naming
+        };
+        assert_eq!(naming(&["puzzle-platform game"]), Naming::Sub);
+        assert_eq!(naming(&["genre:platform"]), Naming::Sub);
+        assert_eq!(naming(&["Platform"]), Naming::Main);
+        assert_eq!(
+            naming(&["Shoot'em Up"]),
+            Naming::Main,
+            "the third level is open"
+        );
+        assert_eq!(naming(&["Action"]), Naming::Weak);
+        assert_eq!(naming(&["Simulation"]), Naming::Weak);
+        assert_eq!(naming(&["Compilation"]), Naming::Weak);
+        assert_eq!(naming(&[]), Naming::Weak);
+    }
+
+    #[test]
+    fn hints_narrow_the_genre_or_name_one_where_the_labels_do_not() {
+        check(&[
+            // A sub-genre of the labels' genre.
+            (&["Puzzle", "about:Tetris clone"], "puzzle/falling-blocks"),
+            (
+                &["Sports", "about:Sensible Soccer"],
+                "sports/football/action",
+            ),
+            (&["RPG", "about:Dungeon Master"], "rpg/dungeon"),
+            (
+                &["Tabletop game", "about:The Poker game"],
+                "board/cards-casino",
+            ),
+            // Never another level-1 genre than the labels name.
+            (
+                &["Adventure", "about:Flight of the Amazon Queen"],
+                "adventure/other",
+            ),
+            (
+                &["Shooter", "about:A text adventure"],
+                "shooter/shmup/other",
+            ),
+            (&["Text Adventure", "about:Shoot 'em up"], "adventure/text"),
+            // Any genre where they name none of their own.
+            (
+                &["Action", "about:Fun new breakout clone"],
+                "arcade/bat-and-ball",
+            ),
+            (
+                &["Thinking game", "about:Chess with a strong engine"],
+                "board/board",
+            ),
+            (
+                &["about:Great jump'n'run arcade game!"],
+                "platform/jump-and-run",
+            ),
+            (&["about:AtomicTetris PC clone"], "puzzle/falling-blocks"),
+            (
+                &["about:Arcade game inspired by Air Sea Battle"],
+                "arcade/single-screen",
+            ),
+        ]);
+        let mapper = GenreMapper::new(tree());
+        assert_eq!(
+            map(
+                &mapper,
+                &["about:Two player game", "about:Music for Megaball"]
+            ),
+            (None, Vec::new()),
+            "a text of no genre is no genre, not other"
+        );
+        assert_eq!(GenreMapper::hint("Zool"), "about:Zool");
     }
 
     #[test]

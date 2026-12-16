@@ -29,7 +29,8 @@ pub struct MetadataRecord {
     pub languages: Vec<Language>,
     pub kind: Option<Kind>,
     pub descriptions: Vec<Text>,
-    /// Genre labels as the provider writes them; mapped by the genre mapper.
+    /// Genre labels as the provider writes them; mapped by the genre mapper. A label
+    /// `about:<text>` is a text that may name the genre, such as a short description.
     pub genre_labels: Vec<String>,
     pub cover: Option<ImageRef>,
     pub images: Vec<(ImageKind, ImageRef)>,

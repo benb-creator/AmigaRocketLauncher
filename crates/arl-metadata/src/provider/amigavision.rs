@@ -250,6 +250,8 @@ impl Title {
             .map(str::to_string)
             .collect();
         let kind = match field("category") {
+            // Level editors of games are listed as games.
+            "Game" if genres.iter().any(|genre| genre == "Editor") => Kind::Application,
             "Game" => Kind::Game,
             _ if id.starts_with("mags") || genres.iter().any(|genre| genre == "Disk Magazine") => {
                 Kind::DiskMagazine

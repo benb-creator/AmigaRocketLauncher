@@ -144,7 +144,7 @@ impl Classifier for GenreClassifier {
     /// The order of the tree; genres it does not know follow, by id.
     fn order(&self, a: &CategoryName, b: &CategoryName) -> Ordering {
         /// The genre ids of `metadata.md` 3.3 and 3.4 in the order of the tree, depth first.
-        const ORDER: [&str; 68] = [
+        const ORDER: [&str; 69] = [
             "platform",
             "platform/jump-and-run",
             "platform/action",
@@ -168,6 +168,7 @@ impl Classifier for GenreClassifier {
             "arcade/maze",
             "arcade/single-screen",
             "arcade/pinball",
+            "arcade/action",
             "action-adventure",
             "adventure",
             "adventure/point-and-click",

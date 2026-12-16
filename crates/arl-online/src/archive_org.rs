@@ -493,12 +493,19 @@ impl<'a> Name<'a> {
             .map_or(Vec::new(), |field| {
                 field.split(' ').filter_map(Language::parse).collect()
             });
+        // Games made with the Shoot-'Em-Up Construction Kit are marked; they are shoot 'em ups.
+        let genre_labels = (self.flags.iter())
+            .filter(|flag| flag.eq_ignore_ascii_case("SEUCK"))
+            .map(|flag| flag.to_string())
+            .take(1)
+            .collect();
         MetadataRecord {
             title: Some(self.title.clone()).filter(|title| !title.is_empty()),
             date: self.date,
             publisher: self.publisher.map(str::to_string),
             languages,
             kind: Some(Kind::Game),
+            genre_labels,
             // The item's tile, a small title screen; every item has one.
             cover: Some(ImageRef::Remote(format!(
                 "https://archive.org/services/img/{identifier}"
@@ -764,6 +771,13 @@ mod tests {
             Some("1497 Five Years After")
         );
         assert_eq!(five_years.machine, Some(MachineProfile::A500Plus));
+        assert!(galaga.record.genre_labels.is_empty());
+        let seuck = Name::parse("5. Kolonne (19xx)(Hardliners)(PD)[h Nordlicht][SEUCK]");
+        assert_eq!(
+            seuck.record("x", Timestamp(0)).genre_labels,
+            ["SEUCK"],
+            "made with the Shoot-'Em-Up Construction Kit"
+        );
         let gravediving = entry(
             &catalog,
             "GraveDiving_1988_Activas_Washing_Corporation_The_PD",

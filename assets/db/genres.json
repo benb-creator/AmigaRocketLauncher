@@ -24,6 +24,7 @@
     { "id": "arcade/maze", "name": "Maze" },
     { "id": "arcade/single-screen", "name": "Single-screen arcade" },
     { "id": "arcade/pinball", "name": "Pinball" },
+    { "id": "arcade/action", "name": "Other action games" },
     { "id": "action-adventure", "name": "Action-adventure" },
     { "id": "adventure", "name": "Adventure" },
     { "id": "adventure/point-and-click", "name": "Point-and-click" },
