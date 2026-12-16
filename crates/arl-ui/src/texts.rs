@@ -219,6 +219,78 @@ words! {
     CardsCasino => "Cards and casino",
     Educational => "Educational and kids",
     Other => "Other",
+    // Details: chips and the source line (`ux.md` 2.5).
+    OneDisk => "1 disk",
+    /// A number of disks other than one.
+    Disks => "{} disks",
+    Whdload => "WHDLoad",
+    Cd => "CD",
+    HardDrive => "Hard drive",
+    Usb => "USB",
+    /// One floppy disk and its image format.
+    OneFloppy => "1 floppy disk ({})",
+    /// A number of floppy disks other than one, and their image format.
+    Floppies => "{} floppy disks ({})",
+    WhdloadArchive => "WHDLoad archive ({})",
+    WhdloadFolder => "WHDLoad folder",
+    CdImage => "CD image ({})",
+    HardFile => "Hard disk image",
+    // The launch screen (`ux.md` 2.7).
+    Unpacking => "Unpacking …",
+    GettingWhdload => "Getting WHDLoad (once only)",
+    Starting => "Starting …",
+    /// A status and its progress in percent.
+    Progress => "{} · {} %",
+    /// The two pad buttons that end the emulator.
+    QuitHint => "Back to the launcher: {} + {}",
+    /// The quit key, and the key of the emulator's menu.
+    QuitKeys => "Keyboard: {}, or {} then Quit",
+    NextDiskHint => "Next disk: {} + {}",
+    // The ROM dialog (`ux.md` 2.11).
+    RomTitle => "This game needs a Kickstart ROM",
+    RomNone => "Amiga games need the Amiga system software (a Kickstart ROM). None was found on this device or on your USB sticks.",
+    /// The Kickstart needed; those found.
+    RomWrong => "This game needs {}. Only {} was found.",
+    RomWrongMany => "This game needs {}. Only {} were found.",
+    /// The shop's address; the folder name on the stick.
+    RomSteps => "1  Buy Amiga Forever (Plus Edition): {}\n2  Copy the ROM files to a USB stick, folder {}\n3  Insert the stick and choose Check again",
+    RomNeeded => "Needed: {}. Found: {}.",
+    Nothing => "none",
+    /// A Kickstart version and the model it is for.
+    KickstartFor => "Kickstart {} ({})",
+    Kickstart => "Kickstart {}",
+    /// The last two items of a list.
+    Both => "{} and {}",
+    CheckAgain => "Check again",
+    OpenShop => "Open shop in browser",
+    // Dialogs when a game does not start (`ux.md` 2.7).
+    DidNotStart => "{} did not start",
+    RomRejected => "The emulator could not use the Kickstart ROM. Copy the ROM files to the stick again.",
+    MediaUnreadable => "The game files could not be read. They may be damaged.",
+    EndedEarly => "The emulator ended right after it started.",
+    NotLaunched => "The emulator could not be started.",
+    WhdloadFailed => "WHDLoad could not be fetched",
+    WhdloadNeeded => "It is needed once, for hard-drive games. Check the internet connection.",
+    FilesMissing => "The files of {} can't be found",
+    ConnectStick => "Connect the stick with the game, then try again.",
+    NoSpace => "Not enough space to start {}",
+    /// Megabytes needed and free.
+    SpaceNeeded => "Unpacking needs {} MB; {} MB are free.",
+    // Toasts about sticks and ROMs (`ux.md` 2.12).
+    SourceConnected => "{} connected – scanning",
+    /// A stick and its number of games.
+    ScanFinished => "{}: {}",
+    /// A stick, its number of games and how many are new.
+    ScanFinishedNew => "{}: {}, {} new",
+    SourceRemoved => "{} removed",
+    /// A stick and the number of games no longer shown.
+    SourceRemovedHidden => "{} removed – {} hidden",
+    EjectDone => "{} can be removed now",
+    /// A Kickstart and the stick it is on.
+    RomFound => "{} found on {}",
+    Thea1200Roms => "ROMs from THEA1200 found; their licence may allow them only there",
+    SourceOffline => "{} can't be reached",
+    NoRomFound => "No Kickstart ROM found",
 }
 
 /// The text table of the chosen language.

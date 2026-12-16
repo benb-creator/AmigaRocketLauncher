@@ -59,6 +59,11 @@ pub trait Screen<U = Ui> {
     fn update(&mut self, ui: &mut U);
     fn act(&mut self, action: &Action, ui: &mut U) -> Transition<U>;
     fn hints(&self) -> Vec<Hint>;
+    /// What the screen asks for by itself when the model changed under it (a game ended, a stick
+    /// went): the navigator asks the top screen after `update`.
+    fn next(&mut self, _ui: &mut U) -> Transition<U> {
+        Transition::Stay
+    }
 }
 
 /// A panel, dialog or list over a screen. It gets the actions first and keeps those it does not pass on.
@@ -233,12 +238,14 @@ impl<U: Host + 'static> Navigator<U> {
         self.apply(ui, transition);
     }
 
-    /// Lets screens and overlays apply what they recorded, shows the hints of the top one, and lets
-    /// toasts go when their time is up.
+    /// Lets screens and overlays apply what they recorded, applies what the top screen asks for by
+    /// itself, shows the hints of the top one, and lets toasts go when their time is up.
     pub fn update(&mut self, ui: &mut U, now: Instant) {
         for screen in &mut self.screens {
             screen.update(ui);
         }
+        let transition = self.top().next(ui);
+        self.apply(ui, transition);
         for overlay in &mut self.overlays {
             overlay.update(ui);
         }

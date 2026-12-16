@@ -10,12 +10,13 @@ use std::time::Duration;
 use arl_core::{App, Startup};
 use arl_media::text::{Align, Fit};
 use arl_model::{
-    AmigaModel, Browser, Category, CategoryName, ControlDevice, Entry, EntryId, GameChange,
-    GenreId, Kind, Language, LibraryView, Players, Source, SourceId, SourceKind, SourceState,
-    TitleKey, TreeId,
+    AmigaModel, Browser, Category, CategoryName, ControlDevice, Details, Entry, EntryId,
+    GameChange, GenreId, Kind, Language, LibraryView, Players, Source, SourceId, SourceKind,
+    SourceState, TitleKey, TreeId,
 };
 use arl_observable::{List, Observable, ObservableVec, Subscriptions};
 
+use super::details::{DetailsScreen, canvas_area};
 use super::{Hint, Screen, Transition};
 use crate::anim::{Animation, Target, Timeline};
 use crate::bind::Watch;
@@ -418,7 +419,17 @@ impl LibraryScreen {
                 match self.grid.focused() {
                     Some(Entry::Category(category)) => self.browser.enter(&category),
                     Some(Entry::All(category)) => self.browser.enter_all(&category),
-                    Some(Entry::Game(_) | Entry::Copy(..)) | None => {}
+                    Some(Entry::Game(game) | Entry::Copy(game, _)) => {
+                        // `Metadata::details` (T43) will load the full form; until then the page
+                        // shows what the game holds.
+                        let details = DetailsScreen::new(game.clone(), Details::new(*game.id()));
+                        let details = match self.grid.focused_tile() {
+                            Some(tile) => details.from_tile(canvas_area(ui.scene(), tile.root())),
+                            None => details,
+                        };
+                        return Transition::Push(Box::new(details));
+                    }
+                    None => {}
                 }
                 self.follow_browser(ui, Step::Enter);
                 Transition::Stay
@@ -1405,6 +1416,9 @@ mod tests {
         assert_eq!(bench.path(), ["genre:shooter", "genre:shooter/top-down"]);
         assert_eq!(bench.screen.view.entries().len(), 2);
         assert!(bench.screen.count.contains("2 games in Top-down"));
+        // A on a game opens its page.
+        bench.focus_on("Chaos Engine");
+        assert!(matches!(bench.act(Action::Accept), Transition::Push(_)));
         // B goes up level by level, each time to the tile it came from.
         assert!(matches!(bench.act(Action::Back), Transition::Stay));
         assert_eq!(bench.path(), ["genre:shooter"]);

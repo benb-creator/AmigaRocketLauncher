@@ -20,6 +20,8 @@ pub mod stick_prep;
 pub mod sync;
 
 pub use app::{App, Network, Startup};
+/// Emulator types that the launcher's API hands out; the UI does not depend on `arl-emulator`.
+pub use arl_emulator::{StartFailure, WhdloadFailure, WhdloadState};
 pub use context::{
     Arguments, Context, DatabasePlace, DeviceClass, DeviceProfile, DisplayBackend, EmulatorKind,
     Environment,
