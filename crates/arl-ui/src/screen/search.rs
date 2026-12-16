@@ -1238,11 +1238,13 @@ mod tests {
             library.act(&Action::Search, ui),
             Transition::Push(_)
         ));
-        // The top bar's Search: up from the grid to Browse by, then right past the switch and View.
+        // The top bar's Search: up from the grid to Browse by, right to Menu at the end (past the
+        // activity of a job of the start, if one runs), and one back.
         library.act(&Action::Up, ui);
-        for _ in 0..3 {
+        for _ in 0..6 {
             library.act(&Action::Right, ui);
         }
+        library.act(&Action::Left, ui);
         assert!(matches!(
             library.act(&Action::Accept, ui),
             Transition::Push(_)

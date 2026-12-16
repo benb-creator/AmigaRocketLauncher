@@ -16,6 +16,7 @@ use crate::screen::details::Named;
 use crate::screen::{Host, Navigator, Transition};
 use crate::texts::{Texts, Word};
 use crate::widget::dialog::Dialog;
+use crate::widget::download_button::DownloadWords;
 
 /// Shows the notices of the logic as toasts. The loop that holds the navigator calls `update` each pass.
 pub struct NoticeView {
@@ -93,6 +94,9 @@ impl NoticeView {
             }
             NoticeKind::Thea1200Roms => texts.get(Word::Thea1200Roms).to_owned(),
             NoticeKind::SourceOffline { name } => texts.fill(Word::SourceOffline, &[&**name]),
+            NoticeKind::DownloadFinished { .. } | NoticeKind::DownloadFailed { .. } => {
+                return DownloadWords::new(texts).toast(notice);
+            }
             NoticeKind::Other { .. }
                 if notice
                     .actions

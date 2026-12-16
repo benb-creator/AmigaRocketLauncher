@@ -26,9 +26,12 @@ use crate::anim::{Animation, Target, Timeline};
 use crate::bind::Watch;
 use crate::text::Label;
 use crate::texts::{Texts, Word};
+use crate::widget::activity::Activity;
 use crate::widget::backdrop::Backdrop;
+use crate::widget::badge::Badges;
 use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
 use crate::widget::dialog::Dialog;
+use crate::widget::download_button::DownloadWords;
 use crate::widget::grid::{Faces, Grid};
 use crate::widget::index_bar::{IndexBar, JumpRequest};
 use crate::widget::marquee::Marquee;
@@ -49,6 +52,8 @@ pub struct LibraryScreen {
     /// The grids; one of an earlier view stays below the current one while it leaves.
     grids: NodeId,
     top_bar: TopBar,
+    /// The most important background job in the top bar.
+    activity: Activity,
     marquee: Marquee,
     /// The index for L and R; the View panel's "Jump to…" asks through `jump`.
     index: IndexBar,
@@ -58,6 +63,8 @@ pub struct LibraryScreen {
     active: u32,
     view: Rc<LibraryView>,
     grid: Grid<Entry>,
+    /// On the tiles of online games.
+    badges: Badges,
     /// Grids of earlier views while they play their way out.
     leaving: Vec<Grid<Entry>>,
     empty: Option<Empty>,
@@ -155,6 +162,7 @@ impl LibraryScreen {
         let filtering = Filtering::new(&app);
         filtering.watch(&changed, &mut subscriptions);
         changed.mark();
+        let activity = Activity::new(&app, captions.texts.language(), &frames);
         let mut screen = LibraryScreen {
             wanted: app.session().focused(),
             app,
@@ -165,6 +173,7 @@ impl LibraryScreen {
             content,
             grids,
             top_bar,
+            activity,
             marquee,
             index,
             jump: JumpRequest::new(),
@@ -172,6 +181,7 @@ impl LibraryScreen {
             active: 0,
             view,
             grid,
+            badges: Badges::new(&frames),
             leaving: Vec::new(),
             empty: None,
             focus: Part::Grid,
@@ -405,7 +415,12 @@ impl LibraryScreen {
             return;
         };
         let (title, facts) = self.captions.lines(&entry);
-        self.marquee.show(ui, &title, &facts, theme::TEXT_DIM);
+        // Online games say where they are and how their download goes (`ux.md` 3).
+        let sources = self.app.library().sources().snapshot();
+        let (facts, colour) = DownloadWords::new(&self.captions.texts)
+            .facts(&entry, &sources)
+            .unwrap_or((facts, theme::TEXT_DIM));
+        self.marquee.show(ui, &title, &facts, colour);
         // Until the last session's entry is found, the session keeps that one.
         if self.wanted.is_none() {
             let key = entry
@@ -740,6 +755,9 @@ impl Screen for LibraryScreen {
         let held = ui.input().repeating().get();
         self.grid.set_held(ui, held);
         self.grid.update(ui);
+        let entries = self.view.entries();
+        let tiles = (self.grid.tiles()).filter_map(|(at, tile)| Some((tile, entries.get(at)?)));
+        self.badges.update(ui, self.look, tiles);
         if changed {
             if let Some(at) = self.wanted_position() {
                 self.grid.set_focus(ui, at, false);
@@ -769,6 +787,7 @@ impl Screen for LibraryScreen {
         if (self.moved || changed) && !held {
             self.rest(ui);
         }
+        self.activity.update(ui, &mut self.top_bar, self.look);
         self.top_bar.update(ui);
         self.marquee.update(ui);
         self.index.update(ui);
@@ -1719,12 +1738,60 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn online_games_have_a_badge_and_their_state_in_the_marquee() {
+        use crate::widget::badge::Mark;
+        use crate::widget::download_button::tests::{amigaland, online_game};
+        let mut bench = Bench::new("t53-library", |app| {
+            add(app.library(), 1, "Agony", None);
+            online_game(app.library());
+            let site = Source::new(
+                amigaland(),
+                SourceKind::Online,
+                "Amigaland".into(),
+                None,
+                None,
+            );
+            app.library().sources().push(site);
+            app.browser().visibility().show_online().set(true);
+        });
+        bench.pass();
+        let entries = bench.screen.view.entries().snapshot();
+        let marks: Vec<(String, Option<Mark>)> = (bench.screen.grid.tiles())
+            .map(|(at, tile)| {
+                let title = bench.screen.captions.lines(&entries[at]).0;
+                let mark = bench.screen.badges.of(tile).and_then(|badge| badge.mark());
+                (title, mark)
+            })
+            .collect();
+        assert!(marks.contains(&("Agony".into(), None)), "{marks:?}");
+        assert!(
+            marks.contains(&("Nebula Run".into(), Some(Mark::Cloud))),
+            "{marks:?}"
+        );
+        bench.focus_on("Nebula Run");
+        assert_eq!(bench.screen.marquee.facts(), "Online · Amigaland · 1.2 MB");
+        // Once the jobs of the start have ended, the top bar shows no activity.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !bench.app().jobs().running().is_empty() {
+            assert!(Instant::now() < deadline, "the start-up jobs did not end");
+            bench.app().wait(Some(Duration::from_millis(5)));
+            bench.pass();
+        }
+        bench.pass();
+        assert_eq!(bench.screen.activity.text(), "");
+    }
+
+    #[test]
     fn the_switch_in_the_top_bar_shows_online_games() {
         let mut bench = Bench::new("library-switch", |app| {
             add(app.library(), 1, "Agony", None);
         });
         bench.act(Action::Up);
         bench.act(Action::Right);
+        // The activity of a job of the start may lie between Browse by and the switch.
+        if bench.screen.top_bar.focused() == Some(TopItem::Activity) {
+            bench.act(Action::Right);
+        }
         let item = bench.screen.top_bar.focused();
         assert_eq!(item, Some(TopItem::Switch));
         // The first time, a dialog asks; once confirmed, the switch turns at once.

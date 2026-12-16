@@ -3,15 +3,14 @@
 
 use std::rc::Rc;
 
-use arl_core::{App, Job, JobFailure, JobId, JobKind, JobState, JobSubject, WaitReason};
-use arl_model::SourceId;
+use arl_core::{App, Job, JobId, JobState};
 use arl_observable::{List, Subscriptions};
 
 use super::{Event, Item, Line, Sheet};
 use crate::bind::Watch;
-use crate::screen::library::Captions;
 use crate::screen::{Hint, Overlay, Transition};
 use crate::texts::{Texts, Word};
+use crate::widget::activity::JobWords;
 use crate::widget::button::{add_rect, set_area};
 use crate::widget::panel::Side;
 use crate::widget::row::Row;
@@ -21,7 +20,7 @@ use crate::{Action, NodeId, Ui, theme};
 pub struct ActivityPanel {
     app: Rc<App>,
     texts: Texts,
-    captions: Captions,
+    words: JobWords,
     sheet: Sheet<Level, Key>,
     /// The progress bars on the rows of the running jobs at the top level: the job, the fill and
     /// the width of a full bar.
@@ -68,7 +67,7 @@ impl ActivityPanel {
         subscriptions.add(changed.on(jobs.running().changed()));
         subscriptions.add(changed.on(jobs.history().changed()));
         let mut panel = ActivityPanel {
-            captions: Captions::new(language, app.library().sources()),
+            words: JobWords::new(&app, language),
             app,
             texts,
             sheet,
@@ -114,8 +113,8 @@ impl ActivityPanel {
     fn top(&self, running: &[Rc<Job>]) -> Vec<Item<Key>> {
         let mut items: Vec<Item<Key>> = (running.iter())
             .map(|job| {
-                let line = Line::new(Key::Running(*job.id()), self.title(job))
-                    .value(self.state(job), false);
+                let line = Line::new(Key::Running(*job.id()), self.words.title(job))
+                    .value(self.words.state(job), false);
                 match *job.can_pause() || *job.can_cancel() {
                     true => line.more().row(),
                     false => line.row(),
@@ -132,8 +131,8 @@ impl ActivityPanel {
                 String::new(),
             ));
             items.extend(history.iter().map(|job| {
-                Line::new(Key::Ended(*job.id()), self.title(job))
-                    .value(self.state(job), false)
+                Line::new(Key::Ended(*job.id()), self.words.title(job))
+                    .value(self.words.state(job), false)
                     .row()
             }));
         }
@@ -200,69 +199,6 @@ impl ActivityPanel {
         }
     }
 
-    /// "Scanning GAMES-2", "Fetching game info", "Downloading Turrican".
-    fn title(&self, job: &Job) -> String {
-        let texts = &self.texts;
-        let library = self.app.library();
-        let subject = match job.subject() {
-            JobSubject::Source(SourceId::Device) => texts.get(Word::ThisDevice).to_string(),
-            JobSubject::Source(id) => (library.sources().snapshot().iter())
-                .find(|source| source.id() == id)
-                .map(|source| source.name().to_string())
-                .unwrap_or_else(|| texts.get(Word::UsbStick).into()),
-            JobSubject::Game(id) => library
-                .game(*id)
-                .map(|game| game.title().to_string())
-                .unwrap_or_default(),
-            JobSubject::Games(count) => self.captions.games(*count),
-            JobSubject::Nothing => String::new(),
-        };
-        let word = match job.kind() {
-            JobKind::Scan => Word::JobScan,
-            JobKind::Hash => Word::JobHash,
-            JobKind::RomSearch => Word::JobRoms,
-            JobKind::OnlineList => Word::JobOnlineList,
-            JobKind::Metadata => Word::JobMetadata,
-            JobKind::Download => Word::JobDownload,
-            JobKind::WhdloadFetch => Word::JobWhdload,
-            JobKind::StickPrep => Word::JobStickPrep,
-            JobKind::Internal => Word::JobOther,
-        };
-        texts.fill(word, &[&subject])
-    }
-
-    /// What a job is doing: "62 %", "37 of 412", "waiting – offline", "done".
-    fn state(&self, job: &Job) -> String {
-        let texts = &self.texts;
-        let word = match job.state() {
-            JobState::Running => {
-                let progress = job.progress();
-                let number = |n: u64| self.captions.number(n.min(u64::from(u32::MAX)) as u32);
-                return match progress.total {
-                    Some(total) if *job.kind() == JobKind::Metadata => {
-                        texts.fill(Word::CountOf, &[&number(progress.done), &number(total)])
-                    }
-                    Some(total) if total > 0 => {
-                        let percent = (progress.done.min(total) * 100 / total).to_string();
-                        texts.fill(Word::Percent, &[&percent])
-                    }
-                    _ => String::new(),
-                };
-            }
-            JobState::Queued | JobState::Waiting(WaitReason::Queue) => Word::Queued,
-            JobState::Paused => Word::Paused,
-            JobState::Waiting(WaitReason::Offline) => Word::WaitingOffline,
-            JobState::Waiting(WaitReason::AskingSlowly) => Word::WaitingSlowly,
-            JobState::Done => Word::Done,
-            JobState::Failed(JobFailure::Offline) => Word::FailedOffline,
-            JobState::Failed(JobFailure::StorageFull) => Word::FailedFull,
-            JobState::Failed(JobFailure::ReadOnly) => Word::FailedReadOnly,
-            JobState::Failed(_) => Word::Failed,
-            JobState::Cancelled => Word::Cancelled,
-        };
-        texts.get(word).into()
-    }
-
     /// Does what a chosen row stands for.
     fn choose(&mut self, ui: &mut Ui, key: Key) {
         let running = self.app.jobs().running().snapshot();
@@ -274,7 +210,7 @@ impl ActivityPanel {
                 {
                     let items = self.options(&running, id);
                     self.sheet
-                        .push(ui, Level::Job(id), &self.title(&job), items);
+                        .push(ui, Level::Job(id), &self.words.title(&job), items);
                 }
             }
             (Key::Pause | Key::Resume | Key::Cancel, Level::Job(id)) => {

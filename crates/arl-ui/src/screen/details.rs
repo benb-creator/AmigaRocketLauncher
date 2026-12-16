@@ -23,6 +23,7 @@ use crate::texts::Word;
 use crate::texture::{ImagePriority, ImageRequest};
 use crate::widget::backdrop::Backdrop;
 use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
+use crate::widget::download_button::DownloadButton;
 use crate::widget::notice_view::NoticeView;
 use crate::widget::rom_dialog::RomDialog;
 use crate::widget::tile::Face;
@@ -144,6 +145,8 @@ struct Nodes {
     description: Label,
     play: Button,
     source: Label,
+    /// In place of Play and the source line while an online game is not on a drive here.
+    download: Option<DownloadButton>,
 }
 
 impl DetailsScreen {
@@ -253,6 +256,14 @@ impl DetailsScreen {
         let mut play = Button::new(ui, page, self.words.0, look);
         set_position(ui.scene(), play.root(), theme::SAFE_X, Self::ACTIONS_Y);
         play.set_focus(ui, true);
+        let download = DownloadButton::copy_of(&self.game).map(|_| {
+            let note = Self::SOURCE_Y - Self::ACTIONS_Y;
+            let line = width - 2.0 * theme::SAFE_X;
+            let mut button = DownloadButton::new(ui, page, &self.game, note, line);
+            set_position(ui.scene(), button.root(), theme::SAFE_X, Self::ACTIONS_Y);
+            button.set_focus(ui, true);
+            button
+        });
         cover.show(
             ui,
             request.clone(),
@@ -297,6 +308,7 @@ impl DetailsScreen {
             description,
             play,
             source: source_line,
+            download,
         });
         self.refresh(ui);
     }
@@ -616,11 +628,28 @@ impl<U: Player + 'static> Screen<U> for DetailsScreen {
             label.update(ui);
         }
         nodes.play.update(ui);
+        if let Some(download) = &mut nodes.download {
+            download.update(ui);
+            let local = !download.is_shown();
+            let scene = ui.scene();
+            for node in [nodes.play.root(), nodes.source.root()] {
+                if scene.get(node).is_some_and(|node| node.visible != local) {
+                    scene.node(node).visible = local;
+                }
+            }
+        }
     }
 
     /// Accept, or a click on it, presses Play; Back returns to the grid. The rest goes on to the
     /// navigator.
     fn act(&mut self, action: &Action, ui: &mut U) -> Transition<U> {
+        let nodes = self.nodes.as_mut();
+        if let Some(download) = nodes.and_then(|nodes| nodes.download.as_mut())
+            && download.is_shown()
+            && let transition @ (Transition::Stay | Transition::Open(_)) = download.act(action, ui)
+        {
+            return transition;
+        }
         match action {
             Action::Accept => self.play(ui),
             Action::Back => Transition::Pop,
@@ -662,7 +691,12 @@ impl<U: Player + 'static> Screen<U> for DetailsScreen {
 
     /// "Try again" starts the game again; after a launch that did not start, its dialog opens.
     fn next(&mut self, ui: &mut U) -> Transition<U> {
-        if self.again.replace(false) {
+        // A download that ended while the page showed it starts the game (`ux.md` 2.6, step 2).
+        let download = self
+            .nodes
+            .as_mut()
+            .and_then(|nodes| nodes.download.as_mut());
+        if self.again.replace(false) || download.is_some_and(DownloadButton::take_finished) {
             return self.play(ui);
         }
         match self.ended.take() {
@@ -1094,6 +1128,49 @@ pub(crate) mod tests {
                 .all(|(a, b)| near(*a, b)),
             "{area:?}"
         );
+    }
+
+    #[test]
+    fn an_online_game_has_the_download_button_and_starts_once_downloaded() {
+        use crate::widget::download_button::tests::{copy_row, game_row, online_game};
+        let mut player = TestPlayer::new("t53-page");
+        let app = player.app.clone();
+        let (game, copy) = online_game(app.library());
+        let mut screen = DetailsScreen::new(game.clone(), Details::new(*game.id()));
+        Screen::<TestPlayer>::enter(&mut screen, &mut player);
+        Screen::<TestPlayer>::update(&mut screen, &mut player);
+        let nodes = screen.nodes.as_ref().unwrap();
+        let download = nodes.download.as_ref().expect("an online copy");
+        assert!(download.is_shown());
+        assert_eq!(download.text(), "Download and play");
+        let (play, source) = (nodes.play.root(), nodes.source.root());
+        assert!(!player.scene().get(play).unwrap().visible);
+        assert!(!player.scene().get(source).unwrap().visible);
+
+        copy.set_availability(arl_model::Availability::Downloading {
+            progress: 1.0,
+            phase: arl_model::DownloadPhase::Adding,
+        });
+        app.pump(Duration::ZERO);
+        Screen::<TestPlayer>::update(&mut screen, &mut player);
+        // The scan of the download adds a local copy: Play is back and pressed by itself.
+        let local = copy_row(
+            901,
+            SourceId::Stick(STICK),
+            "Amiga/Nebula Run/nebula-run.hdf",
+        );
+        app.library().add(local, game_row());
+        app.pump(Duration::ZERO);
+        Screen::<TestPlayer>::update(&mut screen, &mut player);
+        assert!(player.scene().get(play).unwrap().visible);
+        assert!(player.scene().get(source).unwrap().visible);
+        let started = Screen::<TestPlayer>::next(&mut screen, &mut player);
+        assert!(
+            matches!(started, Transition::Open(_)),
+            "Play was pressed: no ROM, so the ROM dialog"
+        );
+        let again = Screen::<TestPlayer>::next(&mut screen, &mut player);
+        assert!(matches!(again, Transition::Stay));
     }
 
     #[test]

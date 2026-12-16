@@ -549,6 +549,41 @@ words! {
     Unreachable => "Can't reach the online sources",
     UnreachableText => "Your own games are still here",
     ShowLocalOnly => "Show local only",
+    // Online games and downloads (`ux.md` 2.6 and 3).
+    DownloadAndPlay => "Download and play",
+    RetryDownload => "Retry download",
+    /// With the percent done.
+    DownloadingAt => "Downloading · {}",
+    DownloadQueued => "Waiting to download …",
+    DownloadChecking => "Checking …",
+    DownloadAdding => "Adding …",
+    DownloadFailed => "Download failed",
+    /// The source and the size, or "offline".
+    OnlineFacts => "Online · {} · {}",
+    Kilobytes => "{} KB",
+    SavedTo => "will be saved to {}",
+    BytesOf => "{} of {}",
+    FromSource => "from {}",
+    ToTarget => "to {}",
+    ReasonNoNetwork => "There is no internet connection.",
+    ReasonNotAnswering => "The source does not answer.",
+    ReasonFileGone => "The file is no longer there.",
+    /// The size needed and the free space.
+    ReasonTargetFull => "The stick is full: it needs {}, {} are free.",
+    /// The size of the file; FAT holds files under 4 GB.
+    ReasonTooLarge => "A file of {} is too large for the stick's file system.",
+    ReasonTargetRemoved => "The stick was removed.",
+    ReasonFileDamaged => "The file is damaged.",
+    ReasonReadOnly => "The stick is read-only.",
+    DownloadReady => "{} is ready",
+    DownloadFailedTitle => "{} could not be downloaded",
+    /// The title and the reason.
+    DownloadFailedToast => "{} could not be downloaded. {}",
+    ChooseTargetTitle => "Where should downloads go?",
+    ChooseTargetText => "Downloaded games are saved on the drive chosen here. Settings › Library › Save downloads to changes it.",
+    DeleteDownloadedFiles => "Delete downloaded files",
+    CancelDownload => "Cancel download",
+    RemoveFailedDownload => "Remove failed download",
 }
 
 /// The text table of the chosen language.

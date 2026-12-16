@@ -155,6 +155,14 @@ impl TopBar {
         self.lay_out(stage);
     }
 
+    /// Makes room of `width` left of the activity's words for its ring; the group to draw it in, whose
+    /// (0, 0) is the item's top-left corner.
+    pub fn set_activity_lead(&mut self, stage: &mut impl Stage, width: f32) -> NodeId {
+        self.activity.set_insets(stage.scene(), width, 0.0);
+        self.lay_out(stage);
+        self.activity.root()
+    }
+
     /// The focused item; none while the focus is elsewhere on the screen.
     pub fn focused(&self) -> Option<TopItem> {
         self.focus
