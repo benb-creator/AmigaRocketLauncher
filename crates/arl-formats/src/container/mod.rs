@@ -219,10 +219,7 @@ fn unpack(
 
 /// Text of a name: UTF-8 when valid, else ISO-8859-1, as Amiga tools wrote it.
 fn decode_name(raw: &[u8]) -> String {
-    match std::str::from_utf8(raw) {
-        Ok(name) => name.to_owned(),
-        Err(_) => raw.iter().map(|&b| char::from(b)).collect(),
-    }
+    crate::text::Encoding::of_name(raw).decode(raw)
 }
 
 /// Seconds since 1970 of a date and time taken as UTC; `None` for an impossible date.

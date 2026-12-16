@@ -1,1 +1,300 @@
-//! Kickstart ROM identification: header, `AMIROMTYPE1` decoding, CRC-32 against the ROM table (task T12).
+//! Kickstart ROM identification (`platforms.md` 6): size and header, `AMIROMTYPE1` decoding,
+//! CRC-32 and SHA-1 against the ROM table.
+
+use arl_model::{AmigaModel, Kickstart, KickstartVersion, RomIdentity, RomRole};
+use sha1::{Digest, Sha1};
+
+/// A ROM file's content, decoded, with its checksums.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RomImage {
+    /// Bytes of the decoded ROM.
+    pub size: usize,
+    pub crc32: u32,
+    pub sha1: [u8; 20],
+    /// The file has the `AMIROMTYPE1` header and needs `rom.key`.
+    pub encoded: bool,
+}
+
+/// Why a ROM file could not be read.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum RomError {
+    #[error("the ROM is encoded and no rom.key was found")]
+    KeyMissing,
+}
+
+impl RomImage {
+    /// The header of Amiga Forever's encoded ROM files.
+    pub const ENCODED: &'static [u8] = b"AMIROMTYPE1";
+    /// Sizes of Kickstart and extended ROMs: 256 KiB, 512 KiB, 1 MiB.
+    pub const SIZES: [u64; 3] = [256 * 1024, 512 * 1024, 1024 * 1024];
+
+    /// True if a file of `size` bytes that starts with `head` is a ROM: `AMIROMTYPE1` and a ROM
+    /// size after it, or a ROM size and the start of a Kickstart (`11 11 4E F9` for 256 KiB,
+    /// `11 14 4E F9` for larger ones).
+    pub fn fits(head: &[u8], size: u64) -> bool {
+        match head.strip_prefix(RomImage::ENCODED) {
+            Some(_) => size
+                .checked_sub(RomImage::ENCODED.len() as u64)
+                .is_some_and(|size| RomImage::SIZES.contains(&size)),
+            None => {
+                RomImage::SIZES.contains(&size)
+                    && (head.starts_with(&[0x11, 0x11, 0x4E, 0xF9])
+                        || head.starts_with(&[0x11, 0x14, 0x4E, 0xF9]))
+            }
+        }
+    }
+
+    /// The ROM in a file's content; an `AMIROMTYPE1` file is decoded with `key`, the content of
+    /// `rom.key` (the ROM bytes XOR the key, repeated). The checksums are those of the decoded
+    /// ROM, as ROM tables list them.
+    pub fn new(file: &[u8], key: Option<&[u8]>) -> Result<RomImage, RomError> {
+        let (rom, encoded) = match file.strip_prefix(RomImage::ENCODED) {
+            Some(encoded) => {
+                let key = key
+                    .filter(|key| !key.is_empty())
+                    .ok_or(RomError::KeyMissing)?;
+                let decoded: Vec<u8> = encoded
+                    .iter()
+                    .zip(key.iter().cycle())
+                    .map(|(byte, k)| byte ^ k)
+                    .collect();
+                (std::borrow::Cow::Owned(decoded), true)
+            }
+            None => (std::borrow::Cow::Borrowed(file), false),
+        };
+        Ok(RomImage {
+            size: rom.len(),
+            crc32: crc32fast::hash(&rom),
+            sha1: Sha1::digest(&rom).into(),
+            encoded,
+        })
+    }
+}
+
+/// Known ROMs by checksum.
+#[derive(Clone, Debug)]
+pub struct RomTable {
+    roms: Vec<RomIdentity>,
+}
+
+impl RomTable {
+    /// The table built into the program: the facts of `platforms.md` 6, from WinUAE's
+    /// `rommgr.cpp` (https://github.com/tonioni/WinUAE/blob/master/rommgr.cpp).
+    pub fn standard() -> RomTable {
+        use AmigaModel::{A500, A500Plus, A600, A1200, A4000, Cd32, Cdtv};
+        use KickstartVersion::{V1_2, V1_3, V2_04, V2_05, V3_0, V3_1, V3_1_4, V3_2};
+        use RomRole::{Extended, Kickstart as Main, KickstartWithExtended};
+        const OLD: &[AmigaModel] = &[A500, A500Plus, A600];
+        // Version, exec version and revision, models, role, CRC-32, SHA-1.
+        type Row = (
+            KickstartVersion,
+            (u16, u16),
+            &'static [AmigaModel],
+            RomRole,
+            u32,
+            &'static str,
+        );
+        #[rustfmt::skip]
+        let roms: [Row; 26] = [
+            (V1_2, (33, 180), &[A500], Main, 0xA6CE1636, "11f9e62cf299f72184835b7b2a70a16333fc0d88"),
+            (V1_3, (34, 5), &[A500], Main, 0xC4F0F55F, "891e9a547772fe0c6c19b610baf8bc4ea7fcb785"),
+            (V2_04, (37, 175), &[A500Plus], Main, 0xC3BDB240, "c5839f5cb98a7a8947065c3ed2f14f5f42e334a1"),
+            (V2_05, (37, 299), &[A600], Main, 0x83028FB5, "87508de834dc7eb47359cede72d2e3c8a2e5d8db"),
+            (V2_05, (37, 300), &[A600], Main, 0x64466C2A, "f72d89148dac39c696e30b10859ebc859226637b"),
+            (V2_05, (37, 350), &[A600], Main, 0x43B0DF7B, "02843c4253bbd29aba535b0aa3bd9a85034ecde4"),
+            (V3_0, (39, 106), &[A1200], Main, 0x6C9B07D2, "70033828182fffc7ed106e5373a8b89dda76faa5"),
+            // Not in platforms.md; WinUAE's entry, checked against Amiga Forever's
+            // amiga-os-300-a4000.rom.
+            (V3_0, (39, 106), &[A4000], Main, 0x9E6AC152, "f0b4e9e29e12218c2d5bd7020e4e785297d91fd7"),
+            (V3_1, (40, 63), OLD, Main, 0xFC24AE0D, "3b7f1493b27e212830f989f26ca76c02049f09ca"),
+            (V3_1, (40, 68), &[A1200], Main, 0x1483A091, "e21545723fe8374e91342617604f1b3d703094f1"),
+            (V3_1, (40, 68), &[A4000], Main, 0xD6BAE334, "5fe04842d04a489720f0f4bb0e46948199406f49"),
+            (V3_1, (40, 60), &[Cd32], Main, 0x1E62D4A5, "3525be8887f79b5929e017b42380a79edfee542d"),
+            (V3_1, (40, 60), &[Cd32], Extended, 0x87746BE2, "5bef3d628ce59cc02a66e6e4ae0da48f60e78f7f"),
+            (V3_1, (40, 60), &[Cd32], KickstartWithExtended, 0xF5D4F3C8, "9fa14825c40a2475a2eba5cf325bd483c447e7c1"),
+            (V3_1_4, (46, 143), OLD, Main, 0xD52B52FD, "8a2405087ce182225656dd0b93069c45743f9e34"),
+            (V3_1_4, (46, 143), &[A1200], Main, 0xF17FA97F, "6355a9ed5dc840422f9b73308a91be0d0bb506bd"),
+            (V3_1_4, (46, 143), OLD, Main, 0x568F8786, "d81cd6f131040895843d9dfa95a45bc95edd9704"),
+            (V3_1_4, (46, 143), &[A1200], Main, 0xB87506A7, "ef36c4638ee45de6bb93701761216c958cd0d57b"),
+            (V3_2, (47, 96), &[A500, A500Plus, A600, Cdtv], Main, 0x8173D7B6, "b88e364daf23c9c9920e548b0d3d944e65b1031d"),
+            (V3_2, (47, 96), &[A1200], Main, 0xBD1FF75E, "5b2982876fec2166673be447643881262c84090e"),
+            (V3_2, (47, 102), OLD, Main, 0x4F078456, "8f64ada68a7f128ba782e8dc9fa583344171590a"),
+            (V3_2, (47, 102), &[A1200], Main, 0x2B653371, "0984fc0df07dc0585db0923d580629f70fca420d"),
+            (V3_2, (47, 111), OLD, Main, 0xE4458462, "7d5ebe686b69d59a863cc77a36b2cd60359a9ed2"),
+            (V3_2, (47, 111), &[A1200], Main, 0x5C40328A, "d9622547d84741b52c5472607f9aca75565cbba3"),
+            (V3_2, (47, 115), OLD, Main, 0xE1F50B0B, "a9d51491d4b1356673621b61f789aed979bd01be"),
+            (V3_2, (47, 115), &[A1200], Main, 0xB18D3B67, "3f48ef0eca607855d7872796ba886d7889451fad"),
+        ];
+        RomTable::new(
+            roms.iter()
+                .map(
+                    |&(version, revision, models, role, crc32, sha1)| RomIdentity {
+                        kickstart: Kickstart { version, revision },
+                        models: models.to_vec(),
+                        role,
+                        crc32,
+                        sha1: std::array::from_fn(|i| {
+                            u8::from_str_radix(&sha1[i * 2..i * 2 + 2], 16).expect("hex digits")
+                        }),
+                    },
+                )
+                .collect(),
+        )
+    }
+
+    pub fn new(roms: Vec<RomIdentity>) -> RomTable {
+        RomTable { roms }
+    }
+
+    pub fn roms(&self) -> &[RomIdentity] {
+        &self.roms
+    }
+
+    /// The known ROM with the image's CRC-32 and SHA-1.
+    pub fn identify(&self, rom: &RomImage) -> Option<&RomIdentity> {
+        self.roms
+            .iter()
+            .find(|known| known.crc32 == rom.crc32 && known.sha1 == rom.sha1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use arl_testkit::{RomBuilder, RomKey};
+
+    use super::*;
+
+    #[test]
+    fn encoded_rom_is_decoded_with_a_generated_key() {
+        let rom = RomBuilder::new(40, 68).build();
+        let key = RomKey::generated(7);
+        let file = key.encode(&rom);
+        assert!(RomImage::fits(&file[..64], file.len() as u64));
+
+        let plain = RomImage::new(&rom, None).unwrap();
+        let decoded = RomImage::new(&file, Some(key.bytes())).unwrap();
+        assert!(decoded.encoded && !plain.encoded);
+        assert_eq!(decoded.size, 524_288);
+        assert_eq!(decoded.crc32, crc32fast::hash(&rom));
+        assert_eq!((decoded.crc32, decoded.sha1), (plain.crc32, plain.sha1));
+
+        let wrong = RomImage::new(&file, Some(RomKey::generated(8).bytes())).unwrap();
+        assert_ne!(wrong.crc32, plain.crc32);
+        assert_eq!(RomImage::new(&file, None), Err(RomError::KeyMissing));
+        assert_eq!(RomImage::new(&file, Some(&[])), Err(RomError::KeyMissing));
+    }
+
+    #[test]
+    fn size_and_header_tell_roms() {
+        let small = RomBuilder::new(34, 5).small().build();
+        assert!(RomImage::fits(&small[..64], small.len() as u64));
+        let large = RomBuilder::new(40, 63).build();
+        assert!(RomImage::fits(&large[..64], large.len() as u64));
+        assert!(!RomImage::fits(&large[..64], 600_000));
+        assert!(!RomImage::fits(&[0u8; 64], 524_288));
+        let encoded = RomKey::generated(1).encode(&small);
+        assert!(!RomImage::fits(&encoded[..64], 262_144));
+    }
+
+    #[test]
+    fn a_table_identifies_by_crc_and_sha1() {
+        let rom = RomImage::new(&RomBuilder::new(40, 68).seed(3).build(), None).unwrap();
+        let identity = RomIdentity {
+            kickstart: Kickstart {
+                version: KickstartVersion::V3_1,
+                revision: (40, 68),
+            },
+            models: vec![AmigaModel::A1200],
+            role: RomRole::Kickstart,
+            crc32: rom.crc32,
+            sha1: rom.sha1,
+        };
+        let table = RomTable::new(vec![identity.clone()]);
+        assert_eq!(table.identify(&rom), Some(&identity));
+        let other = RomImage {
+            sha1: [0; 20],
+            ..rom.clone()
+        };
+        assert_eq!(table.identify(&other), None);
+        // A synthetic ROM is never a real one.
+        assert_eq!(RomTable::standard().identify(&rom), None);
+    }
+
+    #[test]
+    fn standard_table_has_one_entry_per_checksum() {
+        let table = RomTable::standard();
+        let roms = table.roms();
+        assert!(roms.len() >= 25);
+        for (i, rom) in roms.iter().enumerate() {
+            assert!(roms[i + 1..].iter().all(|other| other.crc32 != rom.crc32));
+            assert!(!rom.models.is_empty());
+        }
+        let a1200 = roms.iter().find(|rom| rom.crc32 == 0x1483A091).unwrap();
+        assert_eq!(a1200.kickstart.revision, (40, 68));
+        assert_eq!(a1200.sha1[..4], [0xe2, 0x15, 0x45, 0x72]);
+    }
+
+    /// The user's own Amiga Forever ROMs, read in place when the folder exists (set `ARL_ROMS`
+    /// to use another folder); skipped elsewhere.
+    #[test]
+    fn real_encoded_roms_when_present() {
+        let folder = std::env::var_os("ARL_ROMS")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/workspace/arl-roms"));
+        let Ok(key) = std::fs::read(folder.join("rom.key")) else {
+            return;
+        };
+        let table = RomTable::standard();
+        let expected = [
+            (
+                "amiga-os-130.rom",
+                Some((KickstartVersion::V1_3, AmigaModel::A500)),
+            ),
+            (
+                "amiga-os-300-a1200.rom",
+                Some((KickstartVersion::V3_0, AmigaModel::A1200)),
+            ),
+            (
+                "amiga-os-300-a4000.rom",
+                Some((KickstartVersion::V3_0, AmigaModel::A4000)),
+            ),
+            (
+                "amiga-os-310-a600.rom",
+                Some((KickstartVersion::V3_1, AmigaModel::A600)),
+            ),
+            (
+                "amiga-os-310-a1200.rom",
+                Some((KickstartVersion::V3_1, AmigaModel::A1200)),
+            ),
+            (
+                "amiga-os-310-a4000.rom",
+                Some((KickstartVersion::V3_1, AmigaModel::A4000)),
+            ),
+            (
+                "amiga-os-310-cd32.rom",
+                Some((KickstartVersion::V3_1, AmigaModel::Cd32)),
+            ),
+            ("amiga-os-110-pal.rom", None),
+        ];
+        for (name, known) in expected {
+            let Ok(file) = std::fs::read(folder.join(name)) else {
+                continue;
+            };
+            assert!(RomImage::fits(&file[..64], file.len() as u64), "{name}");
+            let rom = RomImage::new(&file, Some(&key)).unwrap();
+            let found = table
+                .identify(&rom)
+                .map(|r| (r.kickstart.version, r.models.clone()));
+            match known {
+                Some((version, model)) => {
+                    let (found_version, models) = found.expect(name);
+                    assert_eq!(found_version, version, "{name}");
+                    assert!(models.contains(&model), "{name}");
+                }
+                None => assert!(found.is_none(), "{name}"),
+            }
+        }
+    }
+}

@@ -17,9 +17,16 @@ pub mod slave;
 pub mod sniff;
 pub mod text;
 
+pub use adf::Adf;
 pub use bytes::{ByteSource, FileSource, RangeSource};
 pub use container::{
     Container, ContainerEntry, ContainerError, Containers, FolderContainer, Limits,
 };
+pub use cue::{CueFile, CueSheet, CueTrack, TrackMode};
+pub use m3u::Playlist;
+pub use name::{DiskMarker, FileName, MarkerKind};
 pub use recognise::{Claims, Listing, ListingEntry, Recogniser, Recognisers};
+pub use rom::{RomError, RomImage, RomTable};
+pub use slave::Slave;
 pub use sniff::FileType;
+pub use text::Encoding;
