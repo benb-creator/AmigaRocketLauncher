@@ -18,3 +18,4 @@ pub use paths::AppPaths;
 pub use platform::{
     Capabilities, Platform, PlatformError, Platforms, PowerAction, VolumeEvent, VolumeInfo,
 };
+pub use watcher::{VolumeList, VolumeWatcher};

@@ -1,6 +1,3 @@
-// Stub declarations: remove this line when the bodies are written.
-#![allow(unused_variables, dead_code)]
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -10,6 +7,7 @@ use crate::AppPaths;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VolumeInfo {
     pub mount: PathBuf,
+    /// The file-system label; empty when it has none or the OS does not tell.
     pub label: String,
     pub file_system: String,
     /// The file-system serial, where the OS gives one.
@@ -18,6 +16,18 @@ pub struct VolumeInfo {
     pub free: u64,
     pub read_only: bool,
     pub removable: bool,
+}
+
+impl VolumeInfo {
+    /// Whether `other` is this volume, maybe with other free space or write access.
+    pub fn is_same_volume(&self, other: &VolumeInfo) -> bool {
+        self.mount == other.mount
+            && self.serial == other.serial
+            && self.label == other.label
+            && self.capacity == other.capacity
+            && self.file_system == other.file_system
+            && self.removable == other.removable
+    }
 }
 
 /// What this platform can do.
@@ -44,6 +54,7 @@ pub trait Platform: Send + Sync {
     fn rom_folders(&self) -> Vec<PathBuf>;
     fn open_web_address(&self, address: &str) -> Result<(), PlatformError>;
     fn power(&self, action: PowerAction) -> Result<(), PlatformError>;
+    /// The installed memory in MiB; 0 when unknown.
     fn memory_mb(&self) -> u32;
 }
 
@@ -78,7 +89,14 @@ pub enum PlatformError {
 pub struct Platforms;
 
 impl Platforms {
+    /// The platform of the OS this program was built for.
     pub fn native() -> Arc<dyn Platform> {
-        todo!()
+        #[cfg(target_os = "linux")]
+        let platform = crate::linux::LinuxPlatform;
+        #[cfg(windows)]
+        let platform = crate::windows::WindowsPlatform;
+        #[cfg(target_os = "macos")]
+        let platform = crate::macos::MacPlatform;
+        Arc::new(platform)
     }
 }
