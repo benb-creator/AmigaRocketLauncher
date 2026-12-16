@@ -214,14 +214,14 @@ Other listing options:
 - Directory HTML `https://m68k.aminet.net/game/shoot?page=N`: 50 per page, with architecture icons. The `m68k.` subdomain filter applies only to the HTML pages; `INDEX` is identical on every subdomain.
 - `https://aminet.net/info/adt/ADT_AMINET.gz`: the whole archive for the Aminet Download Tool, 2,609,492 bytes gzipped (6.9 MB unpacked), made daily with the INDEX, `Accept-Ranges: bytes` (HEAD, 16 Dec 2026). Format `#adt-v2`, a line per package: `1797299119@game/board@MVT_Chess_AGA-2.adf@901120@4@1808@L@MVT AGA Chess`: upload time (seconds since 1970), directory, file, exact size in bytes, three fields whose meaning is **not verified**, short description. `ADT_RECENT_7`, `_14`, `_60` hold the latest days (14–52 KB). It would save the size request per file and stay below the cut-off below; not used yet (another parser, gzip).
 
-**Fetching the INDEX (Dec 2026).** aminet.net (nginx behind Varnish) closes the connection before the end of a large answer. curl got 4,062,973 of 7,284,707 bytes in 0.2 s, then 1,482,752 more of a ranged request, again cut. About ten minutes later ARL got 1.78 MB, resumed to 4.13 MB, and three further ranged requests (1, 2, 4 s apart) got no byte. The pattern looks like about 4 to 5.5 MB per client within minutes (**not verified**; this was a cloud machine whose address may be shared). The certificate was aminet.net's own (Let's Encrypt), and `ftp5.de.freebsd.org/aminet/INDEX` on the same network sent the whole file in 0.13 s, so the cut is aminet.net's. Since then ARL asks again for the rest (`Range`, `If-Range`) and, when aminet.net still fails, its mirrors.
+**Fetching the INDEX (Dec 2026).** aminet.net (nginx behind Varnish) closes the connection before the end of a large answer. curl got 4,062,973 of 7,284,707 bytes in 0.2 s, then 1,482,752 more of a ranged request, again cut. About ten minutes later ARL got 1.78 MB, resumed to 4.13 MB, and three further ranged requests (1, 2, 4 s apart) got no byte. The pattern looks like about 4 to 5.5 MB per client within minutes (**not verified**; this was a cloud machine whose address may be shared). The certificate was aminet.net's own (Let's Encrypt), and `ftp5.de.freebsd.org/aminet/INDEX` on the same network sent the whole file in 0.13 s, so the cut is aminet.net's. Since then ARL asks again for the rest (`Range`, `If-Range`) and, when aminet.net still fails, its HTTPS mirror.
 
 **Mirrors.** https://wiki.aminet.net/Mirrors lists eleven active mirrors; only two serve HTTP themselves, the others are "HTTP-Forward". Checked with HEAD on 16 Dec 2026, same INDEX (size, `Last-Modified`) and the same paths as aminet.net (`game/shoot/FatalM2.lha`, 493,258 bytes):
 
 | Mirror | Server | Base address | Note |
 |---|---|---|---|
 | de.aminet.net | ftp.fau.de | `https://ftp.fau.de/aminet` | `https://de.aminet.net` fails and `http://de.aminet.net/INDEX` is 404; the server's name has HTTPS. `ftp5.de.freebsd.org` is not listed but gives the same `ETag`, so it is likely the same machine |
-| au.aminet.net | m68k.vk3heg.net | `http://au.aminet.net` | HTTP only: HTTPS fails |
+| au.aminet.net | m68k.vk3heg.net | `http://au.aminet.net` | HTTP only: HTTPS fails. Not used by ARL: over plain HTTP a game archive could be changed on the way |
 
 `game/` subdirectories and counts:
 

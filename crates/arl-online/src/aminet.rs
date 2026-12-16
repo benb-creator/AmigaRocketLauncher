@@ -17,10 +17,10 @@ use crate::{Catalog, ListState, OnlineSource, SourceError};
 
 const KEY: &str = "aminet";
 const SITE: &str = "https://aminet.net";
-/// The official mirrors that serve files themselves (https://wiki.aminet.net/Mirrors, Dec 2026):
-/// de.aminet.net by its server's name, which has HTTPS, and au.aminet.net, which has only HTTP; the
-/// others forward to aminet.net. Their paths are those of aminet.net.
-const MIRRORS: [&str; 2] = ["https://ftp.fau.de/aminet", "http://au.aminet.net"];
+/// The official mirrors that serve files themselves over HTTPS (https://wiki.aminet.net/Mirrors,
+/// Dec 2026): de.aminet.net by its server's name. au.aminet.net has only HTTP, where an archive could
+/// be changed on the way; the others forward to aminet.net. Their paths are those of aminet.net.
+const MIRRORS: [&str; 1] = ["https://ftp.fau.de/aminet"];
 const LICENCE: &str =
     "Free download from Aminet for your own use; not necessarily freely distributable";
 const DAY: i64 = 86_400;
@@ -1269,10 +1269,6 @@ mod tests {
                 "/ftp.fau.de/aminet/game/shoot/FatalM2.lha",
                 answer(&game, game.len()),
             ),
-            (
-                "/au.aminet.net/game/shoot/FatalM2.lha",
-                answer(&game, game.len()),
-            ),
         ]);
         let http = UreqHttp::new(Arc::new(FakeClock::new(NOW)));
         let work = Work {
@@ -1297,7 +1293,6 @@ mod tests {
         assert_eq!(count("/ftp.fau.de/aminet/INDEX"), 1);
         assert_eq!(count("/aminet.net/game/shoot/FatalM2.lha"), 3);
         assert_eq!(count("/ftp.fau.de/aminet/game/shoot/FatalM2.lha"), 1);
-        assert_eq!(count("/au.aminet.net/game/shoot/FatalM2.lha"), 0);
     }
 
     #[test]
