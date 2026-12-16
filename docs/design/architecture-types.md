@@ -1206,3 +1206,13 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `FolderContainer` | named | `FolderContainer::new(root, limits)`: the files and folders below `root`, by name per folder; symbolic links and names that are not UTF-8 are left out | Not made from a `ByteSource` |
 | Member names | – | `/` between parts, no empty or `.` parts; an absolute name, `..`, `:` or a 0 byte fails the whole container with `UnsafeName`; a later member of the same name replaces the earlier. ZIP: UTF-8, else CP437 when written on DOS or Windows or when a byte is 0x80–0x9F, else ISO-8859-1. LHA, ISO primary and Rock Ridge names: UTF-8, else ISO-8859-1. ISO: Rock Ridge names, else Joliet, else primary, without `;1` | `decode_name` in `container/mod.rs` overlaps T12's `text.rs`; to be merged when both are on `main` |
 | `ContainerEntry` | – | `crc32` from ZIP and 7z; `mtime` from ZIP, 7z, LHA and folders, `None` in an ISO (`hadris-iso` does not expose the record date); folders have size 0. Stored ZIP members are read as ranges without a CRC check | – |
+
+### K.18 T14: DMS and ADZ
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `DmsImage`, `AdzImage` | named in 4.3 | `DmsImage::decode(&[u8]) -> Result<DmsImage, DmsError>`, `AdzImage::decode(&[u8]) -> Result<AdzImage, AdzError>`; both `adf() -> &[u8]`, `into_adf() -> Vec<u8>`. In `arl_formats::dms` and `arl_formats::adz`, not re-exported | The caller reads the file; DMS and ADZ files are small |
+| `DmsError` | – | `Encrypted` (for `PrepObstacle::EncryptedDms`), `NotDisk` (an FMS archive of files), `Damaged(String)` | Encrypted archives are refused, not decrypted |
+| `AdzError` | – | `TooLarge` (more than 8 MiB unpacked), `Damaged(String)` | – |
+| DMS tracks | – | Placed by track number in an image of 80 cylinders; tracks outside the header's lowest–highest range stay zero, a missing one inside it is `Damaged`. Banner, FILE_ID.DIZ and fake bootblock tracks are skipped | – |
+| Port of xDMS | – | A stage that gives fewer bytes than the next stage needs is `Damaged`; xDMS reads on in its stale buffers. Compared with xDMS on 2,100 corrupted archives: the same ADF wherever both decode | Undefined data in xDMS |
