@@ -55,6 +55,14 @@ impl NoticeView {
     pub fn update<U: Host + 'static>(&mut self, ui: &mut U, navigator: &mut Navigator<U>) {
         let heard = mem::take(&mut *self.heard.borrow_mut());
         for notice in heard {
+            // The game's page starts the game once it is ready; its launch shows it.
+            if let NoticeKind::DownloadFinished { game } = &notice.kind
+                && navigator
+                    .game()
+                    .is_some_and(|shown| shown.id() == game.id())
+            {
+                continue;
+            }
             let (words, act) = match (&notice.actions[..], &self.app) {
                 ([NoticeAction::UseStick(stick)], Some(app)) => {
                     let (stick, sources) = (stick.clone(), app.sources().clone());
@@ -261,11 +269,15 @@ mod tests {
     use std::sync::Arc;
     use std::time::Instant;
 
-    use arl_model::{Kickstart, KickstartVersion, Language};
+    use arl_model::{
+        GameId, GameKey, GameRow, Kickstart, KickstartVersion, Kind, Language, Library, TitleKey,
+    };
+    use arl_observable::Turn;
 
     use super::*;
     use crate::screen::tests::{TestHost, finish};
     use crate::screen::{Hint, Screen};
+    use crate::widget::download_button::tests::{amigaland, copy_row, game_row, online_game};
     use crate::{Action, NodeId, NodeKind};
 
     fn notice(kind: NoticeKind) -> Notice {
@@ -344,8 +356,8 @@ mod tests {
         assert_eq!(NoticeView::toast(&texts, &database), None);
     }
 
-    /// A screen that shows nothing.
-    struct Blank(NodeId);
+    /// A screen that shows nothing, about a game or not.
+    struct Blank(NodeId, Option<Rc<Game>>);
 
     impl Screen<TestHost> for Blank {
         fn root(&self) -> NodeId {
@@ -363,6 +375,9 @@ mod tests {
         fn hints(&self) -> Vec<Hint> {
             Vec::new()
         }
+        fn game(&self) -> Option<&Rc<Game>> {
+            self.1.as_ref()
+        }
     }
 
     #[test]
@@ -371,10 +386,11 @@ mod tests {
         let notices = Notices::new();
         let frames = host.kit.frames.clone();
         let mut view = NoticeView::new(&notices, &frames, None);
-        let mut navigator =
-            Navigator::new(&mut host, Box::new(Blank(NodeId::default())), |_, _| {
-                Transition::Stay
-            });
+        let mut navigator = Navigator::new(
+            &mut host,
+            Box::new(Blank(NodeId::default(), None)),
+            |_, _| Transition::Stay,
+        );
         frames.take();
         notices.emit(notice(NoticeKind::SourceConnected { name: stick() }));
         notices.emit(notice(NoticeKind::Other {
@@ -409,5 +425,40 @@ mod tests {
         }));
         view.update(&mut host, &mut navigator);
         assert_eq!((navigator.toasts().count(), navigator.overlays()), (1, 1));
+    }
+
+    #[test]
+    fn a_game_ready_on_its_own_page_has_no_toast() {
+        let mut host = TestHost::new("notices-ready");
+        let notices = Notices::new();
+        let frames = host.kit.frames.clone();
+        let mut view = NoticeView::new(&notices, &frames, None);
+        let library = Library::new(&Turn::new());
+        let (shown, _) = online_game(&library);
+        let delta = GameRow {
+            id: GameId(901),
+            key: GameKey::Title {
+                key: TitleKey::of("Delta"),
+                year: None,
+                kind: Kind::Game,
+            },
+            title: "Delta".into(),
+            sort_title: "Delta".into(),
+            ..game_row()
+        };
+        let (other, _) = library.add(copy_row(901, amigaland(), "delta"), delta);
+        let page = Blank(NodeId::default(), Some(shown.clone()));
+        let mut navigator = Navigator::new(&mut host, Box::new(page), |_, _| Transition::Stay);
+        let ready = |game: &Rc<Game>| notice(NoticeKind::DownloadFinished { game: game.clone() });
+        notices.emit(ready(&shown));
+        view.update(&mut host, &mut navigator);
+        assert_eq!(navigator.toasts().count(), 0, "the page starts it");
+        notices.emit(ready(&other));
+        view.update(&mut host, &mut navigator);
+        let toasts: Vec<&str> = navigator.toasts().collect();
+        assert!(
+            matches!(toasts[..], [toast] if toast.contains("Delta")),
+            "{toasts:?}"
+        );
     }
 }

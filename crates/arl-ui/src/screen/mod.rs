@@ -1,10 +1,12 @@
 //! Screens and overlays (State), and the `Navigator` that holds them, plays their transitions and routes
 //! actions: top overlay → screen → global (Chain of Responsibility).
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use arl_core::ConfirmButton;
 use arl_media::Colour;
+use arl_model::Game;
 
 use crate::anim::{Animation, Target, Timeline};
 use crate::text::Stage;
@@ -64,6 +66,10 @@ pub trait Screen<U = Ui> {
     /// went): the navigator asks the top screen after `update`.
     fn next(&mut self, _ui: &mut U) -> Transition<U> {
         Transition::Stay
+    }
+    /// The game the screen is about: its page or its launch.
+    fn game(&self) -> Option<&Rc<Game>> {
+        None
     }
 }
 
@@ -407,6 +413,11 @@ impl<U: Host + 'static> Navigator<U> {
     /// Overlays open.
     pub fn overlays(&self) -> usize {
         self.overlays.len()
+    }
+
+    /// The game the top screen is about.
+    pub fn game(&self) -> Option<&Rc<Game>> {
+        self.screens.last()?.game()
     }
 
     fn top(&mut self) -> &mut dyn Screen<U> {

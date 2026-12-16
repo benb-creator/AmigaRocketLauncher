@@ -8,7 +8,7 @@ use std::time::Duration;
 use arl_core::{App, Launch, LaunchPhase, Step};
 use arl_media::Colour;
 use arl_media::text::Fit;
-use arl_model::PadButton;
+use arl_model::{Game, PadButton};
 use arl_observable::Subscription;
 
 use crate::anim::{Animation, Target, Timeline};
@@ -221,6 +221,10 @@ impl<U: Player + 'static> Screen<U> for LaunchScreen {
         self.nodes
             .as_ref()
             .map_or_else(NodeId::default, |nodes| nodes.root)
+    }
+
+    fn game(&self) -> Option<&Rc<Game>> {
+        Some(self.launch.game())
     }
 
     /// Lights down: plain `bg` over the page, the cover to the middle, then title, status and hints.

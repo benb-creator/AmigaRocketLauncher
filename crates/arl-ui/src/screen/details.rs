@@ -1497,6 +1497,10 @@ impl<U: DetailsHost + 'static> Screen<U> for DetailsScreen {
             .map_or_else(NodeId::default, |nodes| nodes.root)
     }
 
+    fn game(&self) -> Option<&Rc<Game>> {
+        Some(&self.game)
+    }
+
     /// The first time the page builds itself and comes in; back from the launch screen the cover
     /// returns to its place, the focus is on Play, and how the game ended is kept for `next`.
     fn enter(&mut self, ui: &mut U) {
