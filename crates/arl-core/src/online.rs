@@ -782,7 +782,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use arl_model::{
-        FloppySet, Game, MetadataRecord, PartialDate, ProviderId, RemoteFile, ScanUpdate,
+        FloppySet, Game, GenreId, MetadataRecord, PartialDate, ProviderId, RemoteFile, ScanUpdate,
         ScannedGame, Visibility, Year,
     };
     use arl_net::{FakeClock, HttpError, WorkContext};
@@ -1131,6 +1131,24 @@ mod tests {
         );
         assert_eq!(world.aminet().state(), SourceState::Ready);
         assert_eq!(client.fetches(), 1);
+    }
+
+    #[test]
+    fn online_games_have_the_genre_of_their_entry_before_they_are_enriched() {
+        let home = TestHome::new("online-genres");
+        let mut tetris = entry("game/think/Tetris.lha", "Tetris", None);
+        tetris.record.genre_labels = vec!["Thinking game".into(), "about:Tetris clone".into()];
+        let client = Scripted::new(vec![whole(vec![tetris])]);
+        let world = World::start(home.path(), 0, Vec::new(), &client, true);
+        world.pump_until(|| world.aminet().state() == SourceState::Ready);
+        assert_eq!(world.game("Tetris").unwrap().genre(), None);
+        let metadata = crate::Metadata::new(&world.ctx);
+        metadata.load(|| {});
+        world.pump_until(|| world.game("Tetris").unwrap().genre().is_some());
+        assert_eq!(
+            world.game("Tetris").unwrap().genre(),
+            Some(GenreId("puzzle/falling-blocks".into()))
+        );
     }
 
     #[test]

@@ -20,11 +20,11 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 
-use arl_metadata::{Clues, GenreMapper, MergePolicy};
+use arl_metadata::{Clues, GenreMapper, Mapping, MergePolicy};
 use arl_model::{
     Candidate, Cover, CoverFetch, Details, DetailsState, DocumentKind, Entry, FileRef, Format,
-    Game, GameId, GameKey, GameRow, GenreId, Hashes, KnownId, LibraryView, MatchMethod, MatchState,
-    Media, MetadataRecord, MetadataState, OnlineKey, ProviderId, SettingOrigin, Source,
+    Game, GameId, GameKey, GameRow, GenreId, Hashes, Kind, KnownId, LibraryView, MatchMethod,
+    MatchState, Media, MetadataRecord, MetadataState, OnlineKey, ProviderId, SettingOrigin, Source,
     SourceChange, SourceId, SourceKind, Timestamp, Variant, VariantId,
 };
 use arl_observable::{List, ListChange, ListExt, Observable, TurnKey};
@@ -796,27 +796,62 @@ impl Metadata {
                 providers: current.providers.clone(),
                 index,
                 tree: current.tree.clone(),
+                genres: current.genres.clone(),
                 merger: current.merger.clone(),
             }));
         }
     }
 
+    /// Reads the stored entries of an online source into the catalog. Games without a genre get
+    /// the one their entry names now: enriching thousands of online games takes hours, and a game
+    /// enriched before the catalog was read had no entry to take it from.
     fn read_catalog(&self, key: OnlineKey) {
-        let Some(catalog) = self
+        let Some((catalog, genres)) = self
             .shared
             .borrow()
             .as_ref()
-            .map(|shared| shared.providers.catalog.clone())
+            .map(|shared| (shared.providers.catalog.clone(), shared.genres.clone()))
         else {
             return;
         };
         let read = key.clone();
+        let library = self.ctx.library.clone();
+        let db = self.ctx.db.clone();
         self.ctx.db.read(
-            move |db| db.online_entries(&read),
-            move |entries| match entries {
-                Ok(entries) => {
+            move |db| {
+                let entries = db.online_entries(&read)?;
+                let mapped: Vec<(VariantId, Mapping)> = (entries.iter())
+                    .filter(|stored| stored.entry.kind == Kind::Game)
+                    .map(|stored| {
+                        let record = &stored.entry.record;
+                        let mut labels = record.genre_labels.clone();
+                        labels.extend(record.title.iter().map(|title| GenreMapper::hint(title)));
+                        (stored.variant, genres.map(&labels))
+                    })
+                    .collect();
+                Ok((entries, mapped))
+            },
+            move |read| match read {
+                Ok((entries, mapped)) => {
                     let entries: Vec<_> = entries.into_iter().map(|stored| stored.entry).collect();
                     catalog.update(&key, &entries, true);
+                    let mut rows = Vec::new();
+                    for (variant, mapping) in mapped {
+                        let Some((game, _)) = library.variant(variant) else {
+                            continue;
+                        };
+                        if mapping.primary.is_some()
+                            && game.genre().is_none()
+                            && game.kind() == Kind::Game
+                        {
+                            game.set_genre(mapping.primary);
+                            game.set_genres(mapping.secondary.into());
+                            rows.push(game.row());
+                        }
+                    }
+                    if !rows.is_empty() {
+                        db.write(move |db| db.set_games(&rows));
+                    }
                 }
                 Err(error) => log::warn!("the entries of {} are not read: {error}", key.0),
             },

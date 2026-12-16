@@ -28,6 +28,7 @@ pub(crate) struct Shared {
     pub providers: Arc<Providers>,
     pub index: Arc<ReferenceIndex>,
     pub tree: Arc<GenreTree>,
+    pub genres: Arc<GenreMapper>,
     pub merger: Arc<Merger>,
 }
 
@@ -46,9 +47,11 @@ impl Shared {
     }
 
     pub(crate) fn with(providers: Arc<Providers>, tree: Arc<GenreTree>) -> Shared {
+        let genres = Arc::new(GenreMapper::new(tree.clone()));
         Shared {
             index: Arc::new(ReferenceIndex::new(providers.references())),
-            merger: Arc::new(Merger::new(Arc::new(GenreMapper::new(tree.clone())))),
+            merger: Arc::new(Merger::new(genres.clone())),
+            genres,
             providers,
             tree,
         }
