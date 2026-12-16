@@ -10,13 +10,16 @@ Decisions by the user, and defaults that the user has not objected to. Design an
 
 ## Platforms
 
-- **THEA1200: ARL must run on the device itself (MUST requirement).** No official way to run native code is known yet (device shipped 2026-12-15); the route is being researched (e.g. Amiberry's native-code feature, as on THEA500 Mini with Pandory500). ARL must therefore build for a small ARM Linux device: armhf or aarch64, old kernel and glibc, SDL2 on Mali fbdev (no KMSDRM), 512 MB–1 GB RAM, 1280×720. Preparing sticks for THEA1200's own loader is an additional feature, not a replacement.
+- **THEA1200: ARL must run on the device, started from the USB stick (MUST requirement).** Never write to the device's firmware or internal storage. Insert the stick and the device boots into ARL; remove it and no trace of ARL remains on the device. Candidate route: THEA1200 boots Workbench from the System image on the stick, whose startup starts ARL.
+  Details: No official way to run native code is known yet (device shipped 2026-12-15); the route is being researched (e.g. Amiberry's native-code feature, as on THEA500 Mini with Pandory500). ARL must therefore build for a small ARM Linux device: armhf or aarch64, old kernel and glibc, SDL2 on Mali fbdev (no KMSDRM), 512 MB–1 GB RAM, 1280×720. Preparing sticks for THEA1200's own loader is an additional feature, not a replacement.
 - **"Started from Amiga Workbench"** (default): a Workbench icon inside the emulated Amiga that quits the emulator and returns to ARL on the host (Amiberry's `host-quit`). ARL itself is a host program, not an Amiga program.
 
 ## Sources
 
 - **archive.org**: only clearly legal collections (rights-holder releases, freeware, public domain), never TOSEC or other unlicensed sets.
 - **Amigaland** is amigaland.de. It is both a download source and a metadata source (genre, year, config, cover, screenshots, manuals, video links).
+- **AmigaVision**: its game files are not a legal source; its metadata (MIT-licensed GitHub repo: titles, categories, top lists, per-game settings) is used, with the MIT notice.
+- **Metadata for now: only sources without registration**: AmigaVision titles.csv, Amiberry's WHDLoad database, Wikidata/Wikipedia, Amigaland, libretro-thumbnails, whdload.de, Amiga Magazine Rack links; LaunchBox and TheGamesDB data files once their permission arrives. Weaker descriptions and ratings for lesser-known games are accepted. ScreenScraper (developer key) is optional later; IGDB and MobyGames are out.
 - **No user registration, ever.** API keys and permissions are obtained once by the developer and ship with the app (where the service's terms allow it).
 
 ## Language
