@@ -48,7 +48,7 @@ impl AmiberryCommand {
         let autoload = |file: &Path| vec![OsString::from("--autoload"), file.into()];
         let whdload = matches!(plan.media, LaunchMedia::Whdload(_));
         match &plan.media {
-            // WHDBooter builds the machine from its database and finds the Kickstarts in `rom_path`.
+            // WHDBooter builds the machine from its database and the ROM list of `rom_path`.
             LaunchMedia::Whdload(file) => command.machine = autoload(file),
             // Amiberry recognises a CDTV disc only by "CDTV" in its name.
             LaunchMedia::Cd {
@@ -100,10 +100,15 @@ impl AmiberryCommand {
                 command.media = vec!["-W".into(), device];
             }
         }
-        if !whdload {
+        // WHDBooter builds an A1200 (an A600 when it finds Kickstart 2.05) with the first Kickstart of
+        // Amiberry's list, 3.0 before 3.1; `-r` after `--autoload` replaces it. A CD32 or CDTV ROM
+        // does not run on those machines.
+        if !whdload || !matches!(machine.model, AmigaModel::Cd32 | AmigaModel::Cdtv) {
             for (option, rom) in ["-r", "-K"].into_iter().zip(&plan.roms) {
                 command.roms.extend([option.into(), rom.into()]);
             }
+        }
+        if !whdload {
             // Not bootable (priority -128), so the game's own disk or hard file still boots; `-M`
             // would mount it bootable.
             if let Some(drawer) = &plan.amiga_drawer {
@@ -250,15 +255,22 @@ mod tests {
     const ROM: &str = "/stick/Kickstarts/kick.rom";
 
     #[test]
-    fn whdload_archive_is_autoloaded_without_rom_and_drawer() {
+    fn whdload_archive_is_autoloaded_with_its_kickstart_and_without_drawer() {
         let mut plan = plan(
             MachineProfile::A1200.machine(),
             LaunchMedia::Whdload(PathBuf::from("/stick/Games/Turrican2_v1.1_AGA.lha")),
         );
         plan.amiga_drawer = Some(PathBuf::from("/opt/arl/amiga/ARL"));
+        // After `--autoload`, which builds the machine with the first Kickstart of Amiberry's list.
         assert_eq!(
             arguments(&plan),
-            ["--autoload", "/stick/Games/Turrican2_v1.1_AGA.lha", "-G"]
+            [
+                "--autoload",
+                "/stick/Games/Turrican2_v1.1_AGA.lha",
+                "-r",
+                ROM,
+                "-G"
+            ]
         );
     }
 
@@ -269,9 +281,21 @@ mod tests {
             LaunchMedia::Whdload(PathBuf::from("/data/cache/extract/42/Turrican2.lha")),
         );
         assert_eq!(
-            arguments(&plan),
-            ["--autoload", "/data/cache/extract/42/Turrican2.lha", "-G"]
+            arguments(&plan)[..2],
+            ["--autoload", "/data/cache/extract/42/Turrican2.lha"]
         );
+    }
+
+    #[test]
+    fn whdload_on_a_cd32_leaves_the_kickstart_to_whdbooter() {
+        let mut plan = plan(
+            MachineProfile::Cd32.machine(),
+            LaunchMedia::Whdload(PathBuf::from("/g/Game_CD32.lha")),
+        );
+        plan.roms.push(PathBuf::from("/stick/Kickstarts/ext.rom"));
+        let arguments = arguments(&plan);
+        assert_eq!(arguments[..2], ["--autoload", "/g/Game_CD32.lha"]);
+        assert!(!arguments.contains(&"-r".to_string()) && !arguments.contains(&"-K".to_string()));
     }
 
     #[test]
@@ -570,6 +594,8 @@ mod tests {
             [
                 "--autoload",
                 "/g/Game.lha",
+                "-r",
+                ROM,
                 "-s",
                 "ntsc=true",
                 "-s",
@@ -633,6 +659,7 @@ mod tests {
             "-o",
             "amiberry_config=/data/amiberry/amiberry.conf",
             "--log",
+            "--rescan-roms",
         ]
         .into_iter()
         .map(OsString::from)

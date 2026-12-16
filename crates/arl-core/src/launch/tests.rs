@@ -920,7 +920,9 @@ fn rom_folder_has_links_to_the_roms_of_the_start() {
     assert_eq!(linked(&folder), ["kick13.rom"]);
     assert_eq!(fs::read(folder.join("kick13.rom")).unwrap(), b"kick13.rom");
 
-    // A WHDLoad start gets all Kickstarts; an encoded one brings its key.
+    // A WHDLoad start gets the Kickstarts but 2.05, with which WHDBooter would build an A600 for
+    // the A1200's Kickstart; an encoded one brings its key, also into Amiberry's home, where
+    // Amiberry reads it before it scans the folder.
     let encoded = Rc::new(KickstartRom {
         encoded: true,
         path: fixture.stick.add_file("Other/kick13.rom", b"other").into(),
@@ -928,14 +930,29 @@ fn rom_folder_has_links_to_the_roms_of_the_start() {
     });
     fixture.ctx.roms.list().push(encoded);
     fixture.stick.add_file("Other/rom.key", b"key");
+    fixture.add_rom(
+        "kick205.rom",
+        KickstartVersion::V2_05,
+        (37, 350),
+        &[AmigaModel::A600],
+        RomRole::Kickstart,
+    );
     let game = fixture.game(whdload(fixture.put("Games/Agony.lha", b"lha")));
-    fixture.plan(&game);
+    let plan = fixture.plan(&game);
+    assert_eq!(plan.roms, [fixture.stick.path("Kickstarts/kick31.rom")]);
     assert_eq!(
         linked(&folder),
         ["2-kick13.rom", "kick13.rom", "kick31.rom", "rom.key"]
     );
     assert_eq!(fs::read(folder.join("rom.key")).unwrap(), b"key");
+    let home_key = fixture.data().join("amiberry/rom.key");
+    assert_eq!(fs::read(&home_key).unwrap(), b"key");
     assert!(folder.join("aros-rom.bin").is_file());
+
+    // The next start without an encoded ROM takes the key away again.
+    fixture.plan(&floppy);
+    assert_eq!(linked(&folder), ["kick13.rom"]);
+    assert!(!home_key.is_symlink());
 }
 
 #[test]

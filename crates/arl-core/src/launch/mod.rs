@@ -21,8 +21,8 @@ use arl_emulator::{
     WhdloadFailure, WhdloadState,
 };
 use arl_model::{
-    Availability, CdFormat, Format, Game, Kickstart, KickstartRom, Media, PadButton, SettingKey,
-    SettingOrigin, SourceId, SourceState, Timestamp, WhdloadPacking,
+    Availability, CdFormat, Format, Game, Kickstart, KickstartRom, KickstartVersion, Media,
+    PadButton, SettingKey, SettingOrigin, SourceId, SourceState, Timestamp, WhdloadPacking,
 };
 use arl_observable::{List, ListChange, Subscription, Value};
 
@@ -329,8 +329,17 @@ impl Launcher {
             .chain(roms.extended_for(&machine))
             .collect();
         let plan_roms: Vec<PathBuf> = chosen.iter().map(|rom| rom.path.to_path_buf()).collect();
+        // WHDLoad loads further Kickstarts itself, which WHDBooter links from Amiberry's ROM list; but
+        // with Kickstart 2.05 there WHDBooter builds an A600, which the chosen Kickstart may not fit.
         let linked = if whdload {
-            roms.list().snapshot()
+            roms.list()
+                .snapshot()
+                .into_iter()
+                .filter(|rom| {
+                    rom.identity.kickstart.version != KickstartVersion::V2_05
+                        || chosen.contains(rom)
+                })
+                .collect()
         } else {
             chosen
         };

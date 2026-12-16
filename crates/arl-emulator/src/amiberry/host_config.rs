@@ -36,6 +36,12 @@ impl HostConfig {
         self.home.join("controllers")
     }
 
+    /// `XDG_CONFIG_HOME` of every run. Amiberry keeps `amiberry.ini`, with its list of the ROMs it
+    /// found, in `<it>/amiberry`; without our own, a start would replace the list of the user's Amiberry.
+    fn settings(&self) -> PathBuf {
+        self.home.join("settings")
+    }
+
     /// The content of `amiberry.conf` for a game start, or for a run without a game (`plan` is `None`).
     pub fn text(&self, plan: Option<&LaunchPlan>) -> String {
         let mut text = format!(
@@ -71,7 +77,8 @@ impl HostConfig {
     }
 
     /// The environment of every run. `AMIBERRY_DATA_DIR` stays unset: it is Amiberry's own bundled
-    /// data (floppy sounds), and a folder of ours would hide it.
+    /// data (floppy sounds), and a folder of ours would hide it. `XDG_CONFIG_HOME` is Amiberry's
+    /// settings folder only on Linux; on Windows and macOS `amiberry.ini` stays the user's.
     pub fn environment(&self, plan: Option<&LaunchPlan>) -> Vec<(String, OsString)> {
         let mut environment = vec![
             (
@@ -83,6 +90,12 @@ impl HostConfig {
                 self.home.join("conf").into_os_string(),
             ),
         ];
+        if cfg!(not(any(windows, target_os = "macos"))) {
+            environment.push((
+                "XDG_CONFIG_HOME".to_string(),
+                self.settings().into_os_string(),
+            ));
+        }
         if let Some(plan) = plan {
             environment.push((
                 "WHDBOOT_SAVE_DATA".to_string(),
@@ -95,6 +108,10 @@ impl HostConfig {
     /// `program -o amiberry_config=<ours> --log <arguments>` with the environment, and the folders and
     /// the configuration file to create before the start. A game start and a run without a game use
     /// different files, so a WHDLoad fetch that ends during a game start cannot replace the game's.
+    ///
+    /// A game start adds `--rescan-roms`: Amiberry scans `rom_path` only when its ROM list is missing,
+    /// and the ROM folder changes with each start. WHDBooter takes the machine's Kickstart and the
+    /// ones it links for WHDLoad from that list.
     pub fn command(
         &self,
         program: &Path,
@@ -108,7 +125,7 @@ impl HostConfig {
         });
         let mut config = OsString::from("amiberry_config=");
         config.push(&file);
-        let mut folders = vec![self.whdboot()];
+        let mut folders = vec![self.whdboot(), self.settings()];
         if let Some(plan) = plan {
             let saves = &plan.saves;
             // WHDBooter mounts the save folder only if it exists; WHDLoad saves to `Savegames` in it.
@@ -120,10 +137,12 @@ impl HostConfig {
                 saves.disks.clone(),
             ]);
         }
+        let rescan = plan.map(|_| OsString::from("--rescan-roms"));
         CommandLine {
             program: program.to_path_buf(),
             arguments: [OsString::from("-o"), config, OsString::from("--log")]
                 .into_iter()
+                .chain(rescan)
                 .chain(arguments)
                 .collect(),
             environment: self.environment(plan),
@@ -175,9 +194,15 @@ mod tests {
         ] {
             assert!(lines.contains(&line), "missing {line}");
         }
-        assert!(host.environment(Some(&plan)).contains(&(
+        let environment = host.environment(Some(&plan));
+        assert!(environment.contains(&(
             "WHDBOOT_SAVE_DATA".to_string(),
             "/stick/.arl/saves/whdload".into()
+        )));
+        #[cfg(target_os = "linux")]
+        assert!(environment.contains(&(
+            "XDG_CONFIG_HOME".to_string(),
+            "/data/amiberry/settings".into()
         )));
     }
 
@@ -211,6 +236,7 @@ mod tests {
                 "-o",
                 "amiberry_config=/data/amiberry/amiberry.conf",
                 "--log",
+                "--rescan-roms",
                 "-G"
             ]
             .map(OsString::from)
@@ -234,9 +260,19 @@ mod tests {
             vec!["--download-whdboot".into()],
         );
         assert_eq!(
-            fetch.arguments[1],
-            "amiberry_config=/data/amiberry/whdboot.conf"
+            fetch.arguments,
+            [
+                "-o",
+                "amiberry_config=/data/amiberry/whdboot.conf",
+                "--log",
+                "--download-whdboot"
+            ]
+            .map(OsString::from)
+            .to_vec()
         );
-        assert_eq!(fetch.folders, vec![PathBuf::from("/data/amiberry/whdboot")]);
+        assert_eq!(
+            fetch.folders,
+            ["/data/amiberry/whdboot", "/data/amiberry/settings"].map(PathBuf::from)
+        );
     }
 }
