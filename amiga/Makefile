@@ -40,11 +40,13 @@ build/host/tests.inc: $(TESTS)
 	sed -n 's/^void \(test_[a-z0-9_]*\)(void)$$/TEST(\1)/p' $(TESTS) > $@
 
 # The screens drawn from the sample catalog as pictures in build/shots/, to look at without an
-# emulator. UI: ARL's ui/ files as ARL on the PC writes them (tests/fixtures/ui has one font only).
+# emulator. UI: ARL's ui/ files as ARL on the PC writes them (tests/fixtures/ui has one font only);
+# CATALOG: another catalog, e.g. one with pictures at the front end's sizes.
 UI ?= /workspace/arl-cache/thea-ui
+CATALOG ?= tests/fixtures/catalog
 shots: build/host/shots
 	@rm -rf build/shots && mkdir -p build/shots
-	build/host/shots $(UI) tests/fixtures/catalog build/shots
+	build/host/shots $(UI) $(CATALOG) build/shots
 
 build/host/shots: $(PORTABLE) $(wildcard src/host/*.c) tests/shots/shots.c $(HEADERS)
 	@mkdir -p $(@D)

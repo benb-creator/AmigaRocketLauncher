@@ -94,6 +94,29 @@ void app_toggle_favourite(App *app, uint32_t game)
     state_save(&app->state);
 }
 
+void app_time(App *app, uint8_t what)
+{
+    app->timing = what;
+}
+
+void app_add_time(App *app, uint8_t what, uint32_t ms)
+{
+    Timing *timing = &app->times[what];
+    timing->count++;
+    timing->total += ms;
+    timing->most = ms > timing->most ? ms : timing->most;
+}
+
+/* Memory for the tiles: what is free after everything else, less 1 MB (1.5). */
+static CacheError app_take_tiles(App *app)
+{
+    uint32_t used = app->mem->used + 1024 * 1024;
+    CacheError error = cache_take_back(&app->cache, app->setup.free_memory > used ? app->setup.free_memory - used : 0);
+    log_add(&app->log, "tiles: room for %lu; memory in use %lu", (unsigned long)app->cache.count,
+        (unsigned long)app->mem->used);
+    return error;
+}
+
 /* Opens fonts and screen, at start and after a game (3.3 step 7, 5.5); false when it can't, with
    the user told and app->code set. */
 static bool app_take_back(App *app)
@@ -112,7 +135,9 @@ static bool app_take_back(App *app)
         app->code = 20;
         return false;
     }
-    DisplayError display = display_open(&app->display, app->mem, app->setup.displays, &app->log);
+    /* After a game the screen comes back as before, without measuring the ways of copying again. */
+    DisplayError display = app->display.kind ? display_reopen(&app->display, app->mem, app->setup.displays, &app->log)
+                                             : display_open(&app->display, app->mem, app->setup.displays, &app->log);
     if (display != DISPLAY_OK) {
         fonts_close(&app->fonts);
         log_save(&app->log, app->state_folder);
@@ -125,6 +150,9 @@ static bool app_take_back(App *app)
     }
     canvas_init(&app->canvas, app->display.pixels, app->display.width, app->display.height);
     app->setup.input->kind->attach(app->setup.input, app->display.window);
+    /* Short of memory after a game the grid shows plates; at start that is a message (3.6). */
+    if (app->cache_open)
+        app_take_tiles(app);
     return true;
 }
 
@@ -132,6 +160,8 @@ static bool app_take_back(App *app)
 static void app_give_back(App *app)
 {
     details_give_back(&app->details, app->mem);
+    if (app->cache_open)
+        cache_give_back(&app->cache);
     app->setup.input->kind->attach(app->setup.input, NULL);
     display_close(&app->display);
     fonts_close(&app->fonts);
@@ -167,6 +197,15 @@ static void app_heard(void *observer, int what, uint32_t game)
     log_add(&app->log, "Details complete %lu ms after WHDLoad returned",
         (unsigned long)(clock_ms() - app->launcher.returned));
     log_save(&app->log, app->state_folder);
+}
+
+/* Sets the top screen's hints and draws what changed. */
+static void app_draw(App *app)
+{
+    Screen *top = app_top(app);
+    Hint hints[HINTS];
+    hints_set(&app->hints, &app->ui, hints, top->kind->hints(top, hints));
+    app_redraw(app);
 }
 
 /* Opens catalog, state and library and shows the first page, or the message that says why not. */
@@ -213,8 +252,18 @@ static void app_open_catalog(App *app)
     launcher_open(&app->launcher, &app->catalog, &app->library, &app->state, &app->runner, &app->log, stick,
         "DEVS:Kickstarts");
     listeners_add(&app->launcher.listeners, (Listener){app_heard, app});
-    /* The Library page takes this place (B08). */
-    app_show_message(app, MESSAGE_GAMES, NULL, app->catalog.game_count);
+    if (!file_join(path, sizeof path, app->setup.folder, "catalog"))
+        return;
+    cache_open(&app->cache, app->mem, &app->catalog, path);
+    app->cache_open = true;
+    if (app_take_tiles(app) != CACHE_OK) {
+        cache_close(&app->cache);
+        app->cache_open = false;
+        app_show_message(app, MESSAGE_NO_MEMORY, NULL, app->setup.free_memory);
+        return;
+    }
+    library_screen_open(&app->library_screen, app);
+    app_set_page(app, &app->library_screen.screen);
     /* Where the user was: Details of a game, also after one that crashed the Amiga (3.3 step 3). */
     Entry focus = app->library.count ? library_entry(&app->library, app->library.focus) : (Entry){0, ENTRY_ALL};
     if (app->state.fits && app->state.session.screen == SCREEN_DETAILS && focus.kind == ENTRY_GAME)
@@ -224,6 +273,11 @@ static void app_open_catalog(App *app)
 /* Saves the session and closes what app_open_catalog opened. */
 static void app_close_catalog(App *app)
 {
+    if (app->cache_open) {
+        library_screen_close(&app->library_screen);
+        cache_close(&app->cache);
+        app->cache_open = false;
+    }
     if (app->library_open) {
         Session session = library_session(&app->library);
         for (uint8_t i = 0; i < app->depth; i++) {
@@ -274,10 +328,13 @@ bool app_open(App *app, Mem *mem, const AppSetup *setup)
         app_show_message(app, MESSAGE_NO_MEMORY, NULL, setup->free_memory);
     else
         app_open_catalog(app);
-    log_save(&app->log, app->state_folder);
     app->running = true;
     app->code = 0;
     app->started = app->input.now;
+    /* The first page at once, not after the loop's first wait: the Library with plates (1.5). */
+    app_draw(app);
+    log_add(&app->log, "first page shown");
+    log_save(&app->log, app->state_folder);
     return true;
 }
 
@@ -296,6 +353,8 @@ static void app_input(App *app, const InputEvent *event)
 void app_step(App *app, uint32_t ms)
 {
     input_wait(&app->input, ms);
+    app->pass = clock_ms();
+    app->timing = TIMES;
     app->passes++;
     InputEvent event;
     bool quiet = true;
@@ -313,20 +372,25 @@ void app_step(App *app, uint32_t ms)
     }
     app->ui.device = app->input.device;
     Screen *top = app_top(app);
+    app->animating = false;
     if (top->kind->tick)
         top->kind->tick(top, app, app->input.now);
-    Hint hints[HINTS];
-    hints_set(&app->hints, &app->ui, hints, top->kind->hints(top, hints));
+    /* A few tiles per pass, so that reading never holds up the input (5.3). */
+    if (app->cache_open)
+        cache_step(&app->cache, 3);
     if (quiet && app->canvas.change_count == 0)
         app->idle++;
-    app_redraw(app);
+    app_draw(app);
+    if (app->timing < TIMES)
+        app_add_time(app, app->timing, clock_ms() - app->pass);
     /* After the launch screen has been drawn: the game runs within this call. */
     launcher_tick(&app->launcher, app->input.now);
 }
 
 bool app_busy(const App *app)
 {
-    return input_busy(&app->input) || app->launcher.due;
+    return input_busy(&app->input) || app->launcher.due || app->animating
+        || (app->cache_open && cache_busy(&app->cache));
 }
 
 void app_redraw(App *app)
@@ -359,6 +423,23 @@ void app_close(App *app)
 {
     log_add(&app->log, "loop: %lu passes in %lu ms, %lu with nothing to do", (unsigned long)app->passes,
         (unsigned long)(app->input.now - app->started), (unsigned long)app->idle);
+    static const char *const names[] = {"focus moves", "row scrolls as a cut", "slide frames", "pages opened",
+        "tiles after opening"};
+    for (int i = 0; i < TIMES; i++) {
+        const Timing *timing = &app->times[i];
+        uint32_t tenths = timing->count ? timing->total * 10 / timing->count : 0;
+        if (timing->count)
+            log_add(&app->log, "time: %s: %lu, %lu.%lu ms on average, %lu ms at most", names[i],
+                (unsigned long)timing->count, (unsigned long)(tenths / 10), (unsigned long)(tenths % 10),
+                (unsigned long)timing->most);
+    }
+    const PictureCache *cache = &app->cache;
+    const Grid *grid = &app->library_screen.grid;
+    uint32_t tenths = cache->reads ? cache->read_ms * 10 / cache->reads : 0;
+    log_add(&app->log, "tiles: %lu read, %lu.%lu ms on average, %lu ms at most; slides: %lu, %lu frames, %lu cut",
+        (unsigned long)cache->reads, (unsigned long)(tenths / 10), (unsigned long)(tenths % 10),
+        (unsigned long)cache->read_most, (unsigned long)grid->slides, (unsigned long)grid->frames,
+        (unsigned long)grid->cuts);
     app_close_catalog(app);
     app_give_back(app);
     log_save(&app->log, app->state_folder);

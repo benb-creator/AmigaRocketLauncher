@@ -107,7 +107,6 @@ void message_init(MessageScreen *message, Ui *ui, MessageKind kind, const char *
         [MESSAGE_NO_MEMORY] = {ICON_ERROR, "Not enough memory",
             "ARL needs 4 MB of free memory, %lu.%lu MB are free. Choose more memory in the THEA1200's Workbench "
             "settings.", {ACTION_QUIT}, 1},
-        [MESSAGE_GAMES] = {ICON_INFO, "Amiga Rocket Launcher", "%lu games on this stick.", {ACTION_QUIT}, 1},
     };
     static const char *const labels[] = {"Quit to Workbench", "Try again", "Details"};
     memset(message, 0, sizeof *message);

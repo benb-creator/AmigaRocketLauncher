@@ -4,10 +4,12 @@
 #define ARL_UI_APP_H
 
 #include "logic/launcher.h"
+#include "ui/cache.h"
 #include "ui/display.h"
 #include "ui/screen/about.h"
 #include "ui/screen/details.h"
 #include "ui/screen/launch.h"
+#include "ui/screen/library.h"
 #include "ui/screen/menu.h"
 #include "ui/screen/message.h"
 #include "ui/screen/reader.h"
@@ -30,6 +32,15 @@ typedef struct {
 
 enum { APP_STACK = 6 };
 
+/* Times of thea1200-frontend.md 1.5 for log.txt: from the input to the changed pixels on the screen
+   (a focus move, a row scroll as a cut, a frame of a slide, a page opened), and from a page opened
+   to its tiles shown. */
+enum { TIME_FOCUS, TIME_SCROLL, TIME_FRAME, TIME_OPEN, TIME_TILES, TIMES };
+
+typedef struct {
+    uint32_t count, total, most;
+} Timing;
+
 typedef struct App {
     AppSetup setup;
     Mem *mem;
@@ -46,7 +57,9 @@ typedef struct App {
     Library library;
     Runner runner;
     Launcher launcher;
-    bool catalog_open, library_open;
+    bool catalog_open, library_open, cache_open;
+    PictureCache cache;
+    LibraryScreen library_screen;
     Screen *stack[APP_STACK];
     uint8_t depth;
     MessageScreen message;
@@ -61,6 +74,10 @@ typedef struct App {
     /* For the log: passes of the loop since started, and those with nothing to do (idle, the task
        sleeps between them: 2 a second, 50 with a pad). */
     uint32_t passes, idle, started;
+    bool animating; /* set by the top screen's tick while it moves: the loop wakes every 20 ms */
+    Timing times[TIMES];
+    uint8_t timing; /* TIME_ this pass is measured for, TIMES for none */
+    uint32_t pass;  /* clock_ms when the pass took its input */
 } App;
 
 /* Opens fonts, screen and catalog and shows the first page; false when it can't, with the
@@ -86,6 +103,9 @@ void app_show_details(App *app, uint32_t game);
 void app_open_menu(App *app, uint32_t game);
 /* Adds the game to the favourites or takes it out, and saves the state (Ctrl+D, Details, Menu). */
 void app_toggle_favourite(App *app, uint32_t game);
+/* This pass is measured as what, from its input to its pixels on the screen. */
+void app_time(App *app, uint8_t what);
+void app_add_time(App *app, uint8_t what, uint32_t ms);
 /* Opens a dialog for asker (NULL: the App itself); the answer goes to its ScreenKind.answer. */
 void app_ask(App *app, Screen *asker, uint8_t question, const DialogText *text);
 void app_answer(App *app, Screen *asker, uint8_t question, int button);

@@ -54,21 +54,21 @@ static MessageKind page(const Run *run)
     return (MessageKind)run->app->message.kind;
 }
 
-void test_app_shows_the_games_of_the_catalog(void)
+void test_app_shows_the_library(void)
 {
     Run run;
     CHECK(run_open(&run, script_folder("app", false), 10 << 20));
-    CHECK(app_top(run.app) == &run.app->message.screen && page(&run) == MESSAGE_GAMES);
-    CHECK(strstr(run.app->message.text, "6 games") != NULL);
-    CHECK(run.app->library_open && run.script.window == NULL);
-    /* The first pass draws the whole page and the hints; then, idle, nothing more. */
+    /* The first start opens All games, drawn at once with plates (thea1200-frontend.md 1.5). */
+    CHECK(app_top(run.app) == &run.app->library_screen.screen && run.app->library.count == 5);
+    CHECK(run.app->display.flushed > 0 && run.script.window == NULL && app_busy(run.app));
+    /* The tiles are read a few per pass; then, idle, the loop sleeps and draws nothing. */
+    for (int i = 0; i < 10 && app_busy(run.app); i++)
+        app_step(run.app, 20);
+    CHECK(!app_busy(run.app) && run.app->cache.reads == 4 && run.app->hints.count == 4);
+    uint32_t flushed = run.app->display.flushed, idle = run.app->idle;
     app_step(run.app, 500);
-    uint32_t flushed = run.app->display.flushed;
-    CHECK(flushed > 0 && run.app->hints.count == 1);
     app_step(run.app, 500);
-    app_step(run.app, 500);
-    CHECK(run.app->display.flushed == flushed && run.script.last_wait == 500 && !app_busy(run.app));
-    CHECK(run.app->idle == 2 && run.app->passes == 3);
+    CHECK(run.app->display.flushed == flushed && run.script.last_wait == 500 && run.app->idle == idle + 2);
     run_close(&run);
 }
 
@@ -129,7 +129,7 @@ void test_app_asks_before_quitting(void)
     CHECK(pixel != COLOUR_BG);
     script_key(&run.script, 1100, ESC, true, 0, 0);
     run_until_quiet(&run);
-    CHECK(app_top(run.app) == &run.app->message.screen && run.app->running);
+    CHECK(app_top(run.app) == &run.app->library_screen.screen && run.app->running);
     CHECK(run.app->canvas.pixels[5 * 1280 + 5] == COLOUR_BG);
     /* Again, then Left to "Quit to Workbench" and A. */
     script_key(&run.script, 1200, 0x10, true, 'q', QUALIFIER_CTRL);

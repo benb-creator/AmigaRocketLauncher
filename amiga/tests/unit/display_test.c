@@ -88,6 +88,11 @@ void test_display_opens_the_first_kind_that_can(void)
     CHECK(display_memory_save(&display, test_path("display.ppm")));
     display_close(&display);
     CHECK(mem.used == 0);
+    /* After a game: the same kind, its way of copying kept, not measured again. */
+    display.copy = COPY_PIXEL_ARRAY;
+    CHECK(display_reopen(&display, &mem, kinds, &log) == DISPLAY_OK);
+    CHECK(display.kind == &display_memory && display.picked && display.copy == COPY_PIXEL_ARRAY);
+    display_close(&display);
 
     const DisplayKind *none[] = {&refusing, NULL};
     CHECK(display_open(&display, &mem, none, &log) == DISPLAY_NO_MODE);

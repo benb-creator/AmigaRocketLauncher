@@ -63,6 +63,7 @@ struct Display {
     ScreenMode mode;
     PixelFormat format;
     uint8_t copy;       /* COPY_*, for backends with two ways; arl bench changes it to measure both */
+    bool picked;        /* copy is kept from an earlier open, not measured again */
     void *screen;       /* AmigaOS: struct Screen; NULL on the host */
     void *window;       /* AmigaOS: the window that gets input; NULL on the host */
     uint8_t *line;      /* the backend's buffer for converted rows */
@@ -73,11 +74,14 @@ struct Display {
 /* Opens the first of kinds (ending with NULL) that can show 1280×720; its name goes into the log.
    With the screen comes a back buffer from mem. The error is the most telling of all kinds'. */
 DisplayError display_open(Display *display, Mem *mem, const DisplayKind *const *kinds, Log *log);
+/* Opens display again after display_close (after a game): its kind with the way of copying it had,
+   which is not measured again; when that kind no longer opens, as display_open. */
+DisplayError display_reopen(Display *display, Mem *mem, const DisplayKind *const *kinds, Log *log);
 void display_flush(Display *display, const Rect *rects, uint32_t count);
 void display_close(Display *display);
 
 /* For backends with two ways of copying: copies a quarter of the buffer once each way and keeps
-   the faster in display->copy. */
+   the faster in display->copy; unless picked. */
 void display_pick_copy(Display *display);
 /* The index of the mode to open among count: 1280×720, the first depth of depths that one has; -1
    for none. */

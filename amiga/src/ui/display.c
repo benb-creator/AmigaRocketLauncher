@@ -5,12 +5,16 @@
 
 #include <string.h>
 
-DisplayError display_open(Display *display, Mem *mem, const DisplayKind *const *kinds, Log *log)
+/* display_open, with the way of copying copy kept when picked. */
+static DisplayError display_start(Display *display, Mem *mem, const DisplayKind *const *kinds, Log *log, bool picked,
+    uint8_t copy)
 {
     /* The most telling error wins: memory, then a refused screen, then no mode, then no library. */
     static const uint8_t weight[] = {[DISPLAY_NO_LIBRARY] = 1, [DISPLAY_NO_MODE] = 2, [DISPLAY_NO_SCREEN] = 3,
         [DISPLAY_NO_MEMORY] = 4};
     memset(display, 0, sizeof *display);
+    display->picked = picked;
+    display->copy = copy;
     display->mem = mem;
     display->width = DISPLAY_WIDTH;
     display->height = DISPLAY_HEIGHT;
@@ -41,6 +45,20 @@ DisplayError display_open(Display *display, Mem *mem, const DisplayKind *const *
     return worst;
 }
 
+DisplayError display_open(Display *display, Mem *mem, const DisplayKind *const *kinds, Log *log)
+{
+    return display_start(display, mem, kinds, log, false, COPY_LOCK);
+}
+
+DisplayError display_reopen(Display *display, Mem *mem, const DisplayKind *const *kinds, Log *log)
+{
+    /* Measuring both ways again cost 1.5 s without the JIT (B06). */
+    const DisplayKind *const last[] = {display->kind, NULL};
+    if (display->kind && display_start(display, mem, last, log, true, display->copy) == DISPLAY_OK)
+        return DISPLAY_OK;
+    return display_start(display, mem, kinds, log, false, COPY_LOCK);
+}
+
 void display_flush(Display *display, const Rect *rects, uint32_t count)
 {
     if (count == 0)
@@ -61,6 +79,8 @@ void display_close(Display *display)
 
 void display_pick_copy(Display *display)
 {
+    if (display->picked)
+        return;
     /* A quarter of the screen each way: long enough to tell them apart, short enough for a start
        without the JIT (opening the screen after a game counts against 1 s, thea1200-frontend.md 1.5). */
     Rect band = rect_make(0, 0, display->width, display->height / 4);

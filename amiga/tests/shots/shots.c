@@ -80,6 +80,20 @@ static const ScreenKind demo_kind = {demo_input, demo_draw, demo_hints, NULL, NU
    Details shows. tests/e2e/ takes it from here too. */
 static bool shots_catalog(const char *from, const char *to)
 {
+    /* A catalog with pictures at the front end's sizes is used as it is. */
+    char header[700];
+    uint8_t head[64];
+    snprintf(header, sizeof header, "%s/catalog.hdr", from);
+    FILE *file = fopen(header, "rb");
+    bool sized = file && fread(head, 1, sizeof head, file) == sizeof head && be16(head + 56) == 144 && be16(head + 58) == 180;
+    if (file)
+        fclose(file);
+    if (sized) {
+        char *target = realpath(from, NULL);
+        bool linked = target && symlink(target, to) == 0;
+        free(target);
+        return linked;
+    }
     static const char *const names[] = {"catalog.hdr", "games.dat", "launch.dat", "trees.dat", "cats.dat",
         "catgames.dat", "strings.dat", "texts.dat"};
     static const char text[] = "Agony is a horizontally scrolling shooter in which the player, turned into an owl, flies "
@@ -174,6 +188,66 @@ static void press(uint8_t role)
     app_top(app)->kind->input(app_top(app), app, &event);
 }
 
+/* A slide at its end and the tiles wanted read, then the page drawn. */
+static void library_shot(const char *name)
+{
+    LibraryScreen *page = &app->library_screen;
+    if (page->grid.offset)
+        page->screen.kind->tick(&page->screen, app, app->input.now + SLIDE_MS);
+    while (cache_busy(&app->cache))
+        cache_step(&app->cache, 3);
+    shot(name);
+}
+
+/* The Library: top level, a category, inside "All", a game that can't start, the top bar and the
+   location line with the focus, a slide half way, the View panel. */
+static void library_shots(void)
+{
+    LibraryScreen *page = &app->library_screen;
+    Library *library = &app->library;
+    library_shot("library-all");
+    /* The first game that can't start, found by its letter, then pointed at. */
+    for (uint32_t i = 0; i < library->count; i++) {
+        Entry entry = library_entry(library, i);
+        if (entry.kind != ENTRY_GAME || app->catalog.games[entry.index].launches)
+            continue;
+        InputEvent letter = {ROLE_LETTER, DEVICE_KEYBOARD, false, (char)app->catalog.games[entry.index].section, 0, 0};
+        page->screen.kind->input(&page->screen, app, &letter);
+        Rect tile = grid_tile(&page->grid, i);
+        InputEvent point = {ROLE_POINT, DEVICE_MOUSE, false, 0, (int16_t)(tile.x + 5), (int16_t)(tile.y + 5)};
+        page->screen.kind->input(&page->screen, app, &point);
+        break;
+    }
+    library_shot("library-cannot-start");
+    /* Down a row as a slide, drawn half way, then at its end. */
+    press(ROLE_DOWN);
+    page->screen.kind->tick(&page->screen, app, app->input.now + 30);
+    while (cache_busy(&app->cache))
+        cache_step(&app->cache, 3);
+    shot("library-slide");
+    library_shot("library-scrolled");
+    for (uint16_t t = 0; t < app->catalog.tree_count; t++)
+        if (app->catalog.trees[t].kind == TREE_CATEGORIES) {
+            library_screen_open_tree(page, t);
+            break;
+        }
+    library_shot("library-genres");
+    press(ROLE_A);
+    library_shot("library-category");
+    press(ROLE_A);
+    library_shot("library-category-all");
+    press(ROLE_UP);
+    press(ROLE_RIGHT);
+    library_shot("library-location");
+    press(ROLE_HOME);
+    app->ui.device = DEVICE_PAD;
+    library_shot("library-tabs-pad");
+    app->ui.device = DEVICE_KEYBOARD;
+    press(ROLE_X);
+    library_shot("view-panel");
+    app_pop(app);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 4) {
@@ -202,7 +276,7 @@ int main(int argc, char **argv)
     AppSetup setup = {displays, &input, folder, 10 << 20, "host", alert, stdout};
     if (!app_open(app, &mem, &setup))
         return 1;
-    shot("message-games");
+    library_shots();
     app_show_message(app, MESSAGE_NO_CATALOG, NULL, 0);
     shot("message-no-catalog");
     app_show_message(app, MESSAGE_DAMAGED, "games.dat: is shorter than the header says", 0);

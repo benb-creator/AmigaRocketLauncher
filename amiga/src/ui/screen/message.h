@@ -11,7 +11,6 @@ typedef enum {
     MESSAGE_DAMAGED,     /* details: the file and the fault */
     MESSAGE_UNREADABLE,  /* the stick can't be read while browsing */
     MESSAGE_NO_MEMORY,   /* number: bytes free at start */
-    MESSAGE_GAMES,       /* number: games on the stick; the page until the Library is there */
 } MessageKind;
 
 typedef struct {
