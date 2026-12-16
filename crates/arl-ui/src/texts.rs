@@ -291,6 +291,20 @@ words! {
     Thea1200Roms => "ROMs from THEA1200 found; their licence may allow them only there",
     SourceOffline => "{} can't be reached",
     NoRomFound => "No Kickstart ROM found",
+    // Search (`ux.md` 2.4).
+    Clear => "Clear",
+    /// The empty query field.
+    QueryHint => "Title or publisher",
+    PhysicalKeyboard => "A physical keyboard types directly.",
+    OnYourDrives => "On your drives · {}",
+    OnlineGames => "Online · {}",
+    OneOnlineMatch => "1 online game matches – show it",
+    OnlineMatches => "{} online games match – show them",
+    NoMatches => "No games match",
+    /// Chips of matching categories: name and number of games.
+    PublisherChip => "Publisher: {} · {}",
+    YearChip => "Year: {} · {}",
+    CategoryChip => "{} · {}",
 }
 
 /// The text table of the chosen language.

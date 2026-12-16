@@ -17,6 +17,7 @@ use arl_model::{
 use arl_observable::{List, Observable, ObservableVec, Subscriptions};
 
 use super::details::{DetailsScreen, canvas_area};
+use super::search::SearchScreen;
 use super::{Hint, Screen, Transition};
 use crate::anim::{Animation, Target, Timeline};
 use crate::bind::Watch;
@@ -477,6 +478,11 @@ impl LibraryScreen {
                     let online = self.browser.visibility().show_online();
                     online.set(!online.get());
                 }
+                if matches!(action, Action::Accept | Action::Click)
+                    && self.top_bar.focused() == Some(TopItem::Search)
+                {
+                    return Transition::Push(Box::new(SearchScreen::new(ui, "")));
+                }
                 Transition::Stay
             }
             Action::Left | Action::Right | Action::Up => Transition::Stay,
@@ -693,6 +699,15 @@ impl Screen for LibraryScreen {
         self.wanted = None;
         if let Action::Point(x, y) = *action {
             return self.point(ui, x, y);
+        }
+        // Y, or a letter typed on a keyboard, opens the search with that letter.
+        let typed = match *action {
+            Action::Search => Some(String::new()),
+            Action::Text(letter) => Some(letter.to_string()),
+            _ => None,
+        };
+        if let Some(typed) = typed {
+            return Transition::Push(Box::new(SearchScreen::new(ui, &typed)));
         }
         match self.focus {
             Part::Grid => self.act_on_grid(action, ui),
