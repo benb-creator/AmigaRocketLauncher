@@ -13,7 +13,6 @@ use crate::bind::{Frames, Watch};
 use crate::screen::library::Captions;
 use crate::text::Stage;
 use crate::texts::{Texts, Word};
-use crate::widget::button::{Button, Look, set_position};
 use crate::widget::progress_ring::ProgressRing;
 use crate::widget::topbar::TopBar;
 
@@ -142,7 +141,6 @@ pub struct Activity {
 
 impl Activity {
     const RING: f32 = 30.0;
-    const GAP: f32 = 12.0;
 
     pub fn new(app: &Rc<App>, language: Language, frames: &Frames) -> Activity {
         let watch = Watch::new(frames);
@@ -194,10 +192,8 @@ impl Activity {
                 let ring = match &mut self.ring {
                     Some(ring) => ring,
                     None => {
-                        let lead = top_bar.set_activity_lead(stage, Self::RING + Self::GAP);
-                        let ring = ProgressRing::new(stage, lead, Self::RING, &self.frames);
-                        let top = (Button::HEIGHT - Self::RING) / 2.0;
-                        set_position(stage.scene(), ring.root(), Look::FLAT.padding, top);
+                        let slot = top_bar.set_activity_ring(stage, Self::RING);
+                        let ring = ProgressRing::new(stage, slot, Self::RING, &self.frames);
                         self.ring.insert(ring)
                     }
                 };

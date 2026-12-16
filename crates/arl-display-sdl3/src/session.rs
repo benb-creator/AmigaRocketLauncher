@@ -219,6 +219,7 @@ impl DisplaySession {
                     mouse::MouseButton::Left => MouseButton::Left,
                     mouse::MouseButton::Right => MouseButton::Right,
                     mouse::MouseButton::Middle => MouseButton::Middle,
+                    mouse::MouseButton::X1 => MouseButton::Back,
                     _ => return,
                 };
                 let down = matches!(event, Event::MouseButtonDown { .. });

@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use arl_model::Language;
+use arl_model::{Language, TreeId};
 
 use super::*;
 use crate::anim::Animator;
@@ -700,12 +700,14 @@ fn top_bar_moves_between_items_and_reports_the_chosen_one() {
     let mut ui = TestHost::new("t26-topbar");
     let root = ui.scene().root();
     let mut bar = TopBar::new(&mut ui, root);
-    assert_eq!(bar.path(), "All games");
-    bar.set_path(&mut ui, &["Genres", "Shooter"]);
-    assert_eq!(bar.path(), "Genres › Shooter");
     assert_eq!(bar.focused(), None);
-    bar.set_focus(&mut ui, Some(TopItem::BrowseBy));
+    assert_eq!(bar.current_tab(), TopItem::Tab(TreeId::All));
+    bar.set_focus(&mut ui, Some(TopItem::Tab(TreeId::RecentlyPlayed)));
     assert_eq!(bar.focus(Direction::Left, &mut ui), FocusMove::Edge);
+    for _ in 0..5 {
+        assert_eq!(bar.focus(Direction::Right, &mut ui), FocusMove::Moved);
+    }
+    assert_eq!(bar.focused(), Some(TopItem::BrowseBy));
     assert_eq!(bar.focus(Direction::Right, &mut ui), FocusMove::Moved);
     assert_eq!(
         bar.focused(),
@@ -743,8 +745,6 @@ fn top_bar_moves_between_items_and_reports_the_chosen_one() {
     assert!(view + view_width < search);
     let (switch, switch_width) = place(TopItem::Switch);
     assert!(switch + switch_width < view);
-    let (browse, _) = place(TopItem::BrowseBy);
-    assert_eq!(browse, theme::SAFE_X);
 
     bar.set_focus_near(&mut ui, view + 10.0);
     assert_eq!(bar.focused(), Some(TopItem::View));
@@ -753,4 +753,133 @@ fn top_bar_moves_between_items_and_reports_the_chosen_one() {
     assert_eq!(bar.act(&Action::Click, &mut ui), Handled::Yes);
     bar.set_online(&mut ui, true);
     assert!(bar.is_online());
+    let (genres, _) = bar.place(&ui.kit.scene, TopItem::Tab(TreeId::Genres));
+    bar.act(&Action::Point(genres + 10.0, 80.0), &mut ui);
+    assert_eq!(bar.focused(), Some(TopItem::Tab(TreeId::Genres)));
+}
+
+/// The places of the tabs shown and of the activity, and the left edge of the switch.
+fn tabs_of(ui: &TestHost, bar: &TopBar) -> (Vec<(TopItem, f32, f32)>, f32) {
+    let scene = &ui.kit.scene;
+    let tabs = (bar.tabs().into_iter().map(TopItem::Tab))
+        .chain([TopItem::BrowseBy])
+        .map(|item| {
+            let (x, width) = bar.place(scene, item);
+            (item, x, width)
+        })
+        .collect();
+    (tabs, bar.place(scene, TopItem::Switch).0)
+}
+
+#[test]
+fn tabs_keep_their_order_and_give_way_to_browse_by_in_narrow_windows() {
+    let mut ui = TestHost::new("navigation-tabs");
+    let root = ui.scene().root();
+    let mut bar = TopBar::new(&mut ui, root);
+    // 16:9, the canvas of 1280×720: all five tabs, then Browse by, touching from the safe margin.
+    let (tabs, switch) = tabs_of(&ui, &bar);
+    let items: Vec<TopItem> = tabs.iter().map(|(item, ..)| *item).collect();
+    let order = TopBar::TABS.map(TopItem::Tab);
+    assert_eq!(items[..5], order);
+    assert_eq!(items[5], TopItem::BrowseBy);
+    assert_eq!(tabs[0].1, theme::SAFE_X);
+    for pair in tabs.windows(2) {
+        assert_eq!(pair[0].1 + pair[0].2, pair[1].1, "{pair:?}");
+    }
+    let (_, x, width) = tabs[5];
+    assert!(x + width + 24.0 + 64.0 + 8.0 <= switch, "room for the ring");
+    // A job and filters move no tab; the activity is its ring alone, between tabs and switch.
+    bar.set_activity(&mut ui, "Fetching game info · 37 of 412");
+    bar.set_filters(&mut ui, 2);
+    let (moved, switch) = tabs_of(&ui, &bar);
+    assert_eq!(moved, tabs);
+    let (activity, activity_width) = bar.place(&ui.kit.scene, TopItem::Activity);
+    assert_eq!(activity_width, 64.0, "the ring alone");
+    assert!(activity >= x + width + 24.0 && activity + activity_width <= switch);
+    assert_eq!(bar.activity(), "Fetching game info · 37 of 412");
+    // 21:9: the words fit.
+    ui.kit.scene.node(root).width = theme::MAX_WIDTH;
+    bar.lay_out(&mut ui);
+    let (tabs, switch) = tabs_of(&ui, &bar);
+    assert_eq!(tabs.len(), 6);
+    let (activity, activity_width) = bar.place(&ui.kit.scene, TopItem::Activity);
+    assert!(activity_width > 200.0, "the words with the ring");
+    let (_, x, width) = tabs[5];
+    assert!(activity >= x + width + 24.0 && activity + activity_width <= switch);
+    // Narrower than 16:9 the last tabs give way, All first; the current tree's tab is then Browse by.
+    let mut counts = Vec::new();
+    for width in [1728.0, theme::MIN_WIDTH] {
+        ui.kit.scene.node(root).width = width;
+        bar.lay_out(&mut ui);
+        let (tabs, switch) = tabs_of(&ui, &bar);
+        let shown = bar.tabs();
+        assert_eq!(shown, TopBar::TABS[..shown.len()], "the first tabs stay");
+        assert_eq!(tabs.last().unwrap().0, TopItem::BrowseBy);
+        let (_, x, width) = *tabs.last().unwrap();
+        assert!(x + width + 24.0 + 64.0 + 8.0 <= switch);
+        counts.push(shown.len());
+    }
+    assert!(
+        counts[0] < 5 && counts[1] < counts[0] && counts[1] >= 1,
+        "{counts:?}"
+    );
+    assert_eq!(bar.current_tab(), TopItem::BrowseBy, "All gave way");
+    bar.set_tree(&mut ui, TreeId::RecentlyPlayed);
+    assert_eq!(bar.current_tab(), TopItem::Tab(TreeId::RecentlyPlayed));
+}
+
+#[test]
+fn a_click_on_a_hint_does_what_it_says() {
+    let mut ui = TestHost::new("navigation-hint-click");
+    let log = Log::default();
+    let screen = Probe::new("library", &log, |action| {
+        matches!(action, Action::Back).then_some(Transition::Stay)
+    });
+    let mut navigator = navigator(&mut ui, &log, screen);
+    navigator.update(&mut ui, Instant::now());
+    taken(&log);
+    let y = HintBar::Y + 10.0;
+    navigator.act(&Action::Point(theme::SAFE_X + 10.0, y), &mut ui);
+    taken(&log);
+    navigator.act(&Action::Click, &mut ui);
+    assert_eq!(taken(&log), ["library Back"]);
+    // Beside the hints a click is a click.
+    navigator.act(&Action::Point(1500.0, y), &mut ui);
+    taken(&log);
+    navigator.act(&Action::Click, &mut ui);
+    assert_eq!(taken(&log), ["library Click", "global Click"]);
+}
+
+#[test]
+fn a_long_path_folds_its_middle_parts_next_to_the_tree() {
+    use crate::widget::location::{LocationLine, Spot};
+    let mut ui = TestHost::new("navigation-path");
+    let root = ui.scene().root();
+    let mut line = LocationLine::new(ui.scene(), root);
+    line.set_count(&mut ui, "214 games");
+    line.set_path(&mut ui, &["Genres".to_string()]);
+    assert_eq!(line.path(), "Genres");
+    assert_eq!(
+        line.spot_above(&ui.kit.scene, 96.0, 312.0),
+        None,
+        "nothing to focus"
+    );
+    let long = "A folder with a rather long name";
+    let names: Vec<String> = ["Folders", "GAMES-1", long, long, long, "Shooters"]
+        .map(String::from)
+        .to_vec();
+    line.set_path(&mut ui, &names);
+    let path = line.path();
+    assert!(path.starts_with("Folders › … › "), "{path}");
+    assert!(path.ends_with("Shooters"), "{path}");
+    // The Back button first, then the tree; "…" opens the last level it hides.
+    assert_eq!(
+        line.spot_above(&ui.kit.scene, 96.0, 312.0),
+        Some(Spot::Back)
+    );
+    line.set_focus(&mut ui, Some(Spot::Back));
+    line.focus(Direction::Right, &mut ui);
+    assert_eq!(line.focused(), Some(Spot::Level(0)));
+    line.focus(Direction::Right, &mut ui);
+    assert!(matches!(line.focused(), Some(Spot::Level(level)) if level > 1));
 }

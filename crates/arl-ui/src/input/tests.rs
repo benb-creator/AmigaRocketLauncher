@@ -356,6 +356,11 @@ fn mouse_points_in_scene_units_clicks_on_release_and_counts_notches() {
         script.at(30, &[click(MouseButton::Right, false)]),
         [Action::Back]
     );
+    // The back side button is B as well.
+    assert_eq!(
+        script.at(35, &[click(MouseButton::Back, false)]),
+        [Action::Back]
+    );
     assert!(script.at(40, &[InputEvent::Wheel(0.6)]).is_empty());
     assert_eq!(script.at(50, &[InputEvent::Wheel(0.6)]), [Action::Wheel(1)]);
     assert_eq!(

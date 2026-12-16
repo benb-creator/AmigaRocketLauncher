@@ -14,7 +14,7 @@ use crate::anim::{Animation, Target, Timeline};
 use crate::bind::{Frames, ListWatch, Watch};
 use crate::text::Stage;
 use crate::texture::ImagePriority;
-use crate::theme::{FIRST_ROW_Y, GAP_X, HEIGHT, ROW_PITCH, TILE_HEIGHT, TILE_WIDTH};
+use crate::theme::{GAP_X, HEIGHT, ROW_PITCH, TILE_HEIGHT, TILE_WIDTH};
 use crate::{Action, NodeId, NodeKind, Ui, theme};
 
 /// What a grid's tiles show of its items; the owner of the grid knows them.
@@ -40,11 +40,13 @@ pub struct Grid<T: Clone + 'static> {
     root: NodeId,
     /// The glows, behind all tiles and not clipped: they lie under the marquee.
     glows: NodeId,
-    /// Clips the tiles at y 226, so scrolled rows vanish completely above.
+    /// Clips the tiles `CLIP_ABOVE` above the first row, so scrolled rows vanish completely above.
     clip: NodeId,
     /// Holds the tiles and scrolls; one transform for the whole grid.
     content: NodeId,
     width: f32,
+    /// The top of the first row on screen.
+    first_row: f32,
     columns: usize,
     /// The first visible row.
     top: usize,
@@ -95,8 +97,8 @@ enum Scroll {
 }
 
 impl<T: Clone + 'static> Grid<T> {
-    /// Tiles are clipped here; rows scrolled out vanish completely above.
-    const CLIP_TOP: f32 = 226.0;
+    /// Tiles are clipped this far above the first row; rows scrolled out vanish completely above.
+    const CLIP_ABOVE: f32 = 24.0;
     /// Rows a step of the focus may scroll; a farther target is reached by a jump.
     const SCROLL_ROWS: usize = 3;
     /// Rows on screen: two full ones and the one that peeks.
@@ -106,7 +108,9 @@ impl<T: Clone + 'static> Grid<T> {
     /// Rows a page moves: the full rows of a screen.
     const PAGE_ROWS: usize = 2;
 
-    /// A grid of `list` in `parent`, as wide as `width` units, with the focus on the first item.
+    /// A grid of `list` in `parent`, as wide as `width` units, its first row at y `first_row`, with
+    /// the focus on the first item.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         stage: &mut impl Stage,
         parent: NodeId,
@@ -114,6 +118,7 @@ impl<T: Clone + 'static> Grid<T> {
         faces: impl Faces<T> + 'static,
         frames: &Frames,
         width: f32,
+        first_row: f32,
         look: TileLook,
     ) -> Grid<T> {
         let scene = stage.scene();
@@ -122,7 +127,7 @@ impl<T: Clone + 'static> Grid<T> {
         let clip = scene.add(root, NodeKind::Group);
         let content = scene.add(clip, NodeKind::Group);
         let node = scene.node(clip);
-        node.y = Self::CLIP_TOP;
+        node.y = first_row - Self::CLIP_ABOVE;
         node.clip = true;
         let focus = list.get(0).map(|item| Focus {
             id: faces.id(&item),
@@ -139,6 +144,7 @@ impl<T: Clone + 'static> Grid<T> {
             clip,
             content,
             width,
+            first_row,
             columns: Self::columns_for(width),
             top: 0,
             focus,
@@ -228,7 +234,7 @@ impl<T: Clone + 'static> Grid<T> {
         let root = scene.node(self.root);
         (root.width, root.height) = (width, HEIGHT);
         let clip = scene.node(self.clip);
-        (clip.width, clip.height) = (width, HEIGHT - Self::CLIP_TOP);
+        (clip.width, clip.height) = (width, HEIGHT - self.clip_top());
         self.width = width;
         if columns != self.columns {
             let row = self
@@ -561,8 +567,8 @@ impl<T: Clone + 'static> Grid<T> {
 
     /// Moves the content and the glows to the place of the top row.
     fn scroll(&mut self, stage: &mut impl Stage, how: Scroll) {
-        let y = FIRST_ROW_Y - self.top as f32 * ROW_PITCH;
-        let places = [(self.glows, y), (self.content, y - Self::CLIP_TOP)];
+        let y = self.first_row - self.top as f32 * ROW_PITCH;
+        let places = [(self.glows, y), (self.content, y - self.clip_top())];
         match how {
             Scroll::Slide => {
                 let mut timeline = Timeline::new();
@@ -585,6 +591,11 @@ impl<T: Clone + 'static> Grid<T> {
                 }
             }
         }
+    }
+
+    /// Where the tiles are clipped.
+    fn clip_top(&self) -> f32 {
+        self.first_row - Self::CLIP_ABOVE
     }
 
     /// The columns that fit between the safe margins (`ux.md` 1.4).
@@ -618,7 +629,7 @@ impl<T: Clone + 'static> Grid<T> {
         let root = stage.scene().get(self.root)?;
         let (x, y) = (x - root.x, y - root.y);
         let (left, _) = self.place_of(0);
-        let (x_in, y_in) = (x - left, y - FIRST_ROW_Y + self.top as f32 * ROW_PITCH);
+        let (x_in, y_in) = (x - left, y - self.first_row + self.top as f32 * ROW_PITCH);
         let (column, row) = (
             x_in.div_euclid(TILE_WIDTH + GAP_X),
             y_in.div_euclid(ROW_PITCH),
@@ -626,7 +637,7 @@ impl<T: Clone + 'static> Grid<T> {
         // On a tile, not in a gap, and below the clip.
         let on_tile = x_in.rem_euclid(TILE_WIDTH + GAP_X) < TILE_WIDTH
             && y_in.rem_euclid(ROW_PITCH) < TILE_HEIGHT
-            && y >= Self::CLIP_TOP;
+            && y >= self.clip_top();
         if !on_tile || column < 0.0 || row < 0.0 || column as usize >= self.columns {
             return None;
         }
@@ -697,7 +708,7 @@ mod tests {
         let look = TileLook::new(ThumbSize::S160);
         let (root, frames) = (kit.scene.root(), kit.frames.clone());
         let items: Rc<dyn List<Item>> = list.clone();
-        let grid = Grid::new(kit, root, items, Numbers, &frames, WIDTH, look);
+        let grid = Grid::new(kit, root, items, Numbers, &frames, WIDTH, 250.0, look);
         (grid, list)
     }
 
@@ -741,7 +752,7 @@ mod tests {
         let tile = grid.focused_tile().expect("a focused tile");
         let node = kit.scene.get(tile.root()).unwrap();
         let content = kit.scene.get(grid.content).unwrap();
-        (node.x, Grid::<Item>::CLIP_TOP + content.y + node.y)
+        (node.x, grid.clip_top() + content.y + node.y)
     }
 
     fn focused_tiles(grid: &Grid<Item>) -> Vec<EntryId> {

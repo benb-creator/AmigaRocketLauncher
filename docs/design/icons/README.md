@@ -34,11 +34,11 @@ Graphics for the UI of `docs/design/ux.md`. Sizes are in units (1 unit = 1 px at
 | `search` | magnifier | Top bar: Search; query field; empty state "Nothing found" |
 | `view` | sliders | Top bar: View (with label and amber count); empty state "No games match" |
 | `sort` | arrows up and down | View panel: Sort by |
-| `arrow-left` | arrow | Back button of the location line in the Library (`ux.md` 2.2) |
+| `arrow-left` | arrow | Back button: location line in the Library, full screens with a parent, side panels (`ux.md` 2.2, 2.13) |
 | `arrow-right` | arrow | "Show them" rows, next step |
 | `arrow-up`, `arrow-down` | arrows | Sort direction; `arrow-down` inside the download ring of a tile badge |
 | `chevron-right`, `chevron-left` | angle | Row opens a sub-list; image viewer left / right |
-| `chevron-up`, `chevron-down` | angle | Pickers, more above / below, "Details" in dialogs; `chevron-down` after the label of the More tab |
+| `chevron-up`, `chevron-down` | angle | Pickers, more above / below, "Details" in dialogs; `chevron-down` after the label of the Browse by tab |
 | `close` | cross | Cancel download, Clear (on-screen keyboard), dismiss |
 | `check` | tick | Tick boxes, chosen row (amber) |
 | `plus`, `minus` | plus, minus | Steppers (Screen fit, Year from / to) |
@@ -92,7 +92,7 @@ Graphics for the UI of `docs/design/ux.md`. Sizes are in units (1 unit = 1 px at
 | `globe` | globe | Languages |
 | `window` | window | Apps and demos |
 
-Where icons go: every top-bar item except the tree tabs (text only; More has its chevron), the Back button, every button of the Details action row, every row of the list View › Browse by, of the Menu and of the Settings sections (icon, then label), source rows, chips, toasts, empty states. The other rows of the View panel have no icon.
+Where icons go: every top-bar item except the tree tabs (text only; Browse by has its chevron), the Back button, every button of the Details action row, every row of the list View › Browse by, of the Menu and of the Settings sections (icon, then label), source rows, chips, toasts, empty states. The other rows of the View panel have no icon.
 
 ## 3. Hint-bar glyphs
 
@@ -178,7 +178,7 @@ For a game without a cover image. One layout: a picture in the upper part (the f
 | Panels, index bar, compact header | 0 (they touch the screen edge) |
 
 - **Top bar:** items 64 high, pills; icon-only items (Search, Menu) are 64 wide, so focused they are a disc.
-- **Tree tabs** (`ux.md` 2.2): pills 64 high, label only, 20 before and after it; the tabs touch. More: label, 8, `chevron-down` 28, 20. Current tab: a bar under the label, 4 thick, as wide as the label, 8 above the pill's lower edge, square ends.
+- **Tree tabs** (`ux.md` 2.2): pills 64 high, label only, 20 before and after it; the tabs touch. Browse by: label, 8, `chevron-down` 28, 20. Current tab: a bar under the label, 4 thick, as wide as the label, 8 above the pill's lower edge, square ends.
 - **Location line** (`ux.md` 2.2): Back button a disc 44 in `surface-hi` with `arrow-left` 28; the focus pill of a path part 44 high, 12 beyond the text on both sides.
 - **Buttons:** 64 high; 24 before the icon, 12 between icon and label, 28 after the label; icon-only 64×64.
 - **Rows** (56 high): icon at 40 from the panel edge, label at 92; the focus fill is inset 16 from the panel edges.

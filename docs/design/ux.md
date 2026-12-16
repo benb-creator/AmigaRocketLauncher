@@ -9,8 +9,9 @@ All sizes are in **units**: 1 unit = 1 px on a 1920×1080 screen. Mockups (stati
 | Question | Decision | Reason |
 |---|---|---|
 | Main screen | One poster grid ("Library") for everything; no separate home page with shelves | The spec asks for a grid in x and y; one browsing model is easier to learn. "Recently played" etc. are categories |
-| Categories | A tree. Sub-categories are tiles in the same grid, before the games. Tabs in the top bar switch the tree: All games, Recent, Genres, Folders, Favourites, and "More" for the rest | "Going into a category" becomes a visible move; folders and nested genres work the same way. The trees are in view, one click away |
-| Where am I, and back | A line under the tabs: Back button and the path ("Genres › Shooter › Shoot 'em up"), every part clickable. B, Esc, Backspace and right click go to the parent | The mouse needs a visible way up; the path shows the depth in folders and genres |
+| Categories | A tree. Sub-categories are tiles in the same grid, before the games. Tabs in the top bar switch the tree: Recent, Favourites, Genres, Folders, All, and "Browse by ▾" for the rest | "Going into a category" becomes a visible move; folders and nested genres work the same way. The trees are in view, one click away. "More" next to "All" read like "more games" (user) |
+| Where am I, and back | A line under the tabs: Back button and the path ("Genres › Shooter › Shoot 'em up"), every part clickable. B, Esc, Backspace, right click and the mouse's back button go to the parent | The mouse needs a visible way up; the path shows the depth in folders and genres |
+| Back button | Every screen with a way back shows the same "<" disc at its top left: the location line inside a category, every full screen with a parent, every side panel (2.13) | User: "I would like an on-screen button to go back. Fine to just be '<'. But it should be visible." |
 | View | One panel for what the wall shows: Browse by (all trees), Sort, Jump to, the switch, Sources, filters. No separate Browse-by panel | Two panels did overlapping things |
 | Tile | Cover only, 4:5, 216×270, 7 columns | Amiga boxes have a median aspect of 0.79; 7 columns keep edge to edge at 6 presses |
 | Title text | Not under the tiles. The focused game's title is in a fixed "marquee" line above the grid. Option: titles under all covers (off) | Minimal wall of posters; a fixed line is easier to read than text that moves with the focus |
@@ -114,7 +115,7 @@ After 20 s without input in the Library, unfocused tiles dim to 55 %; any input 
 Start → Splash → [First start, if ROMs or games are missing] → Library
 Library (grid of one category node)
  ├ A tree tab in the top bar (click; or HOME, Left / Right, A) → that tree, top level
- │    More → View panel, list of all trees
+ │    Browse by ▾ → View panel, list of the trees without a tab
  ├ A on a category tile → Library, one level down
  ├ B, or the Back button → one level up        a part of the path → that level
  │    B at the top level of a tree → focus on the tabs
@@ -130,14 +131,15 @@ Library (grid of one category node)
  ├ Y → Search → Details
  └ MENU → Menu panel → Activity, Settings, Refetch info, Games to identify, Prepare stick, Eject, Help, Quit
 On top of any screen: toasts, dialogs, the index bar.
+Every screen and panel with a way back: the Back button at its top left (2.13).
 ```
 
 ### 2.1 Library (browsing grid) – `library.svg`, `category.svg`
 
 ```
 x 96                                                                                 1824      y
-  All games  Recent  Genres  Folders  Favourites  More ⌄     ◌  Local | Local + Online  View ②  ⌕  ···      54–118  top bar
-  ←  Genres › Shooter › Shoot 'em up                                              214 games    126–170  location line
+  Recent  Favourites  Genres  Folders  All  Browse by ⌄       ◌  Local | Local + Online  View ②  ⌕  ···      54–118  top bar
+  ←  Genres › Shooter › Shoot 'em up                                               62 games    126–170  location line
   Nebula Run                                                                                   178–272  marquee
   1991 · Shooter › Shoot 'em up · publisher
   ▯  ▯  ▯  ▯  ▯  ▯  ▯                                                                          294–     grid
@@ -146,7 +148,7 @@ x 96                                                                            
 | Area | y | Content |
 |---|---|---|
 | Top bar | 54–118 | Left, from x 96: the tree tabs (2.2). Right, from the edge inwards: Menu, Search, View (with the number of active filters in an amber disc), switch "Local \| Local + Online", activity indicator (only while something runs). Items are 64 high, no fill until focused |
-| Location line | 126–170 | Left: Back button (only inside a category), then the path, e.g. "Genres › Shooter › Shoot 'em up" (2.2). Right-aligned: number of games in this view (meta, `text-dim`) |
+| Location line | 126–170 | Left: Back button (only inside a category), then the path, e.g. "Genres › Shooter › Shoot 'em up" (2.2). Right-aligned: number of games in this view, that is below its node (meta, `text-dim`) |
 | Marquee | 178–272 | Focused item: title (display-l), below it one fact line (label, `text-dim`): `year · genre path · publisher`; for online games it starts with a cloud icon and `Online · source · size`. For a category tile: its name and `n games · m sub-categories` |
 | Grid | 294– | Tiles of the current node; tiles are clipped at y 270 so scrolled rows vanish completely above. The glow is not clipped; it lies under the marquee text |
 | Hint bar | 1002–1034 | Over a fade to `bg` that starts at y 930 |
@@ -160,22 +162,22 @@ The location line costs 44: marquee and grid sit 44 lower than before, and the t
 - **Edges:** Up from the first row → the Back button or the path part straight above the tile, if there is one; else the nearest top-bar item. Left at the first column, Right at the last column and Down at the last row → no move, the tile nudges (animation 15).
 - **B** (Esc, Backspace, right click, the Back button): one level up, focus returns to the tile it came from. At the top level of a tree the tabs are the level above: B moves the focus to the current tree's tab; there Left / Right and A choose another tree, B or Down return to the grid. B never quits the app.
 - **Hints:** A Details (on a category tile: Open) · B Back (only inside a category) · X View · Y Search · L R Jump · HOME Browse by · MENU Menu.
-- **Restored at start:** tree, node, sort, filters, switch state and the focused game of the last session.
+- **Restored at start:** tree, node, sort, filters, switch state and the focused game of the last session. On the very first start the tree is All games: Recent and Favourites are still empty (user).
 - **Changes while browsing** (scan, download, stick removed): new tiles fade in at their sorted place, the focused game stays focused and stays where it is on screen.
 
 **Room in the top bar.** Nothing in the top bar overlaps or is cut at any window size:
 
 | At 16:9 (1920 wide, e.g. 1280×720) | x |
 |---|---|
-| Tabs: All games, Recent, Genres, Folders, Favourites, More | 96–964 |
-| Activity ring | 1014–1078 |
-| Switch | 1086–1476 |
-| View, with the count disc | 1484–1680 |
+| Tabs: Recent, Favourites, Genres, Folders, All, Browse by ▾ | 96–946 |
+| Activity ring | 1016–1080 |
+| Switch | 1088–1479 |
+| View, with the count disc | 1487–1680 |
 | Search, Menu | 1688–1752, 1760–1824 |
 
-- The x values are estimates from a screenshot of the built top bar (items 8 apart) and the letter widths of Inter SemiBold 26. Not verified with the real text widths; the rules below hold whatever they are.
+- Measured on the built top bar at 1280×720 (items 8 apart, Inter SemiBold 26).
 - The tabs are laid out as if the activity ring and the count disc were shown, so no tab moves when a job starts or a filter is set. At least 24 stay free between the last tab and the ring.
-- If the tabs do not fit (narrower window, longer words in another language), tabs move into More, the last one first. All games and More always stay. With the widths above: five tabs at 16:9, four at 16:10 (Favourites is in More), All games and More at 4:3.
+- If the tabs do not fit (narrower window, longer words in another language), tabs move into Browse by, the last one first. Browse by always stays. Measured: five tabs at 16:9; Recent, Favourites and Genres at 16:10; Recent alone at 4:3.
 - The activity indicator shows its words only where they fit between the tabs and the switch (windows wider than 16:9); else the ring alone. The words are in the Activity panel either way.
 
 ### 2.2 Category trees: tabs and location line
@@ -184,34 +186,35 @@ The tabs choose the tree. The location line shows where in the tree the grid is,
 
 | Tree | Chosen with | Grid shows | Levels |
 |---|---|---|---|
-| All games | its tab | every game | – |
+| All games | its tab, "All" | every game | – |
 | Recently played | its tab, "Recent" | games by last start | – |
 | Favourites | its tab | games marked with the star | – |
-| Recently added | More | new on sticks and downloads, newest first | – |
+| Recently added | Browse by | new on sticks and downloads, newest first | – |
 | Genres | its tab | genre tiles (15 main genres, see `metadata.md` 3.3) | genre › sub-genre › third level under large sub-genres. A game is listed under its primary genre only; games without any genre last, under "Genre not known", apart from Other |
 | Folders | its tab | one tile per source: your game folders (by folder name, "Your folders" for several), each USB stick, each online source | source › folder › sub-folder … |
-| Years | More | decade tiles | decade › year |
-| Publishers | More | publisher tiles, A–Z | – |
-| Players | More | 1 player, 2 players together, 2 players in turns, 3 and more | – |
-| Amiga model | More | A500 (OCS/ECS), A1200 (AGA), CD32, CDTV | – |
-| Controls | More | Joystick, Mouse, Keyboard | – |
-| Languages | More | one tile per language | – |
-| Apps and demos | More | tiles Applications, Demos, Disk magazines (these kinds are kept out of "All games") | – |
+| Years | Browse by | decade tiles | decade › year |
+| Publishers | Browse by | publisher tiles, A–Z | – |
+| Players | Browse by | 1 player, 2 players together, 2 players in turns, 3 and more | – |
+| Amiga model | Browse by | A500 (OCS/ECS), A1200 (AGA), CD32, CDTV | – |
+| Controls | Browse by | Joystick, Mouse, Keyboard | – |
+| Languages | Browse by | one tile per language | – |
+| Apps and demos | Browse by | tiles Applications, Demos, Disk magazines (these kinds are kept out of "All games") | – |
 
 Counts always respect switch and filters. Nodes without any game under the current switch and filters are hidden, and so are such trees in the Browse by list (2.3). A tab is never hidden for lack of games.
 
 **Tabs**
 
-- In the top bar from x 96, in this order: All games · Recent · Genres · Folders · Favourites · More. This is the order of use; Favourites is last, so it is the first to give way in a narrow window (2.1).
-- Text only (label style), no icon. A tab is a pill 64 high, 20 before and after the label; the tabs touch. More has `chevron-down` (28) 8 after its label.
+- In the top bar from x 96, in this order: Recent · Favourites · Genres · Folders · All · Browse by ▾ (user). The last tab is "Browse by" with a chevron, not "More": next to "All", "More" read like "more games". Tabs that do not fit move into Browse by, the last one first (2.1).
+- Text only (label style), no icon. A tab is a pill 64 high, 20 before and after the label; the tabs touch. Browse by has `chevron-down` (28) 8 after its label.
 - Current tree's tab: label `accent`, and a bar under the label: 4 thick, as wide as the label, `accent`, 8 above the pill's lower edge. Other tabs: `text-dim`. Focused: fill `text`; label and bar `bg`.
 - A or a click on a tab: the grid shows the top level of that tree (animation 9), focus on its first tile. The same on the current tree's tab: back to its top level.
 - A tree without games shows its empty state (2.10); the focus goes to the first button of the empty state, or stays on the tab if there is none.
-- **More** opens the View panel with the list "Browse by" open (2.3). While the current tree has no tab on screen (it is none of the five, or its tab gave way in a narrow window), More is marked like a current tab and stands in for it wherever "the current tree's tab" is meant; the location line names the tree.
+- **Browse by** opens the View panel with the list "Browse by" as its only level (2.3): the trees without a tab on screen, at 16:9 Recently added, Years, Publishers, Players, Amiga model, Controls, Languages, Apps and demos (those with games). While the current tree has no tab on screen (it is none of the five, or its tab gave way in a narrow window), Browse by is marked like a current tab and stands in for it wherever "the current tree's tab" is meant; the location line names the tree.
+- **Which tree at the start:** All games on the very first start, because Recent and Favourites are still empty; afterwards the tree of the last session (user).
 
 **Location line**
 
-- **Back button:** disc 44 at x 96, fill `surface-hi`, `arrow-left` (28). Shown inside a category, at any depth. A or a click: one level up, as B. At the top level of a tree there is no Back button: nothing is above but the tabs.
+- **Back button:** disc 44 at x 96, fill `surface-hi`, `arrow-left` (28). Shown inside a category, at any depth. A or a click: one level up, as B. At the top level of a tree there is no Back button: nothing is above but the tabs. Up from the first column of the grid reaches it.
 - **Path:** label style. First the tree's full name ("Recently played", not "Recent"), then one part per level, "›" in `text-faint` between the parts with 16 on either side. Inside an "All …" tile the last part is "All". The text starts at x 96 at the top level, at x 164 after the Back button.
 - The last part is where the grid is: `text`, not focusable. The parts before it: `text-dim`, focusable; A or a click opens that level, focus on the tile the way down went through. The focus pill is 44 high and reaches 12 beyond the text on both sides.
 - Too long (the path's room ends 48 before the count): the parts between the tree and the last part become one "…", those nearest the tree first, until it fits; then the last part is cut with an ellipsis. "…" opens the last level it hides.
@@ -236,7 +239,8 @@ Right panel, 600 wide. The one place that sets what the wall shows; the former B
 | | Reset all filters | |
 
 - **Browse by** (sub-list): every tree of 2.2 that has games, in three blocks with a divider between them: All games, Recently played, Favourites, Recently added · Genres, Folders, Years, Publishers, Players, Amiga model, Controls, Languages · Apps and demos. Rows 56 high: icon, name, number of games. The current tree has an amber bar and amber text. A: the grid shows the top level of that tree, the panel closes, focus on the first tile.
-- Focus when the Browse by list opens: the current tree. Opened with the More tab while the current tree has a tab on screen: the first tree without one. Opened with the More tab, the list is the panel's only level: B closes the panel and the focus is on More again.
+- Opened with the Browse by tab, the list holds only the trees without a tab on screen and is the panel's only level, titled "Browse by": B closes the panel and the focus is on the tab again.
+- Focus when the Browse by list opens: the current tree, if the list has it; else its first tree.
 - Inside one filter the ticked values are alternatives (or); different filters combine (and). Every value shows how many games would remain.
 - Switch, sources and filters are global: they apply in every tree and survive a restart. The amber number on the View button is always visible. Exception: in the Folders tree every connected source is listed, ticked or not.
 - The switch to "Local + Online" takes effect at once, with no dialog first (user, 2026-12-16: "don't warn before 'online'"). The online lists are fetched only once it was on.
@@ -414,6 +418,24 @@ Wording: what happened, then what to do; no codes in the main text.
 - **Activity panel** (right, 600): running jobs with bar, numbers and [Pause] / [Cancel] where possible; below, the last 20 finished or failed jobs. Waiting states are named: "waiting – offline", "waiting – asking the source slowly".
 - Covers of online games arrive slowly (about one per second per source). Tiles show the generated cover at once and cross-fade to the real one.
 
+### 2.13 Back button
+
+Every screen and panel with a way back shows it at its top left, as the visible "<" the user asked for: "I would like an on-screen button to go back. Fine to just be '<'. But it should be visible."
+
+| Where | Place |
+|---|---|
+| Library inside a category | Location line: x 96, y 126 (2.2). None at a tree's top level: above it are only the tabs |
+| Details, Search, Reader, Image viewer (no title at the top) | x 96, y 64: centred on the line of the Library's top bar, above the page. On Details the compact header (small cover, title) starts after it, at x 164 |
+| Help, Controls sheet, Settings › Show log, Settings › Controllers test and Remap (title at y 96) | x 96, centred on the title's line; the title moves to x 164 |
+| Settings, and the side panels: View, Menu, Activity, Version list, game chooser, emulator settings | In the panel, at the content's left edge, centred on the title's line; the title moves 68 to the right. In a sub-list it goes back one level and keeps the focus, so A, A climbs |
+
+- Look: disc 44, `surface-hi`, `arrow-left` 28 in `text`; focused: fill `text`, arrow `bg` (1.5).
+- A or a click does what B does on that screen. Pointing at it focuses it.
+- Pad and keys: Up from the topmost item of the screen reaches it (the description or the action row on Details, the top row of keys on Search, the tabs on Help and the Controls sheet, the top of the text on the Reader and the log, any place on the Image viewer, the first row of a panel); Down gives the focus back. The hint reads "A Back" (or "Close") while it has the focus.
+- The Controllers test and Remap read every pad button, so there it is for the mouse only; B twice and Esc stay.
+- None on the first start (no screen below it) and on the launch screen (B cancels only while preparing; it is not a page to stay on).
+- Right click, the mouse's back side button and the clickable hint "Back" remain ways back (5).
+
 ## 3. Online-only games compared to local ones
 
 | | Local | Online, not downloaded | Downloading | Failed | Source offline |
@@ -481,7 +503,7 @@ Gamepad first. Buttons are named as on THEGAMEPAD; Xbox-style pads map by positi
 |---|---|---|---|
 | D-pad | D-pad or left stick | Arrow keys | Pointing at an item focuses it |
 | A | A | Enter (Space outside text entry) | Left click |
-| B | B | Esc (Backspace outside text entry) | Right click, or the back side button of the mouse; in the Library also the Back button |
+| B | B | Esc (Backspace outside text entry) | Right click, the back side button of the mouse, or the Back button (2.13) |
 | X | X | F4 | Click on "View" |
 | Y | Y | F3, Ctrl+F, or just type | Click on the search icon |
 | L / R | LB / RB | Page Up / Page Down | Wheel (see below) |
@@ -494,7 +516,7 @@ Global rules:
 - **Hold A for 700 ms = B.** With D-pad + one button everything is reachable: every panel and Search have a button in the top bar. A acts on release.
 - Keyboard extras: F1 Help · Ctrl+D favourite · Ctrl+Q quit (asks). Full screen only in Settings › Screen (desktop): F11 is Amiberry's quit key.
 - Mouse: the pointer appears on movement and hides after 3 s or on any pad or key input. Wheel: one row per notch in grids, one section on Details, lines in the Reader. A click on the scrim closes a panel, or a dialog that has Close or Cancel. The tabs, the Back button and the path parts of the location line are clicked like any item.
-- Mouse and hints: a hint in the hint bar is a button for the mouse. Pointing at it turns glyph and word to `text`; a click does what the hint says. So every screen has a way back for the mouse (the hint "Back"), also Details and the full screens. Hints do not take the focus and are not reached with the pad or the keys.
+- Mouse and hints: a hint in the hint bar is a button for the mouse. Pointing at it turns glyph and word to `text`; a click does what the hint says. So every screen has a way back for the mouse besides the Back button (2.13): the hint "Back". Hints do not take the focus and are not reached with the pad or the keys.
 - Pads with swapped A/B positions: setting "Confirm with" (2.9). Glyphs in the hint bar follow the device used last.
 
 Per screen (only what differs or needs saying):
@@ -502,7 +524,7 @@ Per screen (only what differs or needs saying):
 | Screen | D-pad | A | B | X | Y | L / R | HOME | MENU |
 |---|---|---|---|---|---|---|---|---|
 | Library | Move in the grid; edges see 2.1 | Game: Details. Category: enter | Up one level; at the top level: focus to the current tree's tab | View panel | Search | Previous / next index section | Focus to the current tree's tab | Menu |
-| Top bar | Left / Right between items (tabs, More, activity, switch, View, Search, Menu); Down to the grid | Activate. Tab: that tree, focus on its first tile. More: View panel, Browse by | To the grid | View | Search | – | To the current tree's tab; pressed there: to the grid | Menu |
+| Top bar | Left / Right between items (tabs, Browse by, activity, switch, View, Search, Menu); Down to the grid | Activate. Tab: that tree, focus on its first tile. Browse by: View panel, Browse by list | To the grid | View | Search | – | To the current tree's tab; pressed there: to the grid | Menu |
 | Location line | Left / Right between the Back button and the path parts; Up to the current tree's tab; Down to the grid | Back button: up one level. Path part: that level | Up one level | View | Search | – | To the current tree's tab | Menu |
 | View panel, Menu, Activity, Version list, game chooser | Up / Down; Left closes (at the top level) | Change, tick, open sub-list. Tree in Browse by: choose, close | Back one level, then close | Close (View) | – | First / last row | – | Close (Menu) |
 | Search | Move over keys; Right from the last key column to the results | Type the key; on a result: Details | Close | Delete last letter | Space | Keys ↔ results | Library, focus on the current tree's tab | – |

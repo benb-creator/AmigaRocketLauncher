@@ -252,6 +252,25 @@ impl Button {
         self.lay_out(stage.scene());
     }
 
+    /// The colour of the label while not focused (the current tree's tab is amber); it takes over a
+    /// focus change still under way.
+    pub fn set_ink(&mut self, stage: &mut impl Stage, ink: Colour) {
+        if ink == self.look.ink {
+            return;
+        }
+        self.look.ink = ink;
+        let mut timeline = Timeline::new().tween(
+            self.label.node(),
+            Target::Colour(self.ink()),
+            Animation::ControlFocus,
+        );
+        if let Some(icon) = self.icon {
+            let ink = Target::Colour(self.icon_ink());
+            timeline = timeline.tween(icon, ink, Animation::ControlFocus);
+        }
+        stage.animator().play(timeline);
+    }
+
     /// The colour of the label, and of icons the owner draws on the button.
     pub fn ink(&self) -> Colour {
         match (self.focused, self.enabled) {

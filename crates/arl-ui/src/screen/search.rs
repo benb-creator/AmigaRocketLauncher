@@ -22,7 +22,7 @@ use crate::bind::Watch;
 use crate::text::Label;
 use crate::texts::{Texts, Word};
 use crate::texture::Icon;
-use crate::theme::{FIRST_ROW_Y, GAP_X, HEIGHT, ROW_PITCH, TILE_HEIGHT, TILE_WIDTH};
+use crate::theme::{GAP_X, HEIGHT, ROW_PITCH, TILE_HEIGHT, TILE_WIDTH};
 use crate::widget::badge::Badges;
 use crate::widget::button::{Button, Look, add_icon, add_plate, add_rect, set_area, set_position};
 use crate::widget::grid::Grid;
@@ -118,7 +118,8 @@ impl Group {
         let (x, y) = (SearchScreen::RESULTS_X, SearchScreen::HEADING_Y);
         set_position(scene, heading.root(), x, y);
         let faces = captions.clone();
-        let mut grid = Grid::new(ui, root, list.clone(), faces, &frames, width, look);
+        let first = SearchScreen::FIRST_ROW_Y;
+        let mut grid = Grid::new(ui, root, list.clone(), faces, &frames, width, first, look);
         grid.set_active(ui, false);
         Group {
             root,
@@ -158,6 +159,8 @@ impl SearchScreen {
     const RESULTS_Y: f32 = 198.0;
     /// The heading of a group, above the first row of its grid.
     const HEADING_Y: f32 = 204.0;
+    /// The first row of a group's grid; the library's lies lower, below its location line.
+    const FIRST_ROW_Y: f32 = 250.0;
     /// From the last row of the local group to the online group.
     const GROUP_GAP: f32 = 36.0;
     /// A row is seen in full above this.
@@ -668,7 +671,7 @@ impl SearchScreen {
         let shift = match online.focused_index() {
             Some(at) if self.group == Part::Online => {
                 let row = (at / online.columns()).saturating_sub(online.top());
-                let bottom = below + FIRST_ROW_Y + row as f32 * ROW_PITCH + TILE_HEIGHT;
+                let bottom = below + Self::FIRST_ROW_Y + row as f32 * ROW_PITCH + TILE_HEIGHT;
                 if online.top() > 0 || bottom > Self::BOTTOM {
                     below
                 } else {
@@ -788,7 +791,7 @@ impl Screen for SearchScreen {
             Action::Text(letter) => self.edit(ui, Stroke::Char(letter)),
             Action::Delete | Action::View => self.edit(ui, Stroke::Delete),
             Action::Search => self.edit(ui, Stroke::Space),
-            // Back to the library; HOME should open its Browse-by panel too, once panels exist (T50).
+            // Back to the library; on HOME the library moves its focus to the current tree's tab.
             Action::Back | Action::Home => return Transition::Pop,
             Action::PreviousSection => self.set_part(ui, Part::Keys),
             Action::NextSection => self.focus_results(ui),
@@ -1265,10 +1268,10 @@ mod tests {
             library.act(&Action::Search, ui),
             Transition::Push(_)
         ));
-        // The top bar's Search: up from the grid to Browse by, right to Menu at the end (past the
+        // The top bar's Search: up from the grid to the tabs, right to Menu at the end (past the
         // activity of a job of the start, if one runs), and one back.
         library.act(&Action::Up, ui);
-        for _ in 0..6 {
+        for _ in 0..12 {
             library.act(&Action::Right, ui);
         }
         library.act(&Action::Left, ui);

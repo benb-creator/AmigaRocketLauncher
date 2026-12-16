@@ -1,5 +1,5 @@
-//! The marquee above the grid (`ux.md` 2.1): the focused item's title and one fact line, and
-//! right-aligned the number of games in the view.
+//! The marquee above the grid (`ux.md` 2.1): the focused item's title and one fact line. The number
+//! of games in the view is on the location line.
 
 use arl_media::Colour;
 use arl_media::text::Fit;
@@ -17,7 +17,6 @@ pub struct Marquee {
     /// Two sets of lines: one shown, the other fading out or waiting.
     lines: [Lines; 2],
     shown: usize,
-    count: Label,
     width: f32,
 }
 
@@ -30,10 +29,10 @@ struct Lines {
 }
 
 impl Marquee {
-    /// The top of the marquee's area.
-    const TOP: f32 = 134.0;
-    /// The fact line and the count end with the area at 228.
-    const FACTS_Y: f32 = 228.0 - Self::TOP - theme::LABEL.line;
+    /// The top of the marquee's area, below the location line.
+    const TOP: f32 = 178.0;
+    /// The fact line ends with the area at 272.
+    const FACTS_Y: f32 = 272.0 - Self::TOP - theme::LABEL.line;
     /// A new title comes in from this far below.
     const RISE: f32 = 8.0;
 
@@ -55,14 +54,10 @@ impl Marquee {
                 colour: theme::TEXT_DIM,
             }
         });
-        let mut count = Label::new(scene, root, theme::LABEL, Fit::default());
-        count.set_colour(scene, theme::TEXT_DIM);
-        scene.node(count.root()).y = Self::FACTS_Y;
         Marquee {
             root,
             lines,
             shown: 0,
-            count,
             width,
         }
     }
@@ -97,11 +92,11 @@ impl Marquee {
         }
         let old = shown.group;
         self.shown = 1 - self.shown;
-        let (title_fit, facts_fit) = self.fits();
+        let fit = self.fit();
         let lines = &mut self.lines[self.shown];
-        lines.title.set_fit(stage, title_fit);
+        lines.title.set_fit(stage, fit.clone());
         lines.title.set_text(stage, title, None);
-        lines.facts.set_fit(stage, facts_fit);
+        lines.facts.set_fit(stage, fit);
         lines.facts.set_text(stage, facts, None);
         lines.facts.set_colour(stage.scene(), colour);
         lines.colour = colour;
@@ -117,12 +112,6 @@ impl Marquee {
         );
     }
 
-    /// The number of games in the view, e.g. "2,431 games".
-    pub fn set_count(&mut self, stage: &mut impl Stage, count: &str) {
-        self.count.set_text(stage, count, None);
-        self.lay_out(stage);
-    }
-
     /// Lays out the marquee for a canvas `width` units wide.
     pub fn set_width(&mut self, stage: &mut impl Stage, width: f32) {
         self.width = width;
@@ -131,7 +120,7 @@ impl Marquee {
 
     /// Shows texts once they are ready; the owner calls it from its `update()`. True if the scene changed.
     pub fn update(&mut self, stage: &mut impl Stage) -> bool {
-        let mut changed = self.count.update(stage);
+        let mut changed = false;
         for lines in &mut self.lines {
             changed |= lines.title.update(stage);
             changed |= lines.facts.update(stage);
@@ -139,32 +128,21 @@ impl Marquee {
         changed
     }
 
-    /// Places the count at the right margin; the fact lines end before it.
     fn lay_out(&mut self, stage: &mut impl Stage) {
-        let (title_fit, facts_fit) = self.fits();
-        let right = self.width - 2.0 * theme::SAFE_X;
-        stage.scene().node(self.count.root()).x = right - self.count.size().0;
+        let fit = self.fit();
         for lines in &mut self.lines {
-            lines.title.set_fit(stage, title_fit.clone());
-            lines.facts.set_fit(stage, facts_fit.clone());
+            lines.title.set_fit(stage, fit.clone());
+            lines.facts.set_fit(stage, fit.clone());
         }
     }
 
-    /// One line each: the title across the marquee, the facts up to the count.
-    fn fits(&self) -> (Fit, Fit) {
-        let width = self.width - 2.0 * theme::SAFE_X;
-        let count = self.count.size().0;
-        let count = if count > 0.0 {
-            count + theme::SPACE[4]
-        } else {
-            0.0
-        };
-        let fit = |width| Fit {
-            width,
+    /// One line each, across the marquee.
+    fn fit(&self) -> Fit {
+        Fit {
+            width: self.width - 2.0 * theme::SAFE_X,
             lines: 1,
             ..Fit::default()
-        };
-        (fit(width), fit(width - count))
+        }
     }
 }
 
@@ -195,11 +173,6 @@ mod tests {
         let mut kit = Kit::new("marquee", 1 << 22);
         let root = kit.scene.root();
         let mut marquee = Marquee::new(&mut kit.scene, root, 1920.0);
-        marquee.set_count(&mut kit, "2,431 games");
-        let count = kit.scene.get(marquee.count.root()).unwrap();
-        let right = 1920.0 - 2.0 * theme::SAFE_X;
-        assert!((count.x + marquee.count.size().0 - right).abs() < 0.01);
-        assert!(count.x > right / 2.0);
 
         marquee.show(
             &mut kit,
@@ -248,7 +221,7 @@ mod tests {
         marquee.show(&mut kit, "Zool", &failed.repeat(3), theme::ERROR);
         let second = &marquee.lines[marquee.shown];
         assert_ne!(second.group, first);
-        assert!(second.facts.is_cut(), "the facts end before the count");
+        assert!(second.facts.is_cut(), "the facts end at the margin");
         let facts = kit.scene.get(second.facts.node()).unwrap();
         assert_eq!(facts.colour(), Some(theme::ERROR));
         let second = second.group;

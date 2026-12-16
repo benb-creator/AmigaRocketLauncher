@@ -1,5 +1,6 @@
-//! Panels over the Library (`ux.md` 2.2, 2.3, 2.8, 2.12): Browse by, View, Menu and Activity. The
-//! lists of the details page (versions, the game chooser, emulator settings) are sheets too.
+//! Panels over the Library (`ux.md` 2.3, 2.8, 2.12): View (with the trees to browse by), Menu and
+//! Activity. The lists of the details page (versions, the game chooser, emulator settings) are sheets
+//! too.
 //!
 //! Each panel describes what its current list shows as a list of `Item`s, made again from the model
 //! whenever something it watches changed; a `Sheet` compares that with what the `Panel` shows and
@@ -13,12 +14,10 @@ use crate::widget::panel::{Panel, PanelEvent, Side};
 use crate::{Action, NodeId};
 
 pub mod activity;
-pub mod browse;
 pub mod menu;
 pub mod view;
 
 pub use activity::ActivityPanel;
-pub use browse::BrowsePanel;
 pub use menu::MenuPanel;
 pub use view::{Filtering, ViewPanel};
 
@@ -70,7 +69,7 @@ impl<K> Line<K> {
         self
     }
 
-    /// An icon before the text (Browse by, Menu, Settings).
+    /// An icon before the text (the trees of Browse by, Menu, Settings).
     pub(crate) fn icon(mut self, icon: Icon) -> Line<K> {
         self.icon = Some(icon);
         self

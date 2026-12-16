@@ -236,7 +236,7 @@ macro_rules! chooses {
     )*};
 }
 
-chooses!(ViewPanel, BrowsePanel, MenuPanel, ActivityPanel);
+chooses!(ViewPanel, MenuPanel, ActivityPanel);
 
 #[test]
 fn l_and_r_jump_to_the_sections_of_the_index() {
@@ -285,32 +285,89 @@ fn the_index_finds_the_next_and_the_previous_section() {
 }
 
 #[test]
-fn x_home_and_menu_open_their_panels_and_close_them_again() {
+fn x_and_menu_open_their_panels_and_home_goes_to_the_tabs() {
     let mut bench = Bench::new("panels-open", six_games);
-    for (action, hint) in [
-        (Action::View, "View"),
-        (Action::Home, "Browse by"),
-        (Action::Menu, "Menu"),
-    ] {
+    for (action, hint) in [(Action::View, "View"), (Action::Menu, "Menu")] {
         assert_eq!(bench.hint(action), Some(hint));
         bench.act(action);
         assert_eq!(bench.navigator.overlays(), 1, "{action:?} opens a panel");
         bench.act(action);
         assert_eq!(bench.navigator.overlays(), 0, "{action:?} closes it");
     }
-    // Left at the first column opens Browse by; Right closes it.
+    // Left at the first column opens nothing.
     bench.act(Action::Left);
-    assert_eq!(bench.navigator.overlays(), 1);
-    bench.act(Action::Right);
     assert_eq!(bench.navigator.overlays(), 0);
-    // B at the top of a tree opens it too; there A on a tree shows that tree and closes the panel.
+    // HOME goes to the tab of the current tree, All games; HOME there goes back to the grid.
+    assert_eq!(bench.hint(Action::Home), Some("Browse by"));
+    bench.act(Action::Home);
+    assert_eq!(bench.hint(Action::Back), Some("To the games"));
+    bench.act(Action::Home);
+    assert_eq!(bench.hint(Action::Accept), Some("Details"));
+    // B at the top level of a tree goes to the tabs too. Right of All games is Browse by: the View
+    // panel with the trees that have no tab as its only level.
     bench.act(Action::Back);
+    bench.act(Action::Right);
+    bench.act(Action::Accept);
     assert_eq!(bench.navigator.overlays(), 1);
-    bench.act(Action::Down);
+    assert_eq!(bench.hint(Action::Back), Some("Close"));
+    bench.act(Action::Back);
+    assert_eq!(bench.navigator.overlays(), 0, "B closes it at once");
+    assert_eq!(
+        bench.hint(Action::Accept),
+        Some("Open"),
+        "the focus is on the tab"
+    );
+    // A tree chosen there shows at its top level with the focus on its first tile.
+    bench.act(Action::Accept);
     bench.act(Action::Accept);
     assert_eq!(bench.navigator.overlays(), 0);
     let path = bench.app().browser().path();
-    assert_ne!(path[0].name(), arl_model::CategoryName::Tree(TreeId::All));
+    assert_eq!(
+        path[0].name(),
+        arl_model::CategoryName::Tree(TreeId::RecentlyAdded)
+    );
+    assert_eq!(bench.hint(Action::Accept), Some("Details"));
+}
+
+#[test]
+fn browse_by_lists_the_trees_with_games() {
+    let mut bench = Bench::new("panels-browse-by", six_games);
+    // In View, Browse by comes first and names the current tree; its list has every tree with
+    // games, the current one first in focus.
+    let mut view = ViewPanel::new(&mut bench.ui, JumpRequest::new());
+    view.enter(&mut bench.ui);
+    assert_eq!(view.texts()[0], "Browse by");
+    assert_eq!(view.row("Browse by").unwrap().1, "All games");
+    let order = view.texts();
+    let at = |row: &str| order.iter().position(|text| text == row).unwrap();
+    assert!(at("Sort by") < at("Sources") && at("Sources") < at("Genre"));
+    bench.choose(&mut view, "Browse by");
+    let trees = view.texts();
+    for tree in ["All games", "Recently added", "Genres", "Years"] {
+        assert!(trees.iter().any(|row| row == tree), "{tree} in {trees:?}");
+    }
+    for tree in ["Favourites", "Recently played", "Players", "Publishers"] {
+        assert!(!trees.iter().any(|row| row == tree), "{tree} in {trees:?}");
+    }
+    assert!(matches!(
+        bench.choose(&mut view, "Genres"),
+        Transition::Close
+    ));
+    let path = bench.app().browser().path();
+    assert_eq!(
+        path[0].name(),
+        arl_model::CategoryName::Tree(TreeId::Genres)
+    );
+    // From the top bar: only the trees without a tab.
+    let tabs = vec![TreeId::All, TreeId::Genres, TreeId::Folders];
+    let browse = ViewPanel::browse_by(&mut bench.ui, JumpRequest::new(), tabs);
+    let trees = browse.texts();
+    assert!(trees.iter().any(|row| row == "Years"), "{trees:?}");
+    assert!(
+        !trees
+            .iter()
+            .any(|row| row == "Genres" || row == "All games")
+    );
 }
 
 #[test]
@@ -406,15 +463,6 @@ fn rows_that_do_not_apply_are_absent() {
     bench.app().browser().set_sort(SortOrder::MostPlayed);
     bench.update(&mut view);
     assert!(view.row("Jump to…").is_none());
-    // Browse by: trees with games only.
-    let browse = BrowsePanel::new(&mut bench.ui);
-    let trees = browse.texts();
-    for tree in ["All games", "Recently added", "Genres", "Years"] {
-        assert!(trees.iter().any(|row| row == tree), "{tree} in {trees:?}");
-    }
-    for tree in ["Favourites", "Recently played", "Players", "Publishers"] {
-        assert!(!trees.iter().any(|row| row == tree), "{tree} in {trees:?}");
-    }
     // Menu: without a focused game no game rows; without sticks none of theirs (the online
     // sources are on by default); without unsure games none to identify.
     let menu = MenuPanel::new(&mut bench.ui, None);
@@ -515,7 +563,11 @@ fn the_switch_to_online_games_turns_at_once() {
     view.enter(&mut bench.ui);
     let online = bench.app().browser().visibility().show_online().get();
     assert!(!online);
-    // The switch has the focus first; no question comes before.
+    // The switch is the first row of Show, after Browse by, Sort by and Jump to; no question comes
+    // before.
+    for _ in 0..3 {
+        view.act(&Action::Down, &mut bench.ui);
+    }
     assert!(matches!(
         view.act(&Action::Accept, &mut bench.ui),
         Transition::Stay
@@ -623,13 +675,14 @@ fn the_activity_panel_shows_jobs_with_progress_and_cancels_them() {
 }
 
 #[test]
-fn home_on_the_search_goes_back_to_the_library_and_opens_browse_by() {
+fn home_on_the_search_goes_back_to_the_library_and_its_tabs() {
     let mut bench = Bench::new("panels-home", six_games);
     bench.act(Action::Search);
     assert_eq!(bench.navigator.screens(), 2);
     bench.act(Action::Home);
     assert_eq!(bench.navigator.screens(), 1);
-    assert_eq!(bench.navigator.overlays(), 1);
+    assert_eq!(bench.navigator.overlays(), 0);
+    assert_eq!(bench.hint(Action::Back), Some("To the games"));
     // B on the search only goes back.
     bench.act(Action::Home);
     bench.act(Action::Search);
@@ -638,6 +691,7 @@ fn home_on_the_search_goes_back_to_the_library_and_opens_browse_by() {
         (bench.navigator.screens(), bench.navigator.overlays()),
         (1, 0)
     );
+    assert_eq!(bench.hint(Action::Accept), Some("Details"));
 }
 
 #[test]

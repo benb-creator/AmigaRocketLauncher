@@ -85,10 +85,10 @@ pub const ROW_PITCH: f32 = 314.0;
 pub const ROW_PITCH_TITLED: f32 = 350.0;
 /// Columns: (width − 2 × `SAFE_X` + `GAP_X`) / (`TILE_WIDTH` + `GAP_X`), at most this.
 pub const MAX_COLUMNS: usize = 9;
-/// The top of the first row.
-pub const FIRST_ROW_Y: f32 = 250.0;
-/// How much of the third row peeks under the bottom fade.
-pub const PEEK: f32 = 0.75;
+/// The top of the first row in the Library, below the location line; Search has its own.
+pub const FIRST_ROW_Y: f32 = 294.0;
+/// How much of the third row peeks under the bottom fade in the Library.
+pub const PEEK: f32 = 0.6;
 /// The online badge: a disc in `BG` at 88 %, `BADGE_INSET` inside the top-right corner.
 pub const BADGE_SIZE: f32 = 40.0;
 pub const BADGE_FILL: Colour = Colour::rgba(0x11, 0x12, 0x18, 224);

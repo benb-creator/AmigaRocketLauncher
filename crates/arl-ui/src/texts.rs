@@ -45,7 +45,6 @@ words! {
     Change => "Change",
     Details => "Details",
     Play => "Play",
-    UpOneLevel => "Up one level",
     BrowseBy => "Browse by",
     View => "View",
     Search => "Search",
@@ -85,6 +84,8 @@ words! {
     Controls => "Controls",
     Languages => "Languages",
     AppsAndDemos => "Apps and demos",
+    /// The tab of Recently played; the tab of All games is "All".
+    Recent => "Recent",
     // Counts and states.
     /// One game.
     OneGame => "1 game",
@@ -101,8 +102,6 @@ words! {
     AllOf => "All {}",
     /// The last part of the path in the view of an "All" tile.
     All => "All",
-    OneGameIn => "1 game in {}",
-    GamesIn => "{} games in {}",
     OneSubCategory => "1 sub-category",
     SubCategories => "{} sub-categories",
     OneSubGenre => "1 sub-genre",
@@ -330,8 +329,9 @@ words! {
     // Panels and the index (`ux.md` 2.2, 2.3, 2.8, 2.12).
     Tick => "Tick",
     Jump => "Jump",
+    /// The View panel's group of Browse by, Sort by and Jump to.
+    Arrange => "Arrange",
     Show => "Show",
-    Sort => "Sort",
     SortBy => "Sort by",
     JumpTo => "Jump to…",
     Filter => "Filter",

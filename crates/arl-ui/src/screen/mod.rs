@@ -224,10 +224,17 @@ impl<U: Host + 'static> Navigator<U> {
     }
 
     /// Passes an action down the chain: top overlay, top screen, global; then applies the transition.
-    /// A click on a toast with an action does it.
+    /// A click on a toast with an action does it; a click on a hint does what the hint says.
     pub fn act(&mut self, action: &Action, ui: &mut U) {
         if let Action::Point(x, y) = *action {
             self.pointer = (x, y);
+            self.hint_bar.point(ui.scene(), self.pointer);
+        }
+        if *action == Action::Click
+            && let Some(hinted) = self.hint_bar.action_at(ui.scene(), self.pointer)
+        {
+            self.act(&hinted, ui);
+            return;
         }
         if *action == Action::Click
             && let Some(shown) = &self.toast
@@ -258,7 +265,7 @@ impl<U: Host + 'static> Navigator<U> {
             transition = (self.global)(action, ui);
         }
         // A screen that closes on HOME passes it on to the one below: HOME on Search and Details is
-        // Library + Browse by (`ux.md` 5).
+        // the Library with the focus on the current tree's tab (`ux.md` 5).
         while *action == Action::Home
             && matches!(transition, Transition::Pop)
             && self.screens.len() > 1

@@ -222,4 +222,6 @@ pub enum MouseButton {
     Left,
     Right,
     Middle,
+    /// The back side button (SDL's X1).
+    Back,
 }

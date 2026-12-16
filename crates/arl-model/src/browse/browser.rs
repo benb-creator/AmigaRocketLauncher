@@ -228,6 +228,20 @@ impl Browser {
         true
     }
 
+    /// Goes up to the node at `depth` of `path()` (0: the tree's top); false if the view is there
+    /// already or above it.
+    pub fn back_to(&self, depth: usize) -> bool {
+        let mut path = self.path.borrow().clone();
+        let below = path.len() > depth || (path.len() == depth && self.all.get());
+        if !below {
+            return false;
+        }
+        path.truncate(depth);
+        self.wanted.take();
+        self.show(self.tree.get(), path, false);
+        true
+    }
+
     /// The order of the current tree.
     pub fn sort(&self) -> &Value<SortOrder> {
         &self.sort
@@ -1401,6 +1415,20 @@ pub(crate) mod tests {
         assert!(browser.back());
         assert_eq!(browser.path().len(), 1);
         assert!(!browser.back());
+
+        // A level of the path at once: from "All Shoot 'em up" to Shooter, then to the top.
+        let shmup = shooter.children().get(0).unwrap();
+        browser.enter_all(&shmup);
+        assert_eq!(browser.path().len(), 3);
+        assert!(browser.back_to(2), "from the \"All\" view to its node");
+        assert!(!browser.view().get().is_all());
+        assert_eq!(browser.path().len(), 3);
+        assert!(browser.back_to(1));
+        assert_eq!(browser.path().len(), 2);
+        assert!(!browser.view().get().is_all());
+        assert!(!browser.back_to(1), "there already");
+        assert!(browser.back_to(0));
+        assert_eq!(browser.path().len(), 1);
 
         browser.set_sort(SortOrder::YearNewest);
         browser.open(TreeId::RecentlyAdded);

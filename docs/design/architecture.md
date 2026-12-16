@@ -591,7 +591,7 @@ loop:
 
 - **State**: trait `Screen` with `enter`, `leave`, `update`, `act(action) -> Transition`, `hints()`. `Transition`: `Stay`, `Push(screen)`, `Pop`, `Replace(screen)`, `Open(overlay)`, `Close`.
 - `Navigator` holds the screen stack, the overlay stack (panels, dialogs, lists) and the toast layer; it plays the transition animations and routes actions: top overlay → screen → global (Chain of Responsibility).
-- Screens: `Splash`, `FirstStart`, `LibraryScreen`, `DetailsScreen`, `SearchScreen`, `SettingsScreen`, `Reader`, `ImageViewer`, `ControlsSheet`, `LaunchScreen`. Overlays: `BrowsePanel`, `ViewPanel`, `MenuPanel`, `ActivityPanel`, `VersionList`, `GameChooser`, `Dialog`, `LinkCard`.
+- Screens: `Splash`, `FirstStart`, `LibraryScreen`, `DetailsScreen`, `SearchScreen`, `SettingsScreen`, `Reader`, `ImageViewer`, `ControlsSheet`, `LaunchScreen`. Overlays: `ViewPanel` (with the Browse by list, K.67), `MenuPanel`, `ActivityPanel`, `VersionList`, `GameChooser`, `Dialog`, `LinkCard`.
 - All words are in one table, `texts.rs`, keyed by an enum; English first; the language setting selects the table. Colours, type styles and sizes of `ux.md` 1 are constants in `theme.rs`.
 
 ### 6.4 Animation

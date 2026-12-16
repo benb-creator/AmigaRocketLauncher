@@ -1,6 +1,7 @@
-//! `LibraryScreen` (`ux.md` 2.1): the top bar with the path, the marquee with the focused entry and
-//! the grid of the browser's view. A on a category goes in, B goes back to the tile it came from; the
-//! focus of the last session comes back when its entry arrives.
+//! `LibraryScreen` (`ux.md` 2.1, 2.2): the top bar with the tabs of the trees, the location line with
+//! the Back button and the path, the marquee with the focused entry and the grid of the browser's view.
+//! A on a category goes in, B goes back to the tile it came from, at the top level of a tree to the
+//! tree's tab; the focus of the last session comes back when its entry arrives.
 
 use std::mem;
 use std::rc::Rc;
@@ -20,7 +21,7 @@ use arl_observable::{List, Observable, ObservableVec, Subscriptions};
 use super::details::{DetailsScreen, canvas_area};
 use super::first_start::FirstStart;
 use super::help::HelpScreen;
-use super::panels::{ActivityPanel, BrowsePanel, Filtering, MenuPanel, ViewPanel};
+use super::panels::{ActivityPanel, Filtering, MenuPanel, ViewPanel};
 use super::search::SearchScreen;
 use super::{Hint, Screen, Transition};
 use crate::anim::{Animation, Target, Timeline};
@@ -36,6 +37,7 @@ use crate::widget::dialog::Dialog;
 use crate::widget::download_button::DownloadWords;
 use crate::widget::grid::{Faces, Grid};
 use crate::widget::index_bar::{IndexBar, JumpRequest};
+use crate::widget::location::{LocationLine, Spot};
 use crate::widget::marquee::Marquee;
 use crate::widget::tile::{Face, TileLook};
 use crate::widget::topbar::{TopBar, TopItem};
@@ -56,6 +58,8 @@ pub struct LibraryScreen {
     top_bar: TopBar,
     /// The most important background job in the top bar.
     activity: Activity,
+    /// The Back button, the path and the number of games.
+    location: LocationLine,
     marquee: Marquee,
     /// The index for L and R; the View panel's "Jump to…" asks through `jump`.
     index: IndexBar,
@@ -64,6 +68,8 @@ pub struct LibraryScreen {
     /// The number of active filters on the View button.
     active: u32,
     view: Rc<LibraryView>,
+    /// The tree of the view.
+    tree: TreeId,
     grid: Grid<Entry>,
     /// On the tiles of online games.
     badges: Badges,
@@ -80,7 +86,7 @@ pub struct LibraryScreen {
     shown: Option<EntryId>,
     /// The focus moved: marquee and session follow once it rests.
     moved: bool,
-    /// The number of games in the marquee.
+    /// The number of games on the location line.
     count: String,
     /// Something shown changed: the browser's view, the switch, the start-up, the sources, the
     /// view's entries and count, the focused entry.
@@ -99,6 +105,7 @@ pub struct LibraryScreen {
 enum Part {
     Grid,
     TopBar,
+    Location,
     Empty,
 }
 
@@ -143,6 +150,7 @@ impl LibraryScreen {
             [0.0, solid, theme::MAX_WIDTH, theme::HEIGHT - solid],
         );
         let marquee = Marquee::new(scene, content, width);
+        let location = LocationLine::new(scene, content);
         let index = IndexBar::new(scene, content, Texts::new(captions.texts.language()));
         let top_bar = TopBar::new(ui, content);
         let view = browser.view().get();
@@ -153,6 +161,7 @@ impl LibraryScreen {
             captions.clone(),
             &frames,
             width,
+            theme::FIRST_ROW_Y,
             look,
         );
         let changed = Watch::new(&frames);
@@ -177,12 +186,14 @@ impl LibraryScreen {
             grids,
             top_bar,
             activity,
+            location,
             marquee,
             index,
             jump: JumpRequest::new(),
             filtering,
             active: 0,
             view,
+            tree: TreeId::All,
             grid,
             badges: Badges::new(&frames),
             leaving: Vec::new(),
@@ -212,6 +223,8 @@ impl LibraryScreen {
         self.grid.set_width(ui, width);
         self.marquee.set_width(ui, width);
         self.index.lay_out(ui);
+        self.top_bar.lay_out(ui);
+        self.location.set_width(ui);
         self.show_path(ui);
         if let Some(empty) = self.empty.take() {
             ui.scene().remove(empty.root);
@@ -219,28 +232,30 @@ impl LibraryScreen {
         }
     }
 
-    /// The path of the current node in the top bar, e.g. "Genres › Shooter".
+    /// The path of the current node on the location line, e.g. "Genres › Shooter", and its tree's tab.
     fn show_path(&mut self, ui: &mut Ui) {
-        let mut parts: Vec<String> = self
-            .browser
-            .path()
+        let path = self.browser.path();
+        let mut parts: Vec<String> = path
             .iter()
             .map(|node| self.captions.category(node))
             .collect();
         if self.view.is_all() {
             parts.push(self.captions.texts.get(Word::All).into());
         }
-        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-        self.top_bar.set_path(ui, &parts);
+        self.location.set_path(ui, &parts);
+        if let CategoryName::Tree(tree) = path[0].name() {
+            self.tree = tree;
+            self.top_bar.set_tree(ui, tree);
+        }
     }
 
-    /// Listens to the entries and the game count of the view.
+    /// Listens to the entries of the view and the count of games below its node.
     fn watch_view(&mut self) {
         self.listed = Subscriptions::default();
         self.listed
             .add(self.changed.on(self.view.entries().changed()));
-        self.listed
-            .add(self.changed.on(self.view.game_count().changed()));
+        let count = self.changed.on(self.view.category().count().changed());
+        self.listed.add(count);
     }
 
     /// Shows a new view of the browser in a new grid; the old one leaves as `step` says.
@@ -259,6 +274,7 @@ impl LibraryScreen {
             self.captions.clone(),
             &frames,
             self.width,
+            theme::FIRST_ROW_Y,
             self.look,
         );
         if let Step::Back(id) = step
@@ -289,7 +305,12 @@ impl LibraryScreen {
         );
         self.view = view;
         self.watch_view();
+        let tree = self.tree;
         self.show_path(ui);
+        // Another tree, chosen in the top bar or the View panel: the focus goes to its first tile.
+        if tree != self.tree && matches!(self.focus, Part::TopBar | Part::Location) {
+            self.set_part(ui, Part::Grid);
+        }
     }
 
     /// Shows the browser's view in a new grid if it is another one.
@@ -362,8 +383,8 @@ impl LibraryScreen {
         )
     }
 
-    /// Shows, changes or hides the empty state; the focus goes to its first button and back to the
-    /// grid when it goes.
+    /// Shows, changes or hides the empty state; the focus goes to its first button, or to the tree's
+    /// tab when it has none, and back to the grid when it goes.
     fn set_empty(&mut self, ui: &mut Ui) {
         let case = self.empty_case();
         if self.empty.as_ref().map(|empty| &empty.case) == case.as_ref() {
@@ -374,6 +395,10 @@ impl LibraryScreen {
         }
         self.empty = case.map(|case| Empty::new(ui, self.content, case, &self.captions.texts));
         match (&mut self.empty, self.focus) {
+            (Some(empty), Part::Grid | Part::Empty) if empty.buttons.is_empty() => {
+                self.set_part(ui, Part::TopBar);
+                self.top_bar.set_focus(ui, Some(self.top_bar.current_tab()));
+            }
             (Some(empty), Part::Grid | Part::Empty) => {
                 self.grid.set_active(ui, false);
                 empty.set_focus(ui, Some(0));
@@ -442,6 +467,7 @@ impl LibraryScreen {
         match self.focus {
             Part::Grid => self.grid.set_active(ui, false),
             Part::TopBar => self.top_bar.set_focus(ui, None),
+            Part::Location => self.location.set_focus(ui, None),
             Part::Empty => {
                 if let Some(empty) = &mut self.empty {
                     empty.set_focus(ui, None);
@@ -455,9 +481,24 @@ impl LibraryScreen {
                     empty.set_focus(ui, Some(0));
                 }
             }
-            Part::TopBar => {}
+            Part::TopBar | Part::Location => {}
         }
         self.focus = part;
+    }
+
+    /// The grid, or the empty state in its place.
+    fn below(&self) -> Part {
+        match self.empty {
+            Some(_) => Part::Empty,
+            None => Part::Grid,
+        }
+    }
+
+    /// HOME, and B at the top level of a tree: the focus goes to the current tree's tab.
+    fn focus_tabs(&mut self, ui: &mut Ui) -> Transition {
+        self.set_part(ui, Part::TopBar);
+        self.top_bar.set_focus(ui, Some(self.top_bar.current_tab()));
+        Transition::Stay
     }
 
     fn act_on_grid(&mut self, action: &Action, ui: &mut Ui) -> Transition {
@@ -480,27 +521,37 @@ impl LibraryScreen {
                 self.follow_browser(ui, Step::Enter);
                 Transition::Stay
             }
-            Action::Back => self.back(ui),
+            Action::Back => match self.back(ui) {
+                true => Transition::Stay,
+                false => self.focus_tabs(ui),
+            },
             _ if self.grid.act(action, ui) == Handled::Yes => Transition::Stay,
+            // Up from the first row: the Back button or the part of the path straight above the
+            // tile, else the nearest item of the top bar.
             Action::Up => {
-                let x = self.grid.focused_tile().map_or(0.0, |tile| {
-                    let (x, _) = tile.at();
-                    x + theme::TILE_WIDTH / 2.0
-                });
-                self.set_part(ui, Part::TopBar);
-                self.top_bar.set_focus_near(ui, x);
+                let x = self.grid.focused_tile().map_or(0.0, |tile| tile.at().0);
+                let right = x + theme::TILE_WIDTH;
+                match self.location.spot_above(ui.scene(), x, right) {
+                    Some(spot) => {
+                        self.set_part(ui, Part::Location);
+                        self.location.set_focus(ui, Some(spot));
+                    }
+                    None => {
+                        self.set_part(ui, Part::TopBar);
+                        self.top_bar.set_focus_near(ui, (x + right) / 2.0);
+                    }
+                }
                 Transition::Stay
             }
-            Action::Right => {
-                self.grid.nudge(ui, Direction::Right);
+            Action::Left | Action::Right | Action::Down => {
+                let direction = match action {
+                    Action::Left => Direction::Left,
+                    Action::Right => Direction::Right,
+                    _ => Direction::Down,
+                };
+                self.grid.nudge(ui, direction);
                 Transition::Stay
             }
-            Action::Down => {
-                self.grid.nudge(ui, Direction::Down);
-                Transition::Stay
-            }
-            // Left at the first column opens the Browse-by panel, but not while it repeats.
-            Action::Left if ui.input().repeating().get() => Transition::Stay,
             _ => Transition::Pass,
         }
     }
@@ -508,11 +559,13 @@ impl LibraryScreen {
     fn act_on_top_bar(&mut self, action: &Action, ui: &mut Ui) -> Transition {
         match action {
             Action::Down | Action::Back => {
-                // The empty state is in the grid's place.
-                let below = match self.empty {
-                    Some(_) => Part::Empty,
-                    None => Part::Grid,
-                };
+                let below = self.below();
+                self.set_part(ui, below);
+                Transition::Stay
+            }
+            // On the current tree's tab HOME goes back down.
+            Action::Home if self.top_bar.focused() == Some(self.top_bar.current_tab()) => {
+                let below = self.below();
                 self.set_part(ui, below);
                 Transition::Stay
             }
@@ -528,7 +581,18 @@ impl LibraryScreen {
                             false => FirstStart::show_online(&self.app),
                         }
                     }
-                    Some(TopItem::BrowseBy) => return self.act_on_rest(&Action::Home, ui),
+                    // A tab shows the top level of its tree, also of the current one.
+                    Some(TopItem::Tab(tree)) => {
+                        self.browser.open(tree);
+                        self.follow_browser(ui, Step::Switch);
+                        let below = self.below();
+                        self.set_part(ui, below);
+                    }
+                    Some(TopItem::BrowseBy) => {
+                        let tabs = self.top_bar.tabs();
+                        let panel = ViewPanel::browse_by(ui, self.jump.clone(), tabs);
+                        return Transition::Open(Box::new(panel));
+                    }
                     Some(TopItem::View) => return self.act_on_rest(&Action::View, ui),
                     Some(TopItem::Menu) => return self.act_on_rest(&Action::Menu, ui),
                     Some(TopItem::Activity) => {
@@ -543,6 +607,47 @@ impl LibraryScreen {
             }
             Action::Left | Action::Right | Action::Up => Transition::Stay,
             _ => Transition::Pass,
+        }
+    }
+
+    /// The Back button and the path: A goes up to that level. The focus stays on the Back button
+    /// while there is one, so A, A, A climbs; else it goes to the tile the way down went through.
+    fn act_on_location(&mut self, action: &Action, ui: &mut Ui) -> Transition {
+        match action {
+            Action::Up => self.focus_tabs(ui),
+            Action::Down => {
+                let below = self.below();
+                self.set_part(ui, below);
+                Transition::Stay
+            }
+            Action::Back => {
+                self.back(ui);
+                self.leave_location(ui);
+                Transition::Stay
+            }
+            _ if self.location.act(action, ui) == Handled::Yes => {
+                if matches!(action, Action::Accept | Action::Click) {
+                    match self.location.focused() {
+                        Some(Spot::Back) => {
+                            self.back(ui);
+                        }
+                        Some(Spot::Level(level)) => self.climb(ui, level),
+                        None => {}
+                    }
+                    self.leave_location(ui);
+                }
+                Transition::Stay
+            }
+            Action::Left | Action::Right => Transition::Stay,
+            _ => Transition::Pass,
+        }
+    }
+
+    /// After a step up from the location line: the focus goes to the grid once its spot is gone.
+    fn leave_location(&mut self, ui: &mut Ui) {
+        if self.location.focused().is_none() {
+            let below = self.below();
+            self.set_part(ui, below);
         }
     }
 
@@ -572,7 +677,10 @@ impl LibraryScreen {
                 Some(choice) => self.choose(ui, choice),
                 None => Transition::Stay,
             },
-            Action::Back => self.back(ui),
+            Action::Back => match self.back(ui) {
+                true => Transition::Stay,
+                false => self.focus_tabs(ui),
+            },
             Action::Down => Transition::Stay,
             _ => Transition::Pass,
         }
@@ -609,9 +717,8 @@ impl LibraryScreen {
         Transition::Stay
     }
 
-    /// B: one level up, with the focus on the tile it came from; at the top of a tree the Browse-by
-    /// panel opens.
-    fn back(&mut self, ui: &mut Ui) -> Transition {
+    /// B: one level up, with the focus on the tile it came from; false at the top of a tree.
+    fn back(&mut self, ui: &mut Ui) -> bool {
         let view = self.browser.view().get();
         let from = if view.is_all() {
             Entry::All(view.category())
@@ -619,13 +726,26 @@ impl LibraryScreen {
             Entry::Category(view.category())
         };
         if !self.browser.back() {
-            return Transition::Pass;
+            return false;
         }
-        if self.focus != Part::Grid {
+        if matches!(self.focus, Part::Empty | Part::TopBar) {
             self.set_part(ui, Part::Grid);
         }
         self.follow_browser(ui, Step::Back(from.id()));
-        Transition::Stay
+        true
+    }
+
+    /// A part of the path: up to the level at `depth` of the path, with the focus on the tile the
+    /// way down went through.
+    fn climb(&mut self, ui: &mut Ui, depth: usize) {
+        let view = self.browser.view().get();
+        let from = match self.browser.path().get(depth + 1) {
+            Some(child) => Entry::Category(child.clone()),
+            None => Entry::All(view.category()),
+        };
+        if self.browser.back_to(depth) {
+            self.follow_browser(ui, Step::Back(from.id()));
+        }
     }
 
     /// The pointer focuses what is under it: an item of the top bar, a tile or a button.
@@ -637,6 +757,12 @@ impl LibraryScreen {
         }
         if self.top_bar.act(&action, ui) == Handled::Yes {
             self.set_part(ui, Part::TopBar);
+        } else if self.location.act(&action, ui) == Handled::Yes {
+            if self.focus != Part::Location {
+                let spot = self.location.focused();
+                self.set_part(ui, Part::Location);
+                self.location.set_focus(ui, spot);
+            }
         } else if self.grid.act(&action, ui) == Handled::Yes {
             self.set_part(ui, Part::Grid);
         } else if let Some(at) = self.empty.as_ref().and_then(|empty| {
@@ -651,15 +777,13 @@ impl LibraryScreen {
         Transition::Stay
     }
 
-    /// What the parts of the screen leave to the panels: X opens the View panel; HOME, Left at the
-    /// first column and B at the top of a tree the Browse-by panel; MENU the menu with the focused
-    /// game. L and R jump to the previous or next section of the index.
+    /// What the parts of the screen leave to the rest: X opens the View panel, HOME moves the focus to
+    /// the current tree's tab, MENU opens the menu with the focused game. L and R jump to the previous
+    /// or next section of the index.
     fn act_on_rest(&mut self, action: &Action, ui: &mut Ui) -> Transition {
         match action {
             Action::View => Transition::Open(Box::new(ViewPanel::new(ui, self.jump.clone()))),
-            Action::Home | Action::Left | Action::Back => {
-                Transition::Open(Box::new(BrowsePanel::new(ui)))
-            }
+            Action::Home => self.focus_tabs(ui),
             Action::Menu => {
                 let entry = self.grid.focused().filter(|_| self.focus == Part::Grid);
                 let game = entry.and_then(|entry| entry.game().cloned());
@@ -766,9 +890,10 @@ impl Screen for LibraryScreen {
                 self.grid.set_focus(ui, at, false);
                 self.wanted = None;
             }
-            let count = self.captions.count(&self.view);
+            let count = self.captions.games(self.view.category().count().get());
             if count != self.count {
-                self.marquee.set_count(ui, &count);
+                self.location.set_count(ui, &count);
+                self.location.set_width(ui);
                 self.count = count;
             }
             let active = self.filtering.active();
@@ -792,6 +917,7 @@ impl Screen for LibraryScreen {
         }
         self.activity.update(ui, &mut self.top_bar);
         self.top_bar.update(ui);
+        self.location.update(ui);
         self.marquee.update(ui);
         self.index.update(ui);
         self.backdrop.update(ui);
@@ -826,6 +952,7 @@ impl Screen for LibraryScreen {
         let transition = match self.focus {
             Part::Grid => self.act_on_grid(action, ui),
             Part::TopBar => self.act_on_top_bar(action, ui),
+            Part::Location => self.act_on_location(action, ui),
             Part::Empty => self.act_on_empty(action, ui),
         };
         match transition {
@@ -853,16 +980,24 @@ impl Screen for LibraryScreen {
             },
             Part::Empty => hints.push(hint(Action::Accept, Word::Choose)),
             Part::TopBar => {
-                if self.top_bar.focused() == Some(TopItem::Switch) {
-                    hints.push(hint(Action::Accept, Word::Switch));
+                match self.top_bar.focused() {
+                    Some(TopItem::Switch) => hints.push(hint(Action::Accept, Word::Switch)),
+                    Some(TopItem::Tab(_) | TopItem::BrowseBy) => {
+                        hints.push(hint(Action::Accept, Word::Open))
+                    }
+                    _ => {}
                 }
                 hints.push(hint(Action::Back, Word::ToGrid));
             }
+            Part::Location => match self.location.focused() {
+                Some(Spot::Back) => hints.push(hint(Action::Accept, Word::Back)),
+                _ => hints.push(hint(Action::Accept, Word::Open)),
+            },
         }
         let below_top =
             self.view.is_all() || !matches!(self.view.category().name(), CategoryName::Tree(_));
         if below_top && self.focus != Part::TopBar {
-            hints.push(hint(Action::Back, Word::UpOneLevel));
+            hints.push(hint(Action::Back, Word::Back));
         }
         hints.push(hint(Action::View, Word::View));
         hints.push(hint(Action::Search, Word::Search));
@@ -1362,22 +1497,6 @@ impl Captions {
             Entry::All(category) => (self.all(category), self.games(category.count().get())),
         }
     }
-
-    /// The number of games in a view: "2,431 games" at the top of a tree, else "670 games in Shooter".
-    fn count(&self, view: &LibraryView) -> String {
-        let category = view.category();
-        let count = view.game_count().get();
-        if let CategoryName::Tree(_) = category.name() {
-            return self.games(count);
-        }
-        let name = self.category(&category);
-        match count {
-            1 => self.texts.fill(Word::OneGameIn, &[&name]),
-            _ => self
-                .texts
-                .fill(Word::GamesIn, &[&self.number(count), &name]),
-        }
-    }
 }
 
 /// Covers for games; a mosaic of covers, the name and the count for categories; the dots, the name
@@ -1614,12 +1733,16 @@ pub(crate) mod tests {
         });
         // All games, Platform, Shooter, Puzzle.
         assert_eq!(bench.screen.view.entries().len(), 4);
-        assert!(bench.screen.top_bar.path().contains("Genres"));
+        assert_eq!(bench.screen.location.path(), "Genres");
+        assert_eq!(
+            bench.screen.top_bar.current_tab(),
+            TopItem::Tab(TreeId::Genres)
+        );
         bench.focus_on("Shooter");
         let shooter = bench.focused();
         assert!(matches!(bench.act(Action::Accept), Transition::Stay));
         assert_eq!(bench.path(), ["genre:shooter"]);
-        assert!(bench.screen.top_bar.path().contains("Shooter"));
+        assert_eq!(bench.screen.location.path(), "Genres › Shooter");
         // All Shooter, Run and gun, Top-down and isometric.
         assert_eq!(bench.screen.view.entries().len(), 3);
         assert_eq!(bench.screen.grid.focused_index(), Some(0));
@@ -1630,7 +1753,7 @@ pub(crate) mod tests {
         bench.act(Action::Accept);
         assert_eq!(bench.path(), ["genre:shooter", "genre:shooter/top-down"]);
         assert_eq!(bench.screen.view.entries().len(), 2);
-        assert!(bench.screen.count.contains("2 games in Top-down"));
+        assert_eq!(bench.screen.count, "2 games");
         // A on a game opens its page.
         bench.focus_on("Chaos Engine");
         assert!(matches!(bench.act(Action::Accept), Transition::Push(_)));
@@ -1651,8 +1774,13 @@ pub(crate) mod tests {
         bench.act(Action::Back);
         assert!(!bench.screen.view.is_all());
         assert_eq!(bench.focused(), all);
-        // At the top of the tree, B opens the Browse-by panel.
-        assert!(matches!(bench.act(Action::Back), Transition::Open(_)));
+        // At the top of the tree, B goes to the tree's tab; the grid keeps its focus.
+        assert!(matches!(bench.act(Action::Back), Transition::Stay));
+        assert_eq!(bench.screen.focus, Part::TopBar);
+        assert_eq!(
+            bench.screen.top_bar.focused(),
+            Some(TopItem::Tab(TreeId::Genres))
+        );
         assert_eq!(bench.focused(), all);
         // The old grids are gone once they have played their way out.
         let mut scene = mem::take(bench.ui.scene());
@@ -1757,11 +1885,16 @@ pub(crate) mod tests {
             }
         });
         assert_eq!(bench.screen.grid.columns(), 7);
-        // Left at the first column opens the Browse-by panel, Up goes to the top bar.
-        assert!(matches!(bench.act(Action::Left), Transition::Open(_)));
+        // Left at the first column only nudges; Up goes to the top bar, nothing on the location line
+        // of a tree's top level can take the focus.
+        assert!(matches!(bench.act(Action::Left), Transition::Stay));
+        assert_eq!(bench.screen.focus, Part::Grid);
         bench.act(Action::Up);
         assert_eq!(bench.screen.focus, Part::TopBar);
-        assert_eq!(bench.screen.top_bar.focused(), Some(TopItem::BrowseBy));
+        assert!(matches!(
+            bench.screen.top_bar.focused(),
+            Some(TopItem::Tab(_))
+        ));
         assert!(
             bench
                 .screen
@@ -1837,13 +1970,10 @@ pub(crate) mod tests {
             add(app.library(), 1, "Agony", None);
         });
         bench.act(Action::Up);
-        bench.act(Action::Right);
-        // The activity of a job of the start may lie between Browse by and the switch.
-        if bench.screen.top_bar.focused() == Some(TopItem::Activity) {
-            bench.act(Action::Right);
-        }
-        let item = bench.screen.top_bar.focused();
-        assert_eq!(item, Some(TopItem::Switch));
+        bench
+            .screen
+            .top_bar
+            .set_focus(&mut bench.ui, Some(TopItem::Switch));
         // The switch turns at once, with no question first.
         assert!(matches!(bench.act(Action::Accept), Transition::Stay));
         assert!(bench.app().browser().visibility().show_online().get());
@@ -1892,7 +2022,149 @@ pub(crate) mod tests {
         bench.pass();
         assert_eq!(case(&bench), Some(Case::Favourites));
         assert!(bench.screen.empty.as_ref().unwrap().buttons.is_empty());
-        assert!(bench.screen.top_bar.path().contains("Favourites"));
+        assert_eq!(bench.screen.location.path(), "Favourites");
+        // Without a button the focus is on the tree's tab.
+        assert_eq!(bench.screen.focus, Part::TopBar);
+        assert_eq!(
+            bench.screen.top_bar.focused(),
+            Some(TopItem::Tab(TreeId::Favourites))
+        );
+    }
+
+    #[test]
+    fn back_from_a_sub_genre_or_a_sub_folder_goes_to_the_parent() {
+        let mut bench = Bench::new("navigation-back", |app| {
+            let library = app.library();
+            add(library, 1, "Turrican", Some("shooter/run-and-gun"));
+            add(library, 2, "Shooters/Alien Breed", Some("shooter/top-down"));
+            add(
+                library,
+                3,
+                "Shooters/Chaos Engine",
+                Some("shooter/top-down"),
+            );
+            add(library, 4, "Zool", Some("platform/jump-and-run"));
+            app.browser().open(TreeId::Genres);
+        });
+        // No Back button at the top level: Up from the grid goes to the top bar.
+        bench.act(Action::Up);
+        assert_eq!(bench.screen.focus, Part::TopBar);
+        bench.act(Action::Down);
+        bench.focus_on("Shooter");
+        let shooter = bench.focused();
+        bench.act(Action::Accept);
+        bench.focus_on("Top-down and isometric");
+        let top_down = bench.focused();
+        bench.act(Action::Accept);
+        assert_eq!(bench.path(), ["genre:shooter", "genre:shooter/top-down"]);
+        // Up from the first tile: the Back button above it. A climbs one level and keeps the focus
+        // on the Back button; at the top level it is gone and the grid has the focus again.
+        bench.screen.grid.set_focus(&mut bench.ui, 0, false);
+        bench.act(Action::Up);
+        assert_eq!(bench.screen.focus, Part::Location);
+        assert_eq!(bench.screen.location.focused(), Some(Spot::Back));
+        assert_eq!(bench.screen.hints()[0].label, "Back");
+        bench.act(Action::Accept);
+        assert_eq!(bench.path(), ["genre:shooter"]);
+        assert_eq!(bench.focused(), top_down);
+        assert_eq!(bench.screen.location.focused(), Some(Spot::Back));
+        bench.act(Action::Accept);
+        assert!(bench.path().is_empty());
+        assert_eq!(bench.screen.focus, Part::Grid);
+        assert_eq!(bench.focused(), shooter);
+        // A part of the path opens its level at once, with the focus on the way down.
+        bench.act(Action::Accept);
+        bench.focus_on("Top-down and isometric");
+        bench.act(Action::Accept);
+        bench.act(Action::Up);
+        bench.act(Action::Right);
+        assert_eq!(bench.screen.location.focused(), Some(Spot::Level(0)));
+        bench.act(Action::Accept);
+        assert!(bench.path().is_empty());
+        assert_eq!(bench.focused(), shooter);
+        assert_eq!(bench.screen.focus, Part::Grid);
+
+        // Folders: the stick › Games › Shooters; B and the Back button go to the parent folder.
+        bench.screen.top_bar.set_focus(&mut bench.ui, None);
+        bench.app().browser().open(TreeId::Folders);
+        bench.pass();
+        assert_eq!(
+            bench.screen.top_bar.current_tab(),
+            TopItem::Tab(TreeId::Folders)
+        );
+        for folder in ["USB stick", "Games"] {
+            bench.focus_on(folder);
+            bench.act(Action::Accept);
+        }
+        let games = bench.path();
+        assert_eq!(games.len(), 2, "{games:?}");
+        bench.focus_on("Shooters");
+        let shooters = bench.focused();
+        bench.act(Action::Accept);
+        assert_eq!(bench.path().len(), 3);
+        assert!(bench.screen.location.path().ends_with("Games › Shooters"));
+        bench.act(Action::Back);
+        assert_eq!(bench.path(), games);
+        assert_eq!(bench.focused(), shooters);
+        bench.act(Action::Accept);
+        bench.act(Action::Point(theme::SAFE_X + 10.0, LocationLine::Y + 10.0));
+        assert_eq!(bench.screen.location.focused(), Some(Spot::Back));
+        bench.act(Action::Click);
+        assert_eq!(bench.path(), games);
+        assert_eq!(bench.focused(), shooters);
+    }
+
+    #[test]
+    fn home_goes_to_the_tabs_and_a_tab_to_the_top_of_its_tree() {
+        let mut bench = Bench::new("navigation-home", |app| {
+            add(app.library(), 1, "Turrican", Some("shooter/run-and-gun"));
+            add(app.library(), 2, "Zool", Some("platform/jump-and-run"));
+        });
+        // The first start shows All games.
+        assert_eq!(bench.app().browser().state().tree, TreeId::All);
+        bench.act(Action::Home);
+        assert_eq!(bench.screen.focus, Part::TopBar);
+        assert_eq!(
+            bench.screen.top_bar.focused(),
+            Some(TopItem::Tab(TreeId::All))
+        );
+        // HOME on the current tree's tab goes back to the grid.
+        bench.act(Action::Home);
+        assert_eq!(bench.screen.focus, Part::Grid);
+        bench.act(Action::Home);
+        bench
+            .screen
+            .top_bar
+            .set_focus(&mut bench.ui, Some(TopItem::Tab(TreeId::Genres)));
+        bench.act(Action::Accept);
+        assert_eq!(bench.screen.focus, Part::Grid);
+        assert_eq!(
+            bench.screen.top_bar.current_tab(),
+            TopItem::Tab(TreeId::Genres)
+        );
+        assert_eq!(bench.screen.grid.focused_index(), Some(0));
+        bench.focus_on("Shooter");
+        bench.act(Action::Accept);
+        // The current tree's tab: back to its top level.
+        bench.act(Action::Home);
+        assert_eq!(
+            bench.screen.top_bar.focused(),
+            Some(TopItem::Tab(TreeId::Genres))
+        );
+        bench.act(Action::Accept);
+        assert!(bench.path().is_empty());
+        assert_eq!(bench.screen.focus, Part::Grid);
+        // The tabs are clicked like any item.
+        let (x, _) = bench
+            .screen
+            .top_bar
+            .place(bench.ui.scene(), TopItem::Tab(TreeId::All));
+        bench.act(Action::Point(x + 10.0, theme::SAFE_Y + 10.0));
+        bench.act(Action::Click);
+        assert_eq!(
+            bench.screen.top_bar.current_tab(),
+            TopItem::Tab(TreeId::All)
+        );
     }
 
     fn captions() -> Captions {

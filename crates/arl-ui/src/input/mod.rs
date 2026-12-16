@@ -254,7 +254,9 @@ impl InputMapper {
                     self.device.set(InputDevice::Mouse);
                     match button {
                         MouseButton::Left if !down => actions.push(Action::Click),
-                        MouseButton::Right if !down => actions.push(Action::Back),
+                        MouseButton::Right | MouseButton::Back if !down => {
+                            actions.push(Action::Back)
+                        }
                         _ => {}
                     }
                 }

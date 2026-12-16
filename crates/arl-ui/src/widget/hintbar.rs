@@ -1,5 +1,6 @@
 //! `HintBar`: button glyph and word for each action of the focused element, bottom left (`ux.md` 1.7).
-//! The glyphs follow the device used last and the "Confirm with" setting.
+//! The glyphs follow the device used last and the "Confirm with" setting. For the mouse a hint is a
+//! button: pointed at, glyph and word turn to `text`; a click does what the hint says (`ux.md` 5).
 
 use arl_core::ConfirmButton;
 use arl_media::text::{Face, Fit, TextStyle};
@@ -17,6 +18,10 @@ pub struct HintBar {
     /// Glyphs and words, in the order shown.
     labels: Vec<Label>,
     hints: Vec<Hint>,
+    /// Each hint shown: from and to x in the bar, its action, and the nodes of its glyphs and word.
+    spans: Vec<(f32, f32, Action, Vec<NodeId>)>,
+    /// The hint under the pointer.
+    hover: Option<usize>,
     /// Of the glyphs and words.
     width: f32,
     device: InputDevice,
@@ -43,6 +48,8 @@ impl HintBar {
             root,
             labels: Vec::new(),
             hints: Vec::new(),
+            spans: Vec::new(),
+            hover: None,
             width: 0.0,
             device: InputDevice::TheGamepad,
             confirm: ConfirmButton::Bottom,
@@ -88,6 +95,37 @@ impl HintBar {
         scene.node(self.root).visible = shown;
     }
 
+    /// The action of the hint at a point of the canvas, if one is shown there.
+    pub fn action_at(&self, scene: &Scene, (x, y): (f32, f32)) -> Option<Action> {
+        self.span_at(scene, (x, y)).map(|at| self.spans[at].2)
+    }
+
+    /// Lights the hint under the pointer.
+    pub fn point(&mut self, scene: &mut Scene, (x, y): (f32, f32)) {
+        let hover = self.span_at(scene, (x, y));
+        if hover == self.hover {
+            return;
+        }
+        for (at, colour) in [(self.hover, theme::TEXT_DIM), (hover, theme::TEXT)] {
+            if let Some((.., nodes)) = at.and_then(|at| self.spans.get(at)) {
+                for &node in nodes {
+                    scene.node(node).set_colour(colour);
+                }
+            }
+        }
+        self.hover = hover;
+    }
+
+    fn span_at(&self, scene: &Scene, (x, y): (f32, f32)) -> Option<usize> {
+        let shown = scene.get(self.root).is_some_and(|root| root.visible);
+        let line = Self::Y..Self::Y + theme::META.line;
+        if !shown || !line.contains(&y) {
+            return None;
+        }
+        let x = x - theme::SAFE_X;
+        (self.spans.iter()).position(|(from, to, ..)| x >= *from && x < *to)
+    }
+
     /// Shows texts whose textures became ready. True if the scene changed.
     pub fn update(&mut self, stage: &mut impl Stage) -> bool {
         let mut changed = false;
@@ -116,6 +154,8 @@ impl HintBar {
             scene.remove(child);
         }
         self.labels.clear();
+        self.spans.clear();
+        self.hover = None;
         let mut x = 0.0;
         let hints = self.hints.clone();
         for group in hints.chunk_by(|a, b| a.label == b.label) {
@@ -123,18 +163,19 @@ impl HintBar {
             if caps.is_empty() {
                 continue;
             }
+            let (from, mut nodes) = (x, Vec::new());
             for (n, cap) in caps.into_iter().enumerate() {
                 match cap {
                     Cap::Glyph(icon) => {
                         let y = (theme::META.line - theme::ICON_SIZE) / 2.0;
-                        add_icon(
+                        nodes.push(add_icon(
                             stage.scene(),
                             self.root,
                             icon,
                             theme::TEXT_DIM,
                             (x, y),
                             theme::ICON_SIZE,
-                        );
+                        ));
                         x += theme::ICON_SIZE;
                     }
                     Cap::Key(text) => {
@@ -142,17 +183,22 @@ impl HintBar {
                             x += CAP_GAP;
                         }
                         let width = self.add_label(stage, text, KEY, x + KEY_PADDING);
+                        nodes.extend(self.labels.last().map(Label::node));
                         let width = (width + 2.0 * KEY_PADDING).max(CAP);
                         let scene = stage.scene();
                         let frame =
                             Ring::new(scene, self.root, theme::TEXT_DIM, 3.0, theme::RADIUS_COVER);
                         frame.set_area(scene, [x, (theme::META.line - CAP) / 2.0, width, CAP]);
+                        nodes.push(frame.root());
                         x += width;
                     }
                 }
             }
             x += WORD_GAP;
-            x += self.add_label(stage, group[0].label, theme::META, x) + BETWEEN;
+            x += self.add_label(stage, group[0].label, theme::META, x);
+            nodes.extend(self.labels.last().map(Label::node));
+            self.spans.push((from, x, group[0].action, nodes));
+            x += BETWEEN;
         }
         self.width = (x - BETWEEN).max(0.0);
     }

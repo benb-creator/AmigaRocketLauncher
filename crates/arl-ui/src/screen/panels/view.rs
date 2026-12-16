@@ -1,13 +1,13 @@
-//! `ViewPanel` (`ux.md` 2.3, `view-panel.svg`, `view-sources.svg`): the switch, the order, the index
-//! as a list, the source ticks and the filters. Changes apply at once; sub-lists slide in, B goes back
-//! one level, then closes.
+//! `ViewPanel` (`ux.md` 2.3, `view-panel.svg`, `view-sources.svg`): the trees to browse by, the order,
+//! the index as a list, the switch, the source ticks and the filters. Changes apply at once; sub-lists
+//! slide in, B goes back one level, then closes.
 
 use std::rc::Rc;
 
 use arl_core::App;
 use arl_model::{
     Browser, CategoryName, FacetValue, Filter, FilterId, FilterValue, Format, SortOrder, Source,
-    SourceId, SourceKind, SourceState, Year,
+    SourceId, SourceKind, SourceState, TreeId, Year,
 };
 use arl_observable::{List, Observable, ObservableVec, Subscriptions};
 
@@ -17,6 +17,7 @@ use crate::screen::first_start::FirstStart;
 use crate::screen::library::Captions;
 use crate::screen::{Hint, Overlay, Transition};
 use crate::texts::{Texts, Word};
+use crate::texture::Icon;
 use crate::widget::index_bar::{IndexBar, JumpRequest};
 use crate::widget::panel::Side;
 use crate::{Action, NodeId, Ui};
@@ -73,6 +74,8 @@ pub struct ViewPanel {
     filtering: Filtering,
     /// Where "Jump to…" asks the library to jump.
     jump: JumpRequest,
+    /// Opened from the top bar's Browse by: the trees with a tab, which its list leaves out.
+    tabs: Option<Vec<TreeId>>,
     sheet: Sheet<Level, Key>,
     changed: Watch,
     _subscriptions: Subscriptions,
@@ -84,6 +87,8 @@ pub struct ViewPanel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Level {
     Top,
+    /// The trees to browse by.
+    Trees,
     Sort,
     Jump,
     Sources,
@@ -103,6 +108,8 @@ enum End {
 /// What a row stands for.
 #[derive(Clone, Debug, PartialEq)]
 enum Key {
+    BrowseBy,
+    Tree(TreeId),
     Online,
     Sort,
     Jump,
@@ -142,18 +149,31 @@ impl ViewPanel {
 
     /// A closed View panel; `jump` gets the section chosen in "Jump to…".
     pub fn new(ui: &mut Ui, jump: JumpRequest) -> ViewPanel {
+        Self::open_at(ui, jump, None)
+    }
+
+    /// A closed View panel with the list of trees as its only level, without the trees of `tabs`:
+    /// what the top bar's Browse by opens.
+    pub fn browse_by(ui: &mut Ui, jump: JumpRequest, tabs: Vec<TreeId>) -> ViewPanel {
+        Self::open_at(ui, jump, Some(tabs))
+    }
+
+    fn open_at(ui: &mut Ui, jump: JumpRequest, tabs: Option<Vec<TreeId>>) -> ViewPanel {
         let app = ui.app().clone();
         let browser = app.browser().clone();
         let language = ui.texts().language();
         let texts = Texts::new(language);
-        let title = texts.get(Word::View);
+        let (title, level) = match tabs {
+            Some(_) => (texts.get(Word::BrowseBy), Level::Trees),
+            None => (texts.get(Word::View), Level::Top),
+        };
         let sheet = Sheet::new(
             ui,
             Side::Right,
             Self::WIDTH,
             title,
             Some(Action::View),
-            Level::Top,
+            level,
         );
         let filtering = Filtering::new(&app);
         let changed = Watch::new(ui.frames());
@@ -164,6 +184,7 @@ impl ViewPanel {
         subscriptions.add(changed.on(visibility.changed()));
         subscriptions.add(changed.on(browser.sort().changed()));
         subscriptions.add(changed.on(browser.view().changed()));
+        subscriptions.add(changed.on(browser.trees().changed()));
         for filter in browser.filters().list().snapshot() {
             subscriptions.add(changed.on(filter.values().changed()));
         }
@@ -174,12 +195,17 @@ impl ViewPanel {
             texts,
             filtering,
             jump,
+            tabs,
             sheet,
             changed,
             _subscriptions: subscriptions,
             shown: Subscriptions::default(),
         };
         panel.refresh(ui);
+        if level == Level::Trees {
+            let current = Key::Tree(panel.current());
+            panel.sheet.set_focus(ui, &current);
+        }
         panel
     }
 
@@ -203,11 +229,16 @@ impl ViewPanel {
         self.shown = Subscriptions::default();
         let view = self.browser.view().get();
         self.shown.add(self.changed.on(view.sections().changed()));
+        if level == Level::Trees {
+            for tree in self.browser.trees().snapshot() {
+                self.shown.add(self.changed.on(tree.count().changed()));
+            }
+        }
         let filters = match level {
             Level::Filter(id) => vec![id],
             Level::Years(_) => vec![FilterId::Year],
             Level::More => Self::MORE.to_vec(),
-            Level::Top | Level::Sort | Level::Jump | Level::Sources => Vec::new(),
+            Level::Top | Level::Trees | Level::Sort | Level::Jump | Level::Sources => Vec::new(),
         };
         for id in filters {
             for value in self.filter(id).values().snapshot() {
@@ -222,6 +253,7 @@ impl ViewPanel {
         let word = |word| texts.get(word).to_string();
         match level {
             Level::Top => self.top(),
+            Level::Trees => self.trees(),
             Level::Sort => {
                 let sort = self.browser.sort().get();
                 (SortOrder::all().iter())
@@ -284,19 +316,17 @@ impl ViewPanel {
         }
     }
 
-    /// The top level: Show, Sort and Filter, with only the rows that apply.
+    /// The top level: Arrange, Show and Filter, with only the rows that apply.
     fn top(&self) -> Vec<Item<Key>> {
         let texts = &self.texts;
         let word = |word| texts.get(word).to_string();
         let online = self.browser.visibility().show_online().get();
         let mut items = vec![
-            Item::Heading(word(Word::Show), String::new()),
-            Item::Switch(
-                Key::Online,
-                [texts.get(Word::Local), texts.get(Word::LocalAndOnline)],
-                online,
-            ),
-            Item::Heading(word(Word::Sort), String::new()),
+            Item::Heading(word(Word::Arrange), String::new()),
+            Line::new(Key::BrowseBy, word(Word::BrowseBy))
+                .value(self.captions.tree(self.current()), false)
+                .more()
+                .row(),
             Line::new(Key::Sort, word(Word::SortBy))
                 .value(self.order(self.browser.sort().get()), false)
                 .more()
@@ -305,12 +335,14 @@ impl ViewPanel {
         if !self.browser.view().get().sections().get().is_empty() {
             items.push(Line::new(Key::Jump, word(Word::JumpTo)).more().row());
         }
-        let active = self.filtering.active();
-        let aside = match active {
-            0 => String::new(),
-            _ => texts.fill(Word::FiltersActiveShort, &[&active.to_string()]),
-        };
-        items.push(Item::Heading(word(Word::Filter), aside));
+        items.extend([
+            Item::Heading(word(Word::Show), String::new()),
+            Item::Switch(
+                Key::Online,
+                [texts.get(Word::Local), texts.get(Word::LocalAndOnline)],
+                online,
+            ),
+        ]);
         let sources = self.app.library().sources().snapshot();
         let ticked = sources.iter().filter(|source| source.ticked()).count();
         let all = ticked == sources.len();
@@ -327,6 +359,12 @@ impl ViewPanel {
                 .more()
                 .row(),
         );
+        let active = self.filtering.active();
+        let aside = match active {
+            0 => String::new(),
+            _ => texts.fill(Word::FiltersActiveShort, &[&active.to_string()]),
+        };
+        items.push(Item::Heading(word(Word::Filter), aside));
         for id in Self::MAIN {
             let filter = self.filter(id);
             if !filter.values().is_empty() {
@@ -361,6 +399,63 @@ impl ViewPanel {
         if active > 0 {
             items.push(Item::Divider);
             items.push(Line::new(Key::Reset, word(Word::ResetAllFilters)).row());
+        }
+        items
+    }
+
+    /// The tree the grid shows.
+    fn current(&self) -> TreeId {
+        match self.browser.path().first().map(|root| root.name()) {
+            Some(CategoryName::Tree(tree)) => tree,
+            _ => TreeId::All,
+        }
+    }
+
+    /// The trees with visible games in three groups: the lists of games, the trees of categories,
+    /// apps and demos; the first and last group with their counts. From the top bar's Browse by,
+    /// the trees without a tab.
+    fn trees(&self) -> Vec<Item<Key>> {
+        let current = self.current();
+        let tabs = self.tabs.as_deref().unwrap_or_default();
+        let trees: Vec<_> = (self.browser.trees().snapshot().into_iter())
+            .filter(|tree| !tabs.contains(&tree.id()))
+            .collect();
+        let group = |tree: TreeId| match tree {
+            _ if tree.is_flat() => 0,
+            TreeId::AppsAndDemos => 2,
+            _ => 1,
+        };
+        let mut items = Vec::new();
+        for (at, tree) in trees.iter().enumerate() {
+            let id = tree.id();
+            if at > 0 && group(trees[at - 1].id()) != group(id) {
+                items.push(Item::Divider);
+            }
+            let icon = match id {
+                TreeId::All => Icon::All,
+                TreeId::RecentlyPlayed => Icon::Clock,
+                TreeId::Favourites => Icon::Star,
+                TreeId::RecentlyAdded => Icon::New,
+                TreeId::Genres => Icon::Tag,
+                TreeId::Folders => Icon::Folder,
+                TreeId::Years => Icon::Calendar,
+                TreeId::Publishers => Icon::Building,
+                TreeId::Players => Icon::Players,
+                TreeId::AmigaModel => Icon::Computer,
+                TreeId::Controls => Icon::Gamepad,
+                TreeId::Languages => Icon::Globe,
+                TreeId::AppsAndDemos => Icon::Window,
+            };
+            let mut line = Line::new(Key::Tree(id), self.captions.tree(id))
+                .icon(icon)
+                .current(id == current);
+            if group(id) != 1 {
+                line = line.value(self.captions.number(tree.count().get()), false);
+            }
+            items.push(line.row());
+        }
+        if items.is_empty() {
+            items.push(Item::Note(self.texts.get(Word::NoGamesYet).into()));
         }
         items
     }
@@ -532,6 +627,11 @@ impl ViewPanel {
     fn choose(&mut self, ui: &mut Ui, key: Key) -> Transition {
         let browser = &self.browser;
         match key {
+            Key::BrowseBy => self.open(ui, Level::Trees, Word::BrowseBy),
+            Key::Tree(tree) => {
+                browser.open(tree);
+                return Transition::Close;
+            }
             Key::Online => {
                 let online = browser.visibility().show_online();
                 match online.get() {
@@ -697,7 +797,7 @@ impl Overlay for ViewPanel {
         let accept = match self.sheet.level() {
             Level::Top => Word::Change,
             Level::Sources | Level::Filter(_) | Level::More => Word::Tick,
-            Level::Sort | Level::Jump | Level::Years(_) => Word::Choose,
+            Level::Trees | Level::Sort | Level::Jump | Level::Years(_) => Word::Choose,
         };
         self.sheet.hints(&self.texts, accept)
     }

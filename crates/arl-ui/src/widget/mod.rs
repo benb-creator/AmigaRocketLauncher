@@ -3,6 +3,7 @@
 use crate::{Action, NodeId, Ui};
 
 pub mod activity;
+pub mod back;
 pub mod backdrop;
 pub mod badge;
 pub mod button;
@@ -13,6 +14,7 @@ pub mod grid;
 pub mod hintbar;
 pub mod index_bar;
 pub mod keyboard;
+pub mod location;
 pub mod marquee;
 pub mod notice_view;
 pub mod panel;

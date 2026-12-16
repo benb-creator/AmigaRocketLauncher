@@ -28,6 +28,12 @@ Decisions by the user, and defaults that the user has not objected to. Design an
 
 - **Game info beside the games; a deleted game leaves no trace** (user, 2026-12-16, verbatim): ARL keeps writing game info (metadata.pegasus.txt, covers and other media) next to the games, also in the user's own folders on a desktop, "because if I delete a game, I want all traces gone. Just make sure that you scan and write only the folders I chose (and the config dirs)." ARL and the Amiberry it starts write only in the places of "Only the folders the user selected", never in the ROM folder, and in temporary folders they clean up. When a game's files are gone, ARL removes its Pegasus block, the files it wrote for it (`x-arl-written`), and the Pegasus file and media folders it made once they are empty; files ARL did not write stay. Default, not decided: saves stay in ARL's data folder (`<data>/saves/`, `/.arl/saves/` on a stick) after the game is deleted; loose ADFs in a game folder are written back in place.
 
+## Library navigation
+
+- **Tabs: Recent · Favourites · Genres · Folders · All · Browse by ▾** (user, 2026-12-16). The last tab is "Browse by ▾", not "More": next to "All", "More" read like "more games". It opens the View panel at its Browse by list with the trees that have no tab (Recently added, Years, Publishers, Players, Amiga model, Controls, Languages, Apps and demos). Tabs that do not fit move into Browse by, the last one first.
+- **First start on All games** (user, 2026-12-16): Recent and Favourites are still empty then. Afterwards ARL opens the tree of the last session (the session stores and restores it).
+- **A visible Back button wherever there is a way back** (user, 2026-12-16: "I would like an on-screen button to go back. Fine to just be '<'. But it should be visible."). A "<" disc at the top left of every screen with a parent, of the side panels and of the Library's location line inside a category: clickable, focusable with pad and keys, doing what B and Esc do. None at a tree's top level. Right click, the mouse's back button and the clickable hints stay as further ways back. Layout: `docs/design/ux.md` 2.13.
+
 ## Sources
 
 - **archive.org**: only clearly legal collections (rights-holder releases, freeware, public domain), never TOSEC or other unlicensed sets.
