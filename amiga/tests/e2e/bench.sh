@@ -4,11 +4,11 @@
 # the 8-bit backend, and with cgx (Picasso96's cybergraphics.library). The test pages of the first
 # two are saved as screenshots.
 # Usage: tests/e2e/bench.sh [folder for the logs and screenshots]. Needs ARL's ui files in
-# $ARL_UI (default /workspace/arl-cache/thea-ui), made by ARL on the PC.
+# $ARL_UI (default build/ui, which make build/ui writes).
 set -euo pipefail
 amiga=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-/workspace/arl-cache/screens/e2e}
-ui=${ARL_UI:-/workspace/arl-cache/thea-ui}
+ui=${ARL_UI:-$amiga/build/ui}
 work=/workspace/arl-cache/tmp/${ARL_TASK:-e2e}
 [ -r "$ui/title.fnt" ] || { echo "bench.sh: no ui files in $ui" >&2; exit 2; }
 mkdir -p "$out" "$work"

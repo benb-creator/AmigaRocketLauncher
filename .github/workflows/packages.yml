@@ -1,9 +1,9 @@
 # Builds the packages of packaging/README.md on each system's own runner: Linux in Debian bookworm and Ubuntu 22.04
 # containers (their glibc is the oldest the packages run on) and in a current Arch Linux container (rolling), Windows
 # and macOS on their runners. The Linux images are Docker's official images, pulled from Amazon ECR Public's mirror
-# (public.ecr.aws/docker/library, no login) instead of Docker Hub. Each package is
-# installed or unpacked and started once. A tag v* publishes them as a release, with the source archives of the GPL
-# programs they contain.
+# (public.ecr.aws/docker/library, no login) instead of Docker Hub. The THEA1200 front end, an AmigaOS program, is built
+# once and goes into each package. Each package is installed or unpacked and started once. A tag v* publishes them as
+# a release, with the source archives of the GPL programs they contain.
 #
 # The compiled crates are cached per job (on Linux with SDL3, which sdl3-sys builds with CMake inside its build
 # output): a run on main saves them, runs on tags and pull requests restore main's. A new Rust release or a change of
@@ -18,6 +18,7 @@ on:
       - ".github/workflows/packages.yml"
       - "packaging/**"
       - "tools/package.py"
+      - "tools/amiga-toolchain.sh"
   workflow_dispatch:
 
 permissions:
@@ -28,6 +29,30 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
 
 jobs:
+  # The compiler's Linux programs need glibc 2.38 or later: Ubuntu 24.04 has 2.39. The toolchain is cached by its
+  # version, the release that tools/amiga-toolchain.sh installs.
+  thea1200:
+    name: THEA1200 front end
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Toolchain version
+        id: toolchain
+        run: echo "version=$(sed -n 's/^release=v//p' tools/amiga-toolchain.sh)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6.1.0
+        with:
+          path: ~/arl-cache/amiga-gcc/${{ steps.toolchain.outputs.version }}
+          key: amiga-gcc-${{ steps.toolchain.outputs.version }}-ubuntu-24.04-x64
+      - name: Build
+        run: |
+          ARL_CACHE="$HOME/arl-cache" tools/amiga-toolchain.sh
+          make -C amiga dist AMIGA_CC="$HOME/arl-cache/amiga-gcc/current/bin/m68k-amigaos-gcc"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: thea1200-front-end
+          path: amiga/dist/ARL/
+          if-no-files-found: error
+
   linux:
     name: Linux ${{ matrix.kind }} ${{ matrix.dist }} ${{ matrix.arch }}
     strategy:
@@ -41,6 +66,7 @@ jobs:
           - { kind: deb, dist: trixie, arch: amd64, runner: ubuntu-24.04, image: "public.ecr.aws/docker/library/debian:trixie" }
           # Other Linux with glibc 2.35 or later, as Amiberry's AppImage.
           - { kind: tar, dist: any, arch: x86_64, runner: ubuntu-24.04, image: "public.ecr.aws/docker/library/ubuntu:22.04" }
+    needs: thea1200
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
     steps:
@@ -60,6 +86,10 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: thea1200-front-end
+          path: amiga/dist/ARL
       - name: Rust
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
@@ -84,6 +114,7 @@ jobs:
           apt-get install -y ./dist/*.deb
           arl --version
           arl --home "$(mktemp -d)" --verbose list
+          test -s /opt/amiga-rocket-launcher/amiga/thea1200/ARL/arl
           /opt/amiga-rocket-launcher/emulator/amiberry --dump-paths | grep '^data_dir=/opt/amiga-rocket-launcher/emulator/'
       - name: Unpack and start
         if: matrix.kind == 'tar'
@@ -96,6 +127,7 @@ jobs:
           tar -xzf dist/amiga-rocket-launcher-*-linux-${{ matrix.arch }}.tar.gz -C smoke
           smoke/amiga-rocket-launcher/arl --version
           smoke/amiga-rocket-launcher/arl --home "$(mktemp -d)" --verbose list
+          test -s smoke/amiga-rocket-launcher/amiga/thea1200/ARL/arl
           smoke/amiga-rocket-launcher/emulator/amiberry --dump-paths | grep "^data_dir=$PWD/smoke/amiga-rocket-launcher/emulator/"
       # The portable tar.gz in its own artifact, so that it downloads separately.
       - uses: actions/upload-artifact@v7.0.2
@@ -115,6 +147,7 @@ jobs:
   # not built here. makepkg (base-devel) runs as nobody (tools/package.py).
   arch:
     name: Linux pacman arch x86_64
+    needs: thea1200
     runs-on: ubuntu-24.04
     container: public.ecr.aws/docker/library/archlinux:base-devel
     steps:
@@ -128,6 +161,10 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: thea1200-front-end
+          path: amiga/dist/ARL
       - name: Rust
         run: |
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
@@ -149,6 +186,7 @@ jobs:
           arl --version
           arl --help
           arl --home "$(mktemp -d)" --verbose list
+          test -s /opt/amiga-rocket-launcher/amiga/thea1200/ARL/arl
           /opt/amiga-rocket-launcher/emulator/amiberry --dump-paths | grep '^data_dir=/opt/amiga-rocket-launcher/emulator/'
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -157,6 +195,7 @@ jobs:
 
   windows:
     name: Windows x64
+    needs: thea1200
     runs-on: windows-2025
     defaults:
       run:
@@ -165,6 +204,10 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: thea1200-front-end
+          path: amiga/dist/ARL
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           cache-bin: "false"
@@ -176,6 +219,7 @@ jobs:
           python -m zipfile -e dist/amiga-rocket-launcher-*-windows-x64.zip smoke
           smoke/AmigaRocketLauncher/arl.exe --version
           smoke/AmigaRocketLauncher/arl.exe --home "$RUNNER_TEMP/home" --verbose list
+          test -s smoke/AmigaRocketLauncher/amiga/thea1200/ARL/arl
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: arl-windows-x64
@@ -183,11 +227,16 @@ jobs:
 
   macos:
     name: macOS arm64
+    needs: thea1200
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: thea1200-front-end
+          path: amiga/dist/ARL
       - uses: Swatinem/rust-cache@v2.9.3
         with:
           cache-bin: "false"
@@ -202,6 +251,7 @@ jobs:
           program="$RUNNER_TEMP/arl/Amiga Rocket Launcher.app/Contents/MacOS/arl"
           "$program" --version
           "$program" --home "$RUNNER_TEMP/home" --verbose list
+          test -s "$RUNNER_TEMP/arl/Amiga Rocket Launcher.app/Contents/Resources/amiga/thea1200/ARL/arl"
           hdiutil detach "$RUNNER_TEMP/arl"
       - uses: actions/upload-artifact@v7.0.2
         with:

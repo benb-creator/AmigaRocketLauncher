@@ -40,13 +40,18 @@ build/host/tests.inc: $(TESTS)
 	sed -n 's/^void \(test_[a-z0-9_]*\)(void)$$/TEST(\1)/p' $(TESTS) > $@
 
 # The screens drawn from the sample catalog as pictures in build/shots/, to look at without an
-# emulator. UI: ARL's ui/ files as ARL on the PC writes them (tests/fixtures/ui has one font only);
+# emulator. UI: ARL's ui/ files (tests/fixtures/ui has one font only), by default build/ui;
 # CATALOG: another catalog, e.g. one with pictures at the front end's sizes.
-UI ?= /workspace/arl-cache/thea-ui
+UI ?= build/ui
 CATALOG ?= tests/fixtures/catalog
-shots: build/host/shots
+shots: build/host/shots $(UI)
 	@rm -rf build/shots && mkdir -p build/shots
 	build/host/shots $(UI) $(CATALOG) build/shots
+
+# ARL's ui/ files as stick preparation writes them from assets/, for the shots and the local runs.
+build/ui: $(wildcard ../assets/fonts/*.ttf ../assets/ui/icons/*.png) ../crates/arl-media/src/arlf.rs
+	cargo run -q --manifest-path ../Cargo.toml -p arl-media --example stick_ui -- $@
+	@touch $@
 
 build/host/shots: $(PORTABLE) $(wildcard src/host/*.c) tests/shots/shots.c $(HEADERS)
 	@mkdir -p $(@D)
@@ -58,7 +63,7 @@ dist: build/arl
 
 # The local runs in Amiberry with the user's Workbench image and ROM (tools/amiga-run.sh), one after
 # the other; seldom, as the machine is shared.
-e2e: dist build/e2e/wbmode
+e2e: dist build/e2e/wbmode build/ui
 	for test in tests/e2e/*.sh; do $$test || exit 1; done
 
 build/e2e/%: tests/e2e/%.c

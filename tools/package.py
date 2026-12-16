@@ -15,6 +15,7 @@ and further
   sources                     the source archives of the GPL programs in the packages, for a release
   third-party --target T      THIRD-PARTY.txt of the crates linked for a Rust target, to check licences
 
+Each package holds the THEA1200 front end, built before by make -C amiga dist (--amiga).
 Layouts and requirements: packaging/README.md. Standard library only (Python 3.10 or later); every
 download is checked against its SHA-256 in packaging/packages.json.
 """
@@ -274,6 +275,7 @@ class Package:
         self.program.chmod(0o755)
         self.add_sdl()
         self.add_data(self.root / "data")
+        self.add_front_end(self.root / "amiga" / "thea1200" / "ARL")
         description = self.add_emulator(self.root / "emulator")
         self.add_licences(self.root / "licences", description)
         self.out.mkdir(parents=True, exist_ok=True)
@@ -294,6 +296,19 @@ class Package:
                 os.utime(data / "db" / snapshot, (int(committed), int(committed)))
             else:
                 print(f"warning: assets/db/{snapshot}: no commit time; it keeps the time of the checkout", flush=True)
+
+    def add_front_end(self, folder: Path):
+        """The THEA1200 front end as `make -C amiga dist` builds it (`--amiga`), which ARL copies to sticks
+        (crates/arl-core/src/stick_prep/arl_target.rs)."""
+        built = self.arguments.amiga
+        if not (built / "arl").is_file():
+            sys.exit(f"{built}: no THEA1200 front end; build it with tools/amiga-toolchain.sh and make -C amiga dist, "
+                     "or name its folder with --amiga")
+        folder.mkdir(parents=True)
+        for file in sorted(built.iterdir()):
+            # An AmigaOS program and AmigaDOS scripts: nothing here runs on the package's system.
+            shutil.copyfile(file, folder / file.name)
+            (folder / file.name).chmod(0o644)
 
     def add_emulator(self, emulator: Path) -> str:
         """Puts Amiberry's release files into the folder; says which files, for SOURCE.txt."""
@@ -352,6 +367,8 @@ class Package:
             ("AmigaVision titles.csv", "data/db/amigavision-titles.csv", "MIT", "MIT-AmigaVision.txt"),
             ("Wikidata", "data/db/wikidata-amiga.json", "CC0-1.0", "CC0-Wikidata.txt"),
             ("Wikipedia leads", "data/db/wikipedia-amiga.json.gz", "CC-BY-SA-4.0", "CC-BY-SA-4.0-Wikipedia.txt"),
+            ("libnix", "amiga/thea1200/ARL/arl", "public domain", "THEA1200.txt"),
+            ("libgcc of GCC", "amiga/thea1200/ARL/arl", "GPL-3.0 WITH GCC-exception-3.1", "GPL-3.0.txt, THEA1200.txt"),
             ("WHDLoad", "not included", "-", "WHDLoad.txt")]
         text = third_party.text(f"{self.pins['title']} {self.cargo.version}", components)
         (licences / "THIRD-PARTY.txt").write_text(text, encoding="utf-8")
@@ -712,6 +729,8 @@ def main():
     parser.add_argument("--dist", help="deb: the Debian release, bookworm (default) or trixie")
     parser.add_argument("--target", help="third-party: the Rust target")
     parser.add_argument("--program", type=Path, help="this arl instead of a new build")
+    parser.add_argument("--amiga", type=Path, default=REPOSITORY / "amiga" / "dist" / "ARL",
+                        help="the THEA1200 front end as make -C amiga dist builds it; default amiga/dist/ARL")
     parser.add_argument("--work", type=Path, help="downloads and staging; default <cargo target folder>/packages")
     parser.add_argument("--out", type=Path, help="where the results go; default the work folder")
     arguments = parser.parse_args()

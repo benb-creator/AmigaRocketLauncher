@@ -4,11 +4,11 @@
 # page; the pointer focuses the button under it and a click quits to the Workbench. Idle, the loop
 # sleeps: log.txt counts the passes with nothing to do.
 # Usage: tests/e2e/ui.sh [folder for the screenshots]. Needs ARL's ui files in $ARL_UI (default
-# /workspace/arl-cache/thea-ui), made by ARL on the PC. The screenshots show only ARL's screen.
+# build/ui, which make build/ui writes). The screenshots show only ARL's screen.
 set -euo pipefail
 amiga=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-/workspace/arl-cache/screens/e2e}
-ui=${ARL_UI:-/workspace/arl-cache/thea-ui}
+ui=${ARL_UI:-$amiga/build/ui}
 work=/workspace/arl-cache/tmp/${ARL_TASK:-e2e}
 [ -r "$ui/title.fnt" ] || { echo "ui.sh: no ui files in $ui" >&2; exit 2; }
 mkdir -p "$out" "$work"

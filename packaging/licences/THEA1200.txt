@@ -1,0 +1,17 @@
+The THEA1200 front end (amiga/thea1200/ARL/)
+
+The AmigaOS program arl and its scripts start, install, uninstall and README, which ARL copies to a
+stick for the THEA1200, are part of Amiga Rocket Launcher (EUPL 1.2, LICENSE.txt). The program is
+built with AmigaPorts' m68k-amigaos-gcc (https://github.com/AmigaPorts/m68k-amigaos-gcc) and holds
+parts of two of its libraries:
+
+libnix (https://github.com/AmigaPorts/libnix): the start-up code, functions of the C library and
+the stubs that open AmigaOS libraries. libnix is in the public domain ("This is Public Domain.",
+its README); it is based on libnix 2.1 by Matthias Fleischer and Gunther Nikl, with the work of
+Stefan "Bebbo" Franke and others.
+
+libgcc of GCC (https://gcc.gnu.org/): routines that code compiled by GCC calls, such as 64-bit
+division. Copyright (C) Free Software Foundation, Inc., under the GNU General Public License
+version 3 (GPL-3.0.txt) with the GCC Runtime Library Exception, version 3.1
+(https://www.gnu.org/licenses/gcc-exception-3.1.html), which allows a program compiled by GCC to
+be distributed under terms of its own choice.

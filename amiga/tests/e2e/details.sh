@@ -10,11 +10,11 @@
 # device. The catalog is make shots' (the sample with covers of their real size and a long
 # description for Agony).
 # Usage: tests/e2e/details.sh [folder for the screenshots]. Needs ARL's ui files in $ARL_UI
-# (default /workspace/arl-cache/thea-ui). The screenshots show only ARL's screen.
+# (default build/ui, which make build/ui writes). The screenshots show only ARL's screen.
 set -euo pipefail
 amiga=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-/workspace/arl-cache/screens/b09}
-ui=${ARL_UI:-/workspace/arl-cache/thea-ui}
+ui=${ARL_UI:-$amiga/build/ui}
 work=/workspace/arl-cache/tmp/${ARL_TASK:-e2e}
 game=/workspace/arl-cache/fixtures/whdload-free/TrapRunner.lha
 whdload=${WHDLOAD:-/workspace/arl-cache/amiberry/whdboot/WHDLoad}

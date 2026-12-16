@@ -6,11 +6,11 @@
 # Usage: tests/e2e/library.sh [folder for the screenshots]. The catalog is the sample of the C tests
 # (tiles of 4x5), or $ARL_CATALOG, e.g. one with pictures at the front end's sizes for the times; the
 # trees must come in the sample's order. Needs ARL's ui files in $ARL_UI (default
-# /workspace/arl-cache/thea-ui), made by ARL on the PC. The screenshots show only ARL's screen.
+# build/ui, which make build/ui writes). The screenshots show only ARL's screen.
 set -euo pipefail
 amiga=$(cd "$(dirname "$0")/../.." && pwd)
 out=${1:-/workspace/arl-cache/screens/e2e}
-ui=${ARL_UI:-/workspace/arl-cache/thea-ui}
+ui=${ARL_UI:-$amiga/build/ui}
 catalog=${ARL_CATALOG:-$amiga/tests/fixtures/catalog}
 work=/workspace/arl-cache/tmp/${ARL_TASK:-e2e}
 [ -r "$ui/title.fnt" ] || { echo "library.sh: no ui files in $ui" >&2; exit 2; }

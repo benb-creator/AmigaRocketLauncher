@@ -1,7 +1,8 @@
 # Packages
 
-ARL is one install: the program, its data, Amiberry and the licences in one tree. Only WHDLoad is
-not in it (not redistributable): Amiberry downloads it from whdload.de when a game first needs it.
+ARL is one install: the program, its data, Amiberry, the THEA1200 front end and the licences in one
+tree. Only WHDLoad is not in it (not redistributable): Amiberry downloads it from whdload.de when a
+game first needs it.
 
 `tools/package.py` builds every package; `.github/workflows/packages.yml` builds all of them on
 each system's own runner and publishes them for a tag `v*`.
@@ -31,13 +32,17 @@ program's own path (on Linux through the link `/usr/bin/arl`).
     db/            genres.json, amigavision-titles.csv, wikidata-amiga.json, wikipedia-amiga.json.gz (snapshots,
                    with their licence notes)
     amiga/         Workbench drawer "Back to launcher" with C/host-quit, mounted as ARL: in games
+  amiga/thea1200/ARL/   the THEA1200 front end (amiga/ of the repository, `make -C amiga dist`): the AmigaOS
+                   program arl and its scripts start, install, uninstall, README, which stick preparation copies
+                   to a stick's ARL/ (docs/design/thea1200-frontend.md 4)
   emulator/        Amiberry, unchanged (per system below)
   licences/        LICENSE.txt               ARL (EUPL 1.2)
                    THIRD-PARTY.txt           every other part, and all crates compiled into arl with their licence texts
                    GPL-3.0.txt, SOURCE.txt   Amiberry and host-quit, and where their source is
                    host-tools-2.10-source.tar.gz   the source of host-quit
                    Zlib-SDL.txt, Zlib-gamecontrollerdb.txt, OFL-1.1-Inter.txt, OFL-1.1-BarlowCondensed.txt,
-                   MIT-AmigaVision.txt, CC0-Wikidata.txt, CC-BY-SA-4.0-Wikipedia.txt, WHDLoad.txt
+                   MIT-AmigaVision.txt, CC0-Wikidata.txt, CC-BY-SA-4.0-Wikipedia.txt, WHDLoad.txt,
+                   THEA1200.txt (the libraries linked into the front end)
 ```
 
 The snapshots in `data/db/` carry the time of their last commit: the program uses the newer of a
@@ -132,7 +137,7 @@ K.3) and writes nothing to the computer. Unpack onto the stick:
   config/ cache/ log/                  made at the first start
 ```
 
-- To update, replace `arl`, `emulator/`, `licences/` and `data/fonts`, `data/ui`, `data/db`, `data/amiga`;
+- To update, replace `arl`, `amiga/`, `emulator/`, `licences/` and `data/fonts`, `data/ui`, `data/db`, `data/amiga`;
   keep the rest of `data/`, and `config/`, `cache/`, `log/`.
 - Linux: an exFAT or ext4 stick. udisks mounts FAT32 with `showexec`, where `arl` and Amiberry are not
   executable. The archive has no links, so exFAT takes it.
@@ -141,6 +146,7 @@ K.3) and writes nothing to the computer. Unpack onto the stick:
 ## Building
 
 ```sh
+tools/amiga-toolchain.sh && make -C amiga dist      # first: the THEA1200 front end, which every package holds
 tools/package.py deb --arch arm64 --dist bookworm   # also: --arch amd64, --dist trixie
 tools/package.py tar --arch x86_64                  # writes the normal and the -portable archive
 tools/package.py pacman --arch x86_64               # Arch Linux, Manjaro
@@ -158,7 +164,11 @@ The window shows the 64 px PNG, compiled into the program.
 Each builds `arl-app` with `cargo build --release --locked` for its target (`--program <file>` uses a
 built one instead), downloads Amiberry (checked against `packages.json`), stages the tree in
 `<work>/stage/` and writes the package to `--out` (default: the work folder `--work`, by default
-`<cargo target folder>/packages/`). Python 3.10 or later, standard library only. SDL3:
+`<cargo target folder>/packages/`). The THEA1200 front end is not built there: it takes the files of
+`amiga/dist/ARL/` (`--amiga <folder>` names another) and stops when the program `arl` is missing. Its
+compiler, AmigaPorts' `m68k-amigaos-gcc` (`tools/amiga-toolchain.sh`), runs on Linux x86_64 with glibc 2.38
+or later (on an older glibc the script points it at a glibc of its own); the program is the same for every
+package. Python 3.10 or later, standard library only. SDL3:
 
 - Linux: `--features arl-display-sdl3/static`, SDL built from source and linked statically.
 - Windows: no features; `SDL3.lib` and `SDL3.dll` of SDL's `SDL3-devel-<v>-VC.zip` (`-L native=…`;
@@ -193,12 +203,18 @@ unpacked on its own architecture.
 
 | Job | Runner | Result | Check |
 |---|---|---|---|
-| Linux deb bookworm/trixie × arm64/amd64 | `ubuntu-24.04-arm`, `ubuntu-24.04`, in `debian:bookworm` / `debian:trixie` | `.deb` | `apt-get install` of the package, `arl --version`, `arl list` on an empty home, Amiberry's `data_dir` below `emulator/` |
+| THEA1200 front end | `ubuntu-24.04` (glibc 2.39) | artifact `thea1200-front-end`: `amiga/dist/ARL/` | `make -C amiga dist` |
+| Linux deb bookworm/trixie × arm64/amd64 | `ubuntu-24.04-arm`, `ubuntu-24.04`, in `debian:bookworm` / `debian:trixie` | `.deb` | `apt-get install` of the package, `arl --version`, `arl list` on an empty home, the front end's program, Amiberry's `data_dir` below `emulator/` |
 | Linux tar x86_64 | `ubuntu-24.04` in `ubuntu:22.04` | `.tar.gz` ×2 | unpacked: the same |
 | Linux pacman x86_64 | `ubuntu-24.04` in `archlinux:base-devel` | `.pkg.tar.zst` | `pacman -U` of the package (with its dependencies), `arl --version`, `--help`, `list` on an empty home, Amiberry's `data_dir` |
 | Windows x64 | `windows-2025` | `.zip` ×2 | unpacked: `arl --version`, `arl list` |
 | macOS arm64 | `macos-15` | `.dmg` | mounted: `arl --version`, `arl list` |
 | Release (tags) | `ubuntu-24.04` | GitHub release with all packages, the source archives and `SHA256SUMS` | – |
+
+Every package job waits for the THEA1200 job and puts its artifact into `amiga/dist/ARL/`, where
+`tools/package.py` takes it; each check also looks for `amiga/thea1200/ARL/arl` in the package. The front
+end is built once: its toolchain is installed by one job only and cached with `actions/cache`, keyed by the
+release that `tools/amiga-toolchain.sh` names (the unpacked release, about 290 MB, under `~/arl-cache/`).
 
 Each build job caches its compiled crates with `Swatinem/rust-cache` (Cargo's registry and `target/`;
 on Linux also SDL, which `sdl3-sys` builds inside its build output), keyed by the job (Linux: container
@@ -241,6 +257,9 @@ the licence notes beside them and commit the result.
 | AmigaVision `titles.csv` | MIT | `MIT-AmigaVision.txt` |
 | Wikidata snapshot | CC0-1.0 | `CC0-Wikidata.txt` |
 | Wikipedia leads (`wikipedia-amiga.json.gz`) | CC-BY-SA-4.0 | `CC-BY-SA-4.0-Wikipedia.txt` names the source, the changes and the licence; the details page shows "From Wikipedia, CC BY-SA 4.0" with each text, the reader the article's address |
+| THEA1200 front end (`amiga/thea1200/ARL/`) | EUPL 1.2 (ARL's own) | `LICENSE.txt` |
+| libnix, linked into the front end (start-up code, C library, library stubs) | public domain (its README) | named in `THEA1200.txt`; no conditions |
+| libgcc of GCC, linked into the front end (64-bit division) | GPL-3.0 with the GCC Runtime Library Exception 3.1 | named in `THEA1200.txt`; the exception lets a program compiled by GCC be distributed under its own licence |
 | WHDLoad | free, not redistributable | not included; `WHDLoad.txt` says so |
 | Rust crates | see below | `THIRD-PARTY.txt`: every crate compiled into `arl` for the package's target (`cargo tree -e normal,no-proc-macro`, plus `sdl3-src` whose C code is compiled in) with the licence used and the licence files of its package |
 
@@ -252,6 +271,11 @@ Any other licence stops the build. The `hadris-*` crates (MIT) carry no licence 
 names their authors and repository with the MIT text.
 
 ## Not verified
+
+The THEA1200 job and the front end in the packages have not run in the workflow yet; here the tree was
+staged with the front end and the licence files (without Amiberry and the program). Which parts of libnix
+and libgcc the program holds was read from a link map of one build (`-Wl,-Map`); a later change of the
+front end can pull in others, all from the same two libraries unless it adds `-lm` or another library.
 
 Built and started here: the Linux x86_64 tar (`arl --version`, `--help`, `list` on a new home;
 `emulator/amiberry --dump-paths`; ARL's end-to-end test started and quit a game in the packaged
