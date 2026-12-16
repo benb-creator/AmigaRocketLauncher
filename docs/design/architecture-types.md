@@ -1800,3 +1800,10 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | Backdrops of generated covers | K.19 | A `Generated` source without a screenshot makes other recipes from the drawn poster (`S240`) | The library and details showed no backdrop for games without images |
 | Library and search fade | K.38 | One `Fade` node and a `bg` rectangle instead of eleven bands | Bands showed as steps |
 | Not done | – | No cloud icon before online facts in the marquee; dialogs' buttons, help, viewer, reader, controls sheet and link card keep words without icons. Screenshots by `ARL_SCRIPT` use the keyboard: the pad glyphs are checked by tests only | – |
+
+### K.56 fix-firststart: first start, desktop window, folder names, folders and sticks by choice
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `FirstStart` games card | `ux.md` 2.10 | The status is one line, as wide as the scan bar, so the bar stays under it (the card keeps the design's 136 height). One drive is named ("USB · GAMES-1: 1,204 games so far, still scanning …"); several give a total ("1 game on 3 drives so far · scanning 2 drives", "1,204 games on 3 drives"). Checked for text over a bar: activity panel rows (one line ends at 48, bar at 50), download button (one line ends at 52, bar from 52), top bar activity and Settings storage (no bar) | Two lines ran over the bar |
+| `Platforms::native` | – | `ARL_VOLUMES=<folder>` (development): each folder in it is a mounted stick named after it (`FakePlatform::stick`); made or removed while running, it is put in or pulled out | Screenshots with sticks without sticks |

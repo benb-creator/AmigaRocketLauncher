@@ -559,6 +559,12 @@ words! {
     GamesOnDrives => "Games on your drives",
     /// A drive and the games found so far.
     StillScanning => "{}: {} so far, still scanning …",
+    OneDrive => "1 drive",
+    Drives => "{} drives",
+    /// Games, drives and drives being scanned: "12 games on 3 drives so far · scanning 2 drives".
+    DrivesScanning => "{} on {} so far · scanning {}",
+    /// "1,204 games on 3 drives".
+    GamesOn => "{} on {}",
     InsertStick => "Insert a USB stick with Amiga games",
     OnlineGamesCard => "Online games",
     /// The online sources by name.

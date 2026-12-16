@@ -178,7 +178,7 @@ impl FirstStart {
         let roms = (x, card_y(0.0));
         let roms = Card::new(ui, root, roms, Icon::Chip, texts.get(Word::AmigaRoms));
         let games = (x, card_y(1.0));
-        let games = Card::new(ui, root, games, Icon::Usb, texts.get(Word::GamesOnDrives));
+        let mut games = Card::new(ui, root, games, Icon::Usb, texts.get(Word::GamesOnDrives));
         let online = (x, card_y(2.0));
         let online = Card::new(
             ui,
@@ -187,9 +187,15 @@ impl FirstStart {
             Icon::Cloud,
             texts.get(Word::OnlineGamesCard),
         );
-        // A bar along the foot of the games card, under its text.
+        // A bar along the foot of the games card, under its text, which keeps to one line above it.
         let bar_y = card_y(1.0) + Card::HEIGHT - 18.0;
         let bar_width = Card::WIDTH - Card::TEXT_X - 36.0;
+        let fit = Fit {
+            width: bar_width,
+            lines: 1,
+            ..Fit::default()
+        };
+        games.text.set_fit(ui, fit);
         let scene = ui.scene();
         let area = [x + Card::TEXT_X, bar_y, bar_width, 6.0];
         let track = add_plate(scene, root, theme::LINE, area, ShapeNode::PILL);
@@ -353,11 +359,12 @@ impl FirstStart {
         if !missing && self.focus == Item::GetRoms {
             self.set_focus(ui, Item::Online);
         }
-        // Games on the drives: each stick, and this device when it has games.
+        // Games on the drives: each stick, and this device when it has games. One drive by its name,
+        // several as a total, so the line stays one line above the bar.
         let texts = &self.texts;
         let sources = self.app.library().sources().snapshot();
-        let mut lines = Vec::new();
-        let (mut done, mut total, mut scanning) = (0, 0, false);
+        let (mut drives, mut busy, mut games) = (Vec::new(), 0, 0);
+        let (mut done, mut total) = (0, 0);
         for source in &sources {
             let (count, kind) = (source.game_count(), *source.kind());
             let name = match kind {
@@ -365,32 +372,50 @@ impl FirstStart {
                 SourceKind::Device if count > 0 => texts.get(Word::ThisDevice).to_string(),
                 _ => continue,
             };
-            let games = self.captions.games(count);
-            match source.state() {
-                SourceState::Connected => scanning = true,
+            let scanning = match source.state() {
+                SourceState::Connected => true,
                 SourceState::Scanning {
                     done: now,
                     total: all,
                 } => {
-                    scanning = true;
                     if let Some(all) = all {
                         (done, total) = (done + now, total + all);
                     }
-                    lines.push(texts.fill(Word::StillScanning, &[&name, &games]));
+                    true
                 }
-                _ if count > 0 => lines.push(texts.fill(Word::DriveGames, &[&name, &games])),
-                _ => {}
-            }
+                _ => false,
+            };
+            busy += usize::from(scanning);
+            games += count;
+            drives.push((name, count, scanning));
         }
-        let state = match (scanning, lines.is_empty()) {
-            (true, _) => State::Busy,
-            (false, false) => State::Done,
-            (false, true) => State::Missing,
+        let state = match (busy, games) {
+            (0, 0) => State::Missing,
+            (0, _) => State::Done,
+            _ => State::Busy,
         };
-        if lines.is_empty() {
-            lines.push(texts.get(Word::InsertStick).to_string());
-        }
-        self.games.set(ui, state, &lines.join(" · "));
+        let count = |drives: usize| match drives {
+            1 => texts.get(Word::OneDrive).to_string(),
+            drives => texts.fill(Word::Drives, &[&drives.to_string()]),
+        };
+        let line = match drives.as_slice() {
+            [(name, count, true)] => {
+                texts.fill(Word::StillScanning, &[name, &self.captions.games(*count)])
+            }
+            [(name, count, false)] if *count > 0 => {
+                texts.fill(Word::DriveGames, &[name, &self.captions.games(*count)])
+            }
+            [_, _, ..] if busy > 0 => texts.fill(
+                Word::DrivesScanning,
+                &[&self.captions.games(games), &count(drives.len()), &count(busy)],
+            ),
+            [_, _, ..] if games > 0 => texts.fill(
+                Word::GamesOn,
+                &[&self.captions.games(games), &count(drives.len())],
+            ),
+            _ => texts.get(Word::InsertStick).to_string(),
+        };
+        self.games.set(ui, state, &line);
         let shown = total > 0;
         for node in [self.track, self.progress] {
             ui.scene().node(node).visible = shown;
@@ -565,7 +590,9 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use arl_model::{AmigaModel, Kickstart, KickstartRom, OnlineKey, RomIdentity, RomRole, Source};
+    use arl_model::{
+        AmigaModel, Kickstart, KickstartRom, OnlineKey, RomIdentity, RomRole, Source, StickId,
+    };
 
     use super::*;
     use crate::screen::library::tests::{add, stick};
@@ -673,6 +700,42 @@ mod tests {
         assert!(!FirstStart::is_needed(&app));
         list.replace_all(Vec::new());
         assert!(FirstStart::is_needed(&app), "the ROMs went");
+    }
+
+    #[test]
+    fn several_drives_have_one_line_above_the_bar() {
+        let mut bench = Bench::new("first-start-drives");
+        let app = bench.app();
+        let mut first = FirstStart::new(&mut bench.ui);
+        first.enter(&mut bench.ui);
+        let sticks = [
+            (1, "Thunderbird", SourceState::Ready),
+            (2, "MyData with a long name", SourceState::Scanning {
+                done: 10,
+                total: Some(400),
+            }),
+            (3, "Photo", SourceState::Scanning {
+                done: 0,
+                total: None,
+            }),
+        ];
+        for (byte, name, state) in sticks {
+            let id = SourceId::Stick(StickId([byte; 16]));
+            let source = Source::new(id, SourceKind::Stick, name.into(), None, None);
+            source.set_state(state);
+            app.library().sources().push(source);
+        }
+        add(app.library(), 1, "Agony", None);
+        bench.pass(&mut first);
+        let text = first.games.text.text();
+        assert!(text.contains("1 game on 3 drives so far"), "{text}");
+        assert!(text.contains("scanning 2 drives"), "{text}");
+        assert!(!first.games.text.is_cut(), "{text}");
+        let scene = bench.ui.scene();
+        let label = scene.get(first.games.text.root()).unwrap();
+        let bar = scene.get(first.track).unwrap();
+        assert!(bar.visible);
+        assert!(label.y + label.height <= bar.y, "the text ends above the bar");
     }
 
     #[test]

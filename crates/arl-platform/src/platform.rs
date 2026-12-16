@@ -89,7 +89,8 @@ pub enum PlatformError {
 pub struct Platforms;
 
 impl Platforms {
-    /// The platform of the OS this program was built for.
+    /// The platform of the OS this program was built for. `ARL_VOLUMES=<folder>` (development) makes
+    /// each folder in that folder a mounted stick.
     pub fn native() -> Arc<dyn Platform> {
         #[cfg(target_os = "linux")]
         let platform = crate::linux::LinuxPlatform::native();
@@ -97,6 +98,64 @@ impl Platforms {
         let platform = crate::windows::WindowsPlatform;
         #[cfg(target_os = "macos")]
         let platform = crate::macos::MacPlatform;
-        Arc::new(platform)
+        match std::env::var_os("ARL_VOLUMES") {
+            Some(folder) => Arc::new(FolderVolumes {
+                platform,
+                folder: folder.into(),
+            }),
+            None => Arc::new(platform),
+        }
+    }
+}
+
+/// The OS's platform whose volumes are the folders in `folder`, named after them: sticks without
+/// sticks, to try the program and take screenshots. A folder made or removed is a stick put in or
+/// pulled out.
+struct FolderVolumes<P> {
+    platform: P,
+    folder: PathBuf,
+}
+
+impl<P: Platform> Platform for FolderVolumes<P> {
+    fn paths(&self, portable_home: Option<&Path>) -> AppPaths {
+        self.platform.paths(portable_home)
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        self.platform.capabilities()
+    }
+
+    fn volumes(&self) -> Vec<VolumeInfo> {
+        let Ok(entries) = std::fs::read_dir(&self.folder) else {
+            return Vec::new();
+        };
+        let mut volumes: Vec<VolumeInfo> = (entries.flatten())
+            .filter(|entry| entry.path().is_dir())
+            .map(|entry| {
+                crate::FakePlatform::stick(&entry.path(), &entry.file_name().to_string_lossy())
+            })
+            .collect();
+        volumes.sort_by(|a, b| a.mount.cmp(&b.mount));
+        volumes
+    }
+
+    fn eject(&self, _mount: &Path) -> Result<(), PlatformError> {
+        Ok(())
+    }
+
+    fn rom_folders(&self) -> Vec<PathBuf> {
+        self.platform.rom_folders()
+    }
+
+    fn open_web_address(&self, address: &str) -> Result<(), PlatformError> {
+        self.platform.open_web_address(address)
+    }
+
+    fn power(&self, action: PowerAction) -> Result<(), PlatformError> {
+        self.platform.power(action)
+    }
+
+    fn memory_mb(&self) -> u32 {
+        self.platform.memory_mb()
     }
 }
