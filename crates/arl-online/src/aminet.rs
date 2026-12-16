@@ -3,19 +3,24 @@
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use arl_model::{
     CatalogEntry, Format, HardDriveUse, Kind, Link, MachineProfile, MetadataRecord, OnlineKey,
     Players, ProviderId, RemoteFile, SettingKey, SettingValue, Text, Timestamp,
 };
-use arl_net::{Clock, HttpError, Request, RetryAfter, SystemClock, WorkContext};
+use arl_net::{Clock, HttpError, Proceed, Request, RetryAfter, SystemClock, WorkContext};
 
 use crate::{Catalog, ListState, OnlineSource, SourceError};
 
 const KEY: &str = "aminet";
 const SITE: &str = "https://aminet.net";
+/// The official mirrors that serve files themselves (https://wiki.aminet.net/Mirrors, Dec 2026):
+/// de.aminet.net by its server's name, which has HTTPS, and au.aminet.net, which has only HTTP; the
+/// others forward to aminet.net. Their paths are those of aminet.net.
+const MIRRORS: [&str; 2] = ["https://ftp.fau.de/aminet", "http://au.aminet.net"];
 const LICENCE: &str =
     "Free download from Aminet for your own use; not necessarily freely distributable";
 const DAY: i64 = 86_400;
@@ -27,25 +32,77 @@ const OTHER_SYSTEMS: &str = "aminet/other-systems.txt";
 /// The list comes from the `INDEX` of all packages, fetched at most once a day; the readme of a
 /// package is read only when the entry is opened or downloaded. Most packages are archives of
 /// Workbench programs, not bootable disks; their entries carry the hint
-/// `HardDriveUse::Installable`.
+/// `HardDriveUse::Installable`. When aminet.net cuts an answer off or gives none, the mirrors are
+/// asked.
 pub struct Aminet {
     clock: Arc<dyn Clock>,
+    /// The mirror that answered last when aminet.net did not; it is asked first next time.
+    mirror: Mutex<Option<&'static str>>,
 }
 
 impl Aminet {
     pub fn new(clock: Arc<dyn Clock>) -> Aminet {
-        Aminet { clock }
+        Aminet {
+            clock,
+            mirror: Mutex::new(None),
+        }
+    }
+
+    /// Sends a request for a path to aminet.net, then to each mirror while the hosts fail; the
+    /// error is aminet.net's. In Dec 2026 aminet.net cut answers off after about 4 to 5.5 MB per
+    /// client within minutes, so its 7.3 MB INDEX did not come whole.
+    fn ask<T>(
+        &self,
+        path: &str,
+        send: impl Fn(&Request) -> Result<T, HttpError>,
+    ) -> Result<T, HttpError> {
+        let mirror = *self.mirror.lock().unwrap_or_else(PoisonError::into_inner);
+        let others = MIRRORS.into_iter().filter(|other| Some(*other) != mirror);
+        let mut failure = None;
+        for host in [SITE].into_iter().chain(mirror).chain(others) {
+            let error = match send(&Request::new(format!("{host}/{path}"))) {
+                Ok(answer) => {
+                    if host != SITE {
+                        *self.mirror.lock().unwrap_or_else(PoisonError::into_inner) = Some(host);
+                    }
+                    return Ok(answer);
+                }
+                Err(error) => error,
+            };
+            match &error {
+                // The job stopped, or the file could not be written: no host helps.
+                HttpError::Stopped | HttpError::Io(_) => return Err(error),
+                // Cut off, or no answer after asking again.
+                HttpError::Incomplete
+                | HttpError::Timeout
+                | HttpError::Busy { .. }
+                | HttpError::HostSuspended
+                | HttpError::Status(500..) => {}
+                // aminet.net says the file is gone or there is no network; a mirror may lack a
+                // file or be down.
+                _ if failure.is_none() => return Err(error),
+                _ => {}
+            }
+            log::info!("{host}/{path}: {error}; asking a mirror");
+            failure.get_or_insert(error);
+        }
+        Err(failure.expect("aminet.net was asked"))
+    }
+
+    /// The path of a file of aminet.net, which the mirrors share.
+    fn path(file: &RemoteFile) -> Option<&str> {
+        file.address.strip_prefix(SITE)?.strip_prefix('/')
     }
 
     /// The readme of an entry. `Gone` when there is none; `NotForThisMachine` when it names only
     /// systems other than the classic Amiga, and the package is noted and left out of later lists.
     fn readme(&self, entry: &CatalogEntry, ctx: &dyn WorkContext) -> Result<Readme, SourceError> {
         let (dir, name) = entry.entry.rsplit_once('/').unwrap_or(("", &entry.entry));
-        let address = format!("{SITE}/{dir}/{}.readme", FileName(name).stem());
-        let response = ctx
-            .http()
-            .get(&Request::new(address.clone()))
+        let path = format!("{dir}/{}.readme", FileName(name).stem());
+        let response = self
+            .ask(&path, |request| ctx.http().get(request))
             .map_err(Aminet::failure)?;
+        let address = format!("{SITE}/{path}");
         let readme = Readme::parse(address, &decode(&response.body));
         if readme.runs_on_classic() {
             return Ok(readme);
@@ -113,7 +170,7 @@ impl OnlineSource for Aminet {
             });
         }
         // A plain request: `Cached` makes it conditional and serves the kept body on 304.
-        let response = ctx.http().get(&Request::new(format!("{SITE}/INDEX")))?;
+        let response = self.ask("INDEX", |request| ctx.http().get(request))?;
         let state = ListState {
             fetched: Timestamp(now),
             marker: response
@@ -201,9 +258,16 @@ impl OnlineSource for Aminet {
             self.readme(entry, ctx)?;
         }
         // The INDEX rounds sizes; the first byte of the file comes with the exact size.
-        let mut request = Request::new(file.address.clone());
-        request.range = Some((0, 0));
-        let response = ctx.http().get(&request).map_err(Aminet::failure)?;
+        let first = |request: &Request| {
+            let mut request = request.clone();
+            request.range = Some((0, 0));
+            ctx.http().get(&request)
+        };
+        let response = match Aminet::path(file) {
+            Some(path) => self.ask(path, first),
+            None => first(&Request::new(file.address.clone())),
+        }
+        .map_err(Aminet::failure)?;
         let size = match response.status {
             206 => response
                 .header("Content-Range")
@@ -215,6 +279,21 @@ impl OnlineSource for Aminet {
             size,
             ..file.clone()
         }])
+    }
+
+    /// From aminet.net, else from a mirror.
+    fn download(
+        &self,
+        file: &RemoteFile,
+        into: &Path,
+        progress: &dyn Fn(u64, Option<u64>) -> Proceed,
+        ctx: &dyn WorkContext,
+    ) -> Result<u64, HttpError> {
+        let send = |request: &Request| ctx.http().download(request, into, progress);
+        match Aminet::path(file) {
+            Some(path) => self.ask(path, send),
+            None => send(&Request::new(file.address.clone())),
+        }
     }
 }
 
@@ -613,9 +692,11 @@ fn decode(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::io::{BufRead, BufReader};
+    use std::net::TcpListener;
     use std::path::{Path, PathBuf};
 
-    use arl_net::{Cached, Cancelled, FakeClock, Http, ReplayHttp};
+    use arl_net::{Cached, Cancelled, FakeClock, Http, ReplayHttp, Response, UreqHttp};
 
     use super::*;
 
@@ -1103,6 +1184,120 @@ mod tests {
             Err(SourceError::Http(HttpError::Io(text))) => assert!(text.contains(".adf"), "{text}"),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// A local server that answers a path with a whole answer, head and body, and notes the paths
+    /// asked; other paths get 404.
+    fn serve(answers: Vec<(&'static str, Vec<u8>)>) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let noted = asked.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(&stream);
+                let mut line = String::new();
+                let _ = reader.read_line(&mut line);
+                let path = line.split(' ').nth(1).unwrap_or_default().to_string();
+                // The head ends at an empty line.
+                while reader.read_line(&mut line).is_ok_and(|count| count > 2) {}
+                let answer = (answers.iter().find(|(known, _)| *known == path)).map_or(
+                    &b"HTTP/1.1 404 Gone\r\nContent-Length: 0\r\n\r\n"[..],
+                    |(_, answer)| answer,
+                );
+                noted.lock().unwrap().push(path);
+                let _ = (&stream).write_all(answer);
+            }
+        });
+        (base, asked)
+    }
+
+    /// Sends the requests for aminet.net and its mirrors to a local server, below `/<host>/`.
+    struct Local {
+        http: UreqHttp,
+        base: String,
+    }
+
+    impl Local {
+        fn local(&self, request: &Request) -> Request {
+            let (_, rest) = request.address.split_once("://").unwrap();
+            Request {
+                address: format!("{}/{rest}", self.base),
+                ..request.clone()
+            }
+        }
+    }
+
+    impl Http for Local {
+        fn get(&self, request: &Request) -> Result<Response, HttpError> {
+            self.http.get(&self.local(request))
+        }
+
+        fn download(
+            &self,
+            request: &Request,
+            into: &Path,
+            progress: &dyn Fn(u64, Option<u64>) -> Proceed,
+        ) -> Result<u64, HttpError> {
+            self.http.download(&self.local(request), into, progress)
+        }
+    }
+
+    #[test]
+    fn what_aminet_net_cuts_off_comes_from_a_mirror() {
+        let (aminet, _) = aminet();
+        // The recorded INDEX and its list; the work's folder goes with it.
+        let recorded = Work::new("", false);
+        let index = (recorded.http.get(&Request::new(format!("{SITE}/INDEX"))))
+            .unwrap()
+            .body;
+        let expected = aminet.list(None, &recorded).unwrap();
+        drop(recorded);
+        let game: Vec<u8> = (0..200_000u32).map(|at| at as u8).collect();
+        // The whole answer, of which the server sends `sent` bytes of the body before it hangs up.
+        let answer = |body: &[u8], sent: usize| {
+            let head = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: ";
+            let mut answer = format!("{head}{}\r\n\r\n", body.len()).into_bytes();
+            answer.extend_from_slice(&body[..sent]);
+            answer
+        };
+        let (base, asked) = serve(vec![
+            ("/aminet.net/INDEX", answer(&index, index.len() / 2)),
+            ("/ftp.fau.de/aminet/INDEX", answer(&index, index.len())),
+            ("/aminet.net/game/shoot/FatalM2.lha", answer(&game, 1000)),
+            (
+                "/ftp.fau.de/aminet/game/shoot/FatalM2.lha",
+                answer(&game, game.len()),
+            ),
+            (
+                "/au.aminet.net/game/shoot/FatalM2.lha",
+                answer(&game, game.len()),
+            ),
+        ]);
+        let http = UreqHttp::new(Arc::new(FakeClock::new(NOW)));
+        let work = Work {
+            http: Box::new(Local { http, base }),
+            folder: Work::folder(),
+            cancel_at: None,
+            checkpoints: Cell::new(0),
+        };
+        let catalog = aminet.list(None, &work).unwrap();
+        assert!(catalog.complete);
+        assert_eq!(ids(&catalog), ids(&expected));
+
+        let file = &entry(&catalog, "game/shoot/FatalM2.lha").files[0];
+        let into = work.folder.join("FatalM2.lha");
+        let size = aminet.download(file, &into, &|_, _| Proceed::Continue, &work);
+        assert_eq!(size, Ok(game.len() as u64));
+        assert!(fs::read(&into).unwrap() == game);
+        let asked = asked.lock().unwrap().clone();
+        let count = |path: &str| asked.iter().filter(|asked| *asked == path).count();
+        // aminet.net is asked three times for all of it, then the mirror, the same for the game.
+        assert_eq!(count("/aminet.net/INDEX"), 3);
+        assert_eq!(count("/ftp.fau.de/aminet/INDEX"), 1);
+        assert_eq!(count("/aminet.net/game/shoot/FatalM2.lha"), 3);
+        assert_eq!(count("/ftp.fau.de/aminet/game/shoot/FatalM2.lha"), 1);
+        assert_eq!(count("/au.aminet.net/game/shoot/FatalM2.lha"), 0);
     }
 
     #[test]

@@ -1,10 +1,11 @@
 //! The interface of the online sources and their factory.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use arl_model::{CatalogEntry, MetadataRecord, OnlineKey, RemoteFile, Timestamp};
-use arl_net::{Cancelled, Clock, HttpError, WorkContext};
+use arl_net::{Cancelled, Clock, HttpError, Proceed, Request, WorkContext};
 use serde::{Deserialize, Serialize};
 
 use crate::amigaland::Amigaland;
@@ -40,6 +41,18 @@ pub trait OnlineSource: Send + Sync {
         _ctx: &dyn WorkContext,
     ) -> Result<Vec<RemoteFile>, SourceError> {
         Ok(entry.files.clone())
+    }
+    /// Writes one of the files into `into`; `progress` gets bytes done and total and can stop.
+    /// Default: from the file's address.
+    fn download(
+        &self,
+        file: &RemoteFile,
+        into: &Path,
+        progress: &dyn Fn(u64, Option<u64>) -> Proceed,
+        ctx: &dyn WorkContext,
+    ) -> Result<u64, HttpError> {
+        let request = Request::new(file.address.as_str());
+        ctx.http().download(&request, into, progress)
     }
 }
 

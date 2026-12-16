@@ -20,7 +20,7 @@ use arl_model::{
     GameId, HardFile, Media, RelPath, RemoteFile, ScanUpdate, ScannedGame, Source, SourceFailure,
     SourceId, SourceKind, SourceState, Timestamp, Variant, VariantRow, Year,
 };
-use arl_net::{Cancelled, HttpError, Proceed, Request, WorkContext};
+use arl_net::{Cancelled, HttpError, Proceed};
 use arl_observable::{List, ListChange, Notifier, Observable, ObservableVec, Prop, observable};
 use arl_online::{OnlineSource, SourceError};
 use arl_platform::{Platform, VolumeInfo};
@@ -1000,8 +1000,7 @@ impl Fetch {
                     Err(Cancelled) => Proceed::Stop,
                 }
             };
-            let request = Request::new(file.address.as_str());
-            let size = match ctx.http().download(&request, &path, &progress) {
+            let size = match self.client.download(file, &path, &progress, ctx) {
                 Ok(size) => size,
                 // Writing to the target or reading from the connection failed.
                 Err(HttpError::Io(technical)) => {
@@ -1323,6 +1322,7 @@ mod tests {
         AmigaModel, Kickstart, KickstartRom, KickstartVersion, Kind, MetadataRecord, OnlineKey,
         PartialDate, ProviderId, RomIdentity, RomRole, WhdloadPacking,
     };
+    use arl_net::WorkContext;
     use arl_observable::Subscription;
     use arl_online::{Catalog, ListState};
     use arl_platform::FakePlatform;
