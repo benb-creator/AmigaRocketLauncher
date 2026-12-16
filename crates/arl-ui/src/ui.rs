@@ -1,16 +1,18 @@
-// Stub declarations: remove this line when the bodies are written.
-#![allow(unused_variables, dead_code)]
-
 use std::rc::Rc;
+use std::thread;
+use std::time::{Duration, Instant};
 
-use arl_core::App;
+use arl_core::{App, DeviceClass, Environment, Launch, LaunchPhase};
 use arl_media::FontSet;
+use arl_media::text::FontError;
+use arl_observable::Subscriptions;
 
 use crate::anim::Animator;
+use crate::bind::{Frames, Watch};
 use crate::input::InputMapper;
 use crate::texts::Texts;
-use crate::texture::{MediaPool, TextureCache};
-use crate::{Display, Scene};
+use crate::texture::{Budget, DiskCache, MediaPool, TextureCache};
+use crate::{Action, Display, DisplayError, InputEvent, Scene};
 
 /// The UI: owns the display, the scene and the UI services; runs the main loop.
 pub struct Ui {
@@ -24,20 +26,222 @@ pub struct Ui {
     fonts: FontSet,
     input: InputMapper,
     texts: Texts,
+    frames: Frames,
+    budget: Budget,
+    /// The canvas width in units, 1440–2520; the height is 1080.
+    width: f32,
+    /// Confirm button, screen fit and motion changed.
+    settings: Watch,
+    /// Keeps `settings` informed.
+    _subscriptions: Subscriptions,
 }
 
 impl Ui {
-    pub fn new(app: Rc<App>, display: Box<dyn Display>) -> Ui {
-        todo!()
+    /// How long one pass of the loop applies worker results.
+    const PUMP_BUDGET: Duration = Duration::from_millis(4);
+
+    /// The UI on `display`, with the fonts and the thumbnail cache of `environment`. The device class comes from
+    /// the environment; the screen makes a standard device large above 1350 pixels high, small up to 720.
+    pub fn new(
+        app: Rc<App>,
+        display: Box<dyn Display>,
+        environment: &Environment,
+    ) -> Result<Ui, FontError> {
+        let fonts = FontSet::load(&environment.install.fonts())?;
+        let height = display.info().height;
+        let class = match environment.device_class() {
+            class if environment.device.device_class.is_some() => class,
+            DeviceClass::Standard if height > 1350 => DeviceClass::Large,
+            DeviceClass::Standard if height <= 720 => DeviceClass::Small,
+            class => class,
+        };
+        let budget = Budget::of(class);
+        let disk = DiskCache::new(environment.paths.cache.join("thumbs"), budget.disk);
+        let media = MediaPool::new(budget.workers, disk, fonts.clone());
+        let frames = Frames::new();
+        let settings = app.settings();
+        let watch = Watch::new(&frames);
+        let mut subscriptions = Subscriptions::default();
+        subscriptions.add(watch.on(settings.controllers.confirm_with.value().changed()));
+        subscriptions.add(watch.on(settings.screen.fit.value().changed()));
+        subscriptions.add(watch.on(settings.screen.motion.value().changed()));
+        let mut ui = Ui {
+            textures: TextureCache::new(budget.textures, &media, &frames),
+            texts: Texts::new(settings.system.language.value().get()),
+            display: Some(display),
+            scene: Scene::new(),
+            animator: Animator::new(),
+            input: InputMapper::new(),
+            settings: watch,
+            app,
+            media,
+            fonts,
+            frames,
+            budget,
+            width: 0.0,
+            _subscriptions: subscriptions,
+        };
+        ui.set_wakers();
+        ui.apply_settings();
+        Ok(ui)
     }
 
-    /// The main loop; returns when the user quits.
-    pub fn run(&mut self) {
-        todo!()
+    /// The main loop (`architecture.md` 6.1); returns when the user quits, or with the error of a display that
+    /// did not come back after a game.
+    pub fn run(&mut self) -> Result<(), DisplayError> {
+        const UPLOADS: usize = 2;
+        let mut events = Vec::new();
+        let mut actions = Vec::new();
+        loop {
+            // First, so results that arrived before the waker was set are not left waiting.
+            let worked = self.app.pump(Self::PUMP_BUDGET);
+            if let Some(launch) = self.app.launcher().current().get()
+                && launch.phase().get() == LaunchPhase::ReadyForDisplay
+            {
+                self.hand_over(&launch)?;
+            }
+            if self.settings.take() {
+                self.apply_settings();
+            }
+            let now = Instant::now();
+            self.animator.advance(now, &mut self.scene);
+            let display = self
+                .display
+                .as_deref_mut()
+                .expect("shown outside hand_over");
+            self.textures.upload(display, UPLOADS);
+            if self.scene.dirty() {
+                self.scene.draw(display);
+                display.present();
+            }
+            // A used-up budget may have left results waiting: look again without sleeping. `|` uses up a frame
+            // request in any case.
+            let wait = if worked | self.frames.take() {
+                Some(Duration::ZERO)
+            } else {
+                [self.animator.wait(now), self.input.wait(now)]
+                    .into_iter()
+                    .flatten()
+                    .min()
+            };
+            display.poll(wait, &mut events);
+            if events.contains(&InputEvent::Resized) {
+                self.fit_screen();
+            }
+            self.input.map(&events, Instant::now(), &mut actions);
+            events.clear();
+            for action in actions.drain(..) {
+                if action == Action::Quit {
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    /// Gives the display to the game and takes it back when the launch has ended. While the game runs there is
+    /// no display: only worker results wake the loop.
+    fn hand_over(&mut self, launch: &Launch) -> Result<(), DisplayError> {
+        const RETRY: Duration = Duration::from_millis(200);
+        const PATIENCE: Duration = Duration::from_secs(10);
+        let display = self.display.take().expect("shown outside hand_over");
+        let mut seed = display.release();
+        self.textures.forget_textures();
+        launch.display_released();
+        loop {
+            self.app.pump(Self::PUMP_BUDGET);
+            if matches!(launch.phase().get(), LaunchPhase::Ended(_)) {
+                break;
+            }
+            self.app.wait(None);
+        }
+        // The emulator's hold on the screen may outlast its process for a moment.
+        let deadline = Instant::now() + PATIENCE;
+        let display = loop {
+            match seed.acquire() {
+                Ok(display) => break display,
+                Err((error, back)) if Instant::now() < deadline => {
+                    log::debug!("the display is not free yet: {error}");
+                    seed = back;
+                    thread::sleep(RETRY);
+                }
+                Err((error, _)) => return Err(error),
+            }
+        };
+        self.display = Some(display);
+        self.set_wakers();
+        // The screen may have another size now; the scene is drawn again in any case.
+        self.fit_screen();
+        Ok(())
+    }
+
+    /// Worker results and finished images end a waiting `poll()`.
+    fn set_wakers(&self) {
+        if let Some(display) = &self.display {
+            self.app.set_waker(display.waker());
+            self.media.set_waker(display.waker());
+        }
+    }
+
+    /// Confirm button, motion and screen fit from the settings.
+    fn apply_settings(&mut self) {
+        let settings = self.app.settings();
+        self.input
+            .set_confirm(settings.controllers.confirm_with.value().get());
+        self.animator
+            .set_motion(settings.screen.motion.value().get());
+        self.fit_screen();
+    }
+
+    /// Scales the root to the screen (`ux.md` 1.3): 1080 units high, 1440–2520 wide, letterboxed outside that,
+    /// shrunk around the centre by the setting "Screen fit".
+    fn fit_screen(&mut self) {
+        const HEIGHT: f32 = 1080.0;
+        const NARROWEST: f32 = 1440.0;
+        const WIDEST: f32 = 2520.0;
+        let Some(display) = &self.display else {
+            return;
+        };
+        let info = display.info();
+        let (width, height) = (info.width as f32, info.height as f32);
+        let unit = (height / HEIGHT).min(width / NARROWEST);
+        self.width = (width / unit).min(WIDEST);
+        let scale = unit * (1.0 - f32::from(self.app.settings().screen.fit.value().get()) / 100.0);
+        let (left, top) = (
+            (width - self.width * scale) / 2.0,
+            (height - HEIGHT * scale) / 2.0,
+        );
+        self.input.set_screen(scale, left, top);
+        let root = self.scene.root();
+        let node = self.scene.node(root);
+        node.scale = scale;
+        node.x = left;
+        node.y = top;
+        node.width = self.width;
+        node.height = HEIGHT;
+        node.clip = true;
     }
 
     pub fn app(&self) -> &Rc<App> {
         &self.app
+    }
+
+    /// The canvas width in units (1440–2520); the height is always 1080.
+    pub fn width(&self) -> f32 {
+        self.width
+    }
+
+    /// Image sizes and limits of this device and screen; `thumb` is the grid's thumbnail.
+    pub fn budget(&self) -> Budget {
+        self.budget
+    }
+
+    /// Requests for another pass of the loop, for `Watch` and `ListWatch`.
+    pub fn frames(&self) -> &Frames {
+        &self.frames
+    }
+
+    pub fn input(&mut self) -> &mut InputMapper {
+        &mut self.input
     }
 
     pub fn scene(&mut self) -> &mut Scene {
@@ -62,5 +266,165 @@ impl Ui {
 
     pub fn texts(&self) -> &Texts {
         &self.texts
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::path::{Path, PathBuf};
+    use std::sync::mpsc;
+
+    use arl_core::{JobSpec, Lane, Task, TaskContext};
+
+    use super::*;
+    use crate::{HeadlessDisplay, HeadlessProbe};
+
+    /// A home folder for one test; removed with the value.
+    struct Home(PathBuf);
+
+    impl Home {
+        fn new(name: &str) -> Home {
+            let path = std::env::temp_dir().join(format!("arl-ui-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            Home(path)
+        }
+    }
+
+    impl Drop for Home {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A UI on a headless display of the given size.
+    fn ui(home: &Path, width: u32, height: u32, fit: u8) -> (Ui, HeadlessProbe) {
+        let environment = Environment::for_tests(home);
+        let app = App::new(environment.clone());
+        app.settings().screen.fit.set(fit);
+        let display = HeadlessDisplay::new(width, height);
+        let probe = display.probe();
+        (
+            Ui::new(app, Box::new(display), &environment).unwrap(),
+            probe,
+        )
+    }
+
+    /// Blocks its lane until the test opens the gate.
+    struct Gate(mpsc::Receiver<()>);
+
+    impl Task for Gate {
+        type Update = ();
+        type Done = ();
+        fn run(self: Box<Self>, _ctx: &TaskContext<()>) {
+            let _ = self.0.recv();
+        }
+    }
+
+    /// Waits up to five seconds for `done`.
+    fn wait_for(done: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done() {
+            if Instant::now() > deadline {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        true
+    }
+
+    #[test]
+    fn the_idle_loop_sleeps_and_a_worker_result_wakes_it() {
+        const QUIET: Duration = Duration::from_millis(300);
+        let home = Home::new("idle");
+        let (mut ui, probe) = ui(&home.0, 1920, 1080, 0);
+        let (open, gate) = mpsc::channel();
+        let done = Rc::new(Cell::new(false));
+        ui.app()
+            .jobs()
+            .start(JobSpec::internal(Lane::Cpu), Gate(gate), |_| {}, {
+                let done = done.clone();
+                move |_| done.set(true)
+            });
+        let driver = thread::spawn(move || {
+            // Start-up settles, then nothing happens.
+            thread::sleep(QUIET);
+            let idle = probe.polls();
+            thread::sleep(QUIET);
+            let still = probe.polls();
+            open.send(()).unwrap();
+            let woken = wait_for(|| probe.polls() > still);
+            thread::sleep(QUIET);
+            let settled = probe.polls();
+            thread::sleep(QUIET);
+            let quiet = probe.polls();
+            probe.add_input([InputEvent::Quit]);
+            (idle, still, woken, settled, quiet, probe)
+        });
+        ui.run().unwrap();
+        let (idle, still, woken, settled, quiet, probe) = driver.join().unwrap();
+        assert_eq!(idle, still, "the idle loop polled again");
+        assert!(woken, "the worker result did not wake the loop");
+        assert!(done.get());
+        assert!(
+            settled - still <= 3,
+            "{} polls for one result",
+            settled - still
+        );
+        assert_eq!(settled, quiet, "the loop did not go back to sleep");
+        assert_eq!(
+            probe.frames(),
+            1,
+            "nothing changed, so nothing is drawn again"
+        );
+        ui.app().shutdown();
+    }
+
+    #[test]
+    fn the_first_frame_comes_before_the_first_wait() {
+        let home = Home::new("first");
+        let (mut ui, probe) = ui(&home.0, 1280, 720, 0);
+        probe.add_input([InputEvent::Quit]);
+        ui.run().unwrap();
+        assert_eq!(probe.frames(), 1);
+        assert_eq!(probe.polls(), 1);
+        ui.app().shutdown();
+    }
+
+    #[test]
+    fn a_changed_setting_applies_in_the_next_pass() {
+        let home = Home::new("setting");
+        let (mut ui, probe) = ui(&home.0, 1920, 1080, 0);
+        ui.app().settings().screen.fit.set(5);
+        probe.add_input([InputEvent::Quit]);
+        ui.run().unwrap();
+        let root = ui.scene().root();
+        assert_eq!(ui.scene().get(root).unwrap().scale, 0.95);
+        ui.app().shutdown();
+    }
+
+    #[test]
+    fn the_canvas_fits_the_screen() {
+        let home = Home::new("fit");
+        // Screen, fit, then canvas width in units, scale, left and top in pixels.
+        let cases = [
+            ((1920, 1080), 0, (1920.0, 1.0, 0.0, 0.0)),
+            ((1280, 720), 0, (1920.0, 2.0 / 3.0, 0.0, 0.0)),
+            ((1024, 768), 0, (1440.0, 768.0 / 1080.0, 0.0, 0.0)),
+            ((2560, 1080), 0, (2520.0, 1.0, 20.0, 0.0)),
+            ((1280, 1024), 0, (1440.0, 1280.0 / 1440.0, 0.0, 32.0)),
+            ((1920, 1080), 4, (1920.0, 0.96, 38.4, 21.6)),
+        ];
+        for ((width, height), fit, (units, scale, x, y)) in cases {
+            let (mut ui, _probe) = ui(&home.0, width, height, fit);
+            assert_eq!(ui.width(), units, "{width}×{height}");
+            let root = ui.scene().root();
+            let node = ui.scene().get(root).unwrap();
+            let close = |a: f32, b: f32| (a - b).abs() < 0.01;
+            assert!(close(node.scale, scale), "{width}×{height}: {}", node.scale);
+            assert!(close(node.x, x) && close(node.y, y), "{width}×{height}");
+            assert!(node.clip);
+            ui.app().shutdown();
+        }
     }
 }

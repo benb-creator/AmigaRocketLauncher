@@ -1,5 +1,132 @@
-//! `arl`: the launcher with its UI, and the subcommands `scan`, `list`, `play` without UI (task T27).
+//! `arl`: the launcher with its UI, and the subcommands `scan`, `list`, `play` without UI.
 
-fn main() {
-    todo!()
+mod arguments;
+mod cli;
+mod device;
+mod logger;
+
+use std::env;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::rc::Rc;
+
+use arl_core::{App, Arguments, DisplayBackend, Environment};
+#[cfg(feature = "sdl3")]
+use arl_display_sdl3::{Sdl3Display, Sdl3Options};
+use arl_ui::{Display, DisplayError, Ui};
+
+use crate::arguments::{Command, CommandLine};
+use crate::cli::Cli;
+use crate::device::DeviceFile;
+use crate::logger::Logger;
+
+fn main() -> ExitCode {
+    const USAGE: u8 = 2;
+    let line = match CommandLine::parse(env::args_os().skip(1), env::var_os("ARL_HOME")) {
+        Ok(line) => line,
+        Err(error) => {
+            eprintln!("arl: {error} (arl --help lists commands and options)");
+            return ExitCode::from(USAGE);
+        }
+    };
+    match line.command {
+        Command::Help => print!("{}", CommandLine::HELP),
+        Command::Version => println!("arl {}", env!("CARGO_PKG_VERSION")),
+        ref command => return Program::start(&line).run(command),
+    }
+    ExitCode::SUCCESS
+}
+
+/// One run of the launcher or of a subcommand: the logger, the environment and the `App`.
+struct Program {
+    app: Rc<App>,
+    environment: Environment,
+}
+
+impl Program {
+    /// Installs logger and panic hook, reads `device.json`, finds the install and the folders, starts the `App`.
+    fn start(line: &CommandLine) -> Program {
+        let logger = Logger::new(line.verbose).install();
+        logger.catch_panics();
+        let program = env::current_exe().unwrap_or_default();
+        let arguments = Arguments {
+            home: line.home.clone(),
+            install: env::var_os("ARL_INSTALL")
+                .filter(|root| !root.is_empty())
+                .map(PathBuf::from),
+            device: DeviceFile::next_to(&program).read(),
+        };
+        let environment = Environment::native(&arguments);
+        logger.set_folder(&environment.paths.log);
+        log::info!(
+            "arl {}: install {}, data {}",
+            env!("CARGO_PKG_VERSION"),
+            environment.install.root.display(),
+            environment.paths.data.display()
+        );
+        Program {
+            app: App::new(environment.clone()),
+            environment,
+        }
+    }
+
+    fn run(self, command: &Command) -> ExitCode {
+        let code = match command {
+            Command::Scan => Cli::new(self.app.clone()).scan(),
+            Command::List => Cli::new(self.app.clone()).list(),
+            Command::Play(game) => Cli::new(self.app.clone()).play(game),
+            _ => self.launcher(),
+        };
+        self.app.shutdown();
+        log::logger().flush();
+        code
+    }
+
+    /// The launcher with its UI.
+    fn launcher(&self) -> ExitCode {
+        let display = match self.open_display() {
+            Ok(display) => display,
+            Err(error) => {
+                log::error!("no display: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        let mut ui = match Ui::new(self.app.clone(), display, &self.environment) {
+            Ok(ui) => ui,
+            Err(error) => {
+                log::error!("the fonts cannot be loaded: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        match ui.run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                log::error!("the display did not come back after the game: {error}");
+                ExitCode::FAILURE
+            }
+        }
+    }
+
+    /// The display backend that the device profile names, SDL3 if it names none.
+    fn open_display(&self) -> Result<Box<dyn Display>, DisplayError> {
+        let device = &self.environment.device;
+        match device.display.unwrap_or(DisplayBackend::Sdl3) {
+            #[cfg(feature = "sdl3")]
+            DisplayBackend::Sdl3 => {
+                let options = Sdl3Options {
+                    title: "Amiga Rocket Launcher".into(),
+                    fullscreen: device.kiosk || self.app.settings().screen.fullscreen.value().get(),
+                    // SDL's database, then the user's file, whose entries win.
+                    mappings: vec![
+                        self.environment.install.gamepad_mappings(),
+                        self.environment.paths.config.join("gamecontrollerdb.txt"),
+                    ],
+                };
+                Ok(Box::new(Sdl3Display::open(options)?))
+            }
+            backend => Err(DisplayError::Unavailable(format!(
+                "this build has no {backend:?} display"
+            ))),
+        }
+    }
 }

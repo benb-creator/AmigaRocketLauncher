@@ -29,9 +29,12 @@ version = "0.1.0"
 dependencies = [
  "arl-core",
  "arl-display-sdl3",
+ "arl-model",
+ "arl-observable",
  "arl-ui",
  "log",
  "serde_json",
+ "thiserror",
 ]
 
 [[package]]

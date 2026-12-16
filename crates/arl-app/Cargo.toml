@@ -15,11 +15,14 @@ default = ["sdl3"]
 sdl3 = ["dep:arl-display-sdl3"]
 
 [dependencies]
+arl-observable.workspace = true
+arl-model.workspace = true
 arl-core.workspace = true
 arl-ui.workspace = true
 arl-display-sdl3 = { workspace = true, optional = true }
 log.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true
