@@ -27,7 +27,7 @@ pub use context::{
 pub use downloads::{Download, DownloadChange, Downloads};
 pub use install::Install;
 pub use jobs::{
-    Db, Job, JobChange, JobEnd, JobFailure, JobId, JobKind, JobSpec, JobState, JobSubject,
+    Db, Feed, Job, JobChange, JobEnd, JobFailure, JobId, JobKind, JobSpec, JobState, JobSubject,
     JobSummary, Jobs, Lane, Priority, Progress, Task, TaskContext, WaitReason,
 };
 pub use launch::{Hints, Launch, LaunchCheck, LaunchOutcome, LaunchPhase, Launcher, Step};
@@ -40,8 +40,8 @@ pub use roms::Roms;
 pub use session::Session;
 pub use settings::{
     AnySetting, ConfirmButton, ControllerSettings, EmulationSettings, LibrarySettings,
-    ListUpdates, Motion, OnlineSettings, Picture, ScreenSettings, Setting, SettingText, Settings,
-    SystemSettings,
+    ListUpdates, Motion, OnlineSettings, Picture, ScreenSettings, Setting, SettingText,
+    SettingValue, Settings, SystemSettings,
 };
 pub use sources::{EjectRefusal, Sources};
 pub use stick_prep::{PrepObstacle, PrepPlan, PrepResult, StickPrep};

@@ -1,15 +1,13 @@
-// Stub declarations: remove this line when the bodies are written.
-#![allow(unused_variables, dead_code)]
-
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use arl_emulator::Emulator;
+use arl_emulator::{Amiberry, Emulator, FakeEmulator};
 use arl_model::{Library, RomSet};
-use arl_net::{Clock, Http};
+use arl_net::{Cached, Clock, FakeClock, Http, RateLimited, ReplayHttp, SystemClock, UreqHttp};
 use arl_observable::Turn;
-use arl_platform::{AppPaths, Platform};
+use arl_platform::{AppPaths, FakePlatform, Platform, Platforms};
 use serde::{Deserialize, Serialize};
 
 use crate::{Db, Install, Jobs, Notices, Settings};
@@ -29,12 +27,85 @@ pub struct Environment {
 
 impl Environment {
     pub fn native(arguments: &Arguments) -> Environment {
-        todo!()
+        let platform = Platforms::native();
+        let program = std::env::current_exe().unwrap_or_default();
+        let portable = AppPaths::portable_home(arguments.home.as_deref(), &program);
+        let paths = platform.paths(portable.as_deref());
+        let install = Install::locate(arguments.install.as_deref());
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
+        let rate_limited = RateLimited::new(UreqHttp::new(), clock.clone(), |host, wait| {
+            log::debug!("{host} is asked again in {} ms", wait.as_millis())
+        });
+        let http = Arc::new(Cached::new(rate_limited, paths.cache.join("http")));
+        let emulator_program = arguments
+            .device
+            .emulator_command
+            .clone()
+            .unwrap_or_else(|| {
+                let bundled = install
+                    .root
+                    .join("emulator")
+                    .join(format!("amiberry{}", std::env::consts::EXE_SUFFIX));
+                // Without a bundled one, Amiberry is looked for on the search path.
+                if bundled.is_file() {
+                    bundled
+                } else {
+                    PathBuf::from("amiberry")
+                }
+            });
+        let emulator = Arc::new(Amiberry::new(emulator_program, paths.data.join("amiberry")));
+        let database = match fs::create_dir_all(&paths.data) {
+            Ok(()) => DatabasePlace::File(paths.data.join("library.sqlite")),
+            Err(error) => {
+                log::warn!(
+                    "{} is not writable ({error}); the database goes on a stick",
+                    paths.data.display()
+                );
+                DatabasePlace::FirstWritableStick
+            }
+        };
+        Environment {
+            platform,
+            paths,
+            install,
+            http,
+            emulator,
+            clock,
+            database,
+            device: arguments.device.clone(),
+        }
     }
 
-    /// `FakePlatform`, `ReplayHttp`, `FakeEmulator`, an in-memory database, all folders under `home`.
+    /// `FakePlatform`, `ReplayHttp` with the answers in `<home>/http`, `FakeEmulator`, a `FakeClock`, an
+    /// in-memory database, all folders under `home`; the install is the repository with `assets/` as data.
     pub fn for_tests(home: &Path) -> Environment {
-        todo!()
+        let platform = Arc::new(FakePlatform::new(home));
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        Environment {
+            paths: platform.paths(Some(home)),
+            platform,
+            install: Install {
+                data: repository.join("assets"),
+                root: repository,
+            },
+            http: Arc::new(ReplayHttp::new(home.join("http"))),
+            emulator: Arc::new(FakeEmulator::new()),
+            // 2026-01-01.
+            clock: Arc::new(FakeClock::new(1_767_225_600)),
+            database: DatabasePlace::Memory,
+            device: DeviceProfile::default(),
+        }
+    }
+
+    /// From the device profile, else by memory: small below 1.5 GB. Large depends on the screen; the UI decides it.
+    pub fn device_class(&self) -> DeviceClass {
+        const SMALL_BELOW_MB: u32 = 1536;
+        self.device
+            .device_class
+            .unwrap_or_else(|| match self.platform.memory_mb() {
+                memory if memory > 0 && memory < SMALL_BELOW_MB => DeviceClass::Small,
+                _ => DeviceClass::Standard,
+            })
     }
 }
 
@@ -111,4 +182,95 @@ pub struct Context {
     pub roms: Rc<RomSet>,
     pub db: Db,
     pub environment: Environment,
+}
+
+impl Context {
+    /// The shared parts with the stored settings; the database is not open yet.
+    pub fn new(environment: Environment) -> Context {
+        let turn = Turn::new();
+        let jobs = Jobs::new(&environment);
+        Context {
+            settings: Settings::open(&environment.paths, &turn, &jobs),
+            library: Library::new(&turn),
+            notices: Notices::new(),
+            roms: RomSet::new(),
+            db: Db::new(&jobs),
+            jobs,
+            turn,
+            environment,
+        }
+    }
+}
+
+/// A folder for one test under the system's temporary folder; removed with the value.
+#[cfg(test)]
+pub(crate) struct TestHome(PathBuf);
+
+#[cfg(test)]
+impl TestHome {
+    pub(crate) fn new(name: &str) -> TestHome {
+        let path = std::env::temp_dir().join(format!("arl-core-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("the test folder can be created");
+        TestHome(path)
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestHome {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_environment_keeps_everything_under_home() {
+        let home = Path::new("/nowhere/arl");
+        let environment = Environment::for_tests(home);
+        let paths = &environment.paths;
+        for folder in [&paths.config, &paths.data, &paths.cache, &paths.log] {
+            assert!(folder.starts_with(home));
+        }
+        assert_eq!(environment.database, DatabasePlace::Memory);
+        assert!(environment.install.data.join("fonts").is_dir());
+    }
+
+    #[test]
+    fn device_class_comes_from_the_profile_or_the_memory() {
+        let platform = Arc::new(FakePlatform::new(Path::new("/nowhere")));
+        let mut environment = Environment {
+            platform: platform.clone(),
+            ..Environment::for_tests(Path::new("/nowhere"))
+        };
+        assert_eq!(environment.device_class(), DeviceClass::Standard);
+        platform.set_memory_mb(1024);
+        assert_eq!(environment.device_class(), DeviceClass::Small);
+        platform.set_memory_mb(0);
+        assert_eq!(environment.device_class(), DeviceClass::Standard);
+        environment.device.device_class = Some(DeviceClass::Large);
+        assert_eq!(environment.device_class(), DeviceClass::Large);
+    }
+
+    #[test]
+    fn context_starts_with_the_stored_settings() {
+        let home = TestHome::new("context");
+        let environment = Environment::for_tests(home.path());
+        fs::create_dir_all(&environment.paths.config).unwrap();
+        fs::write(
+            environment.paths.config.join("settings.json"),
+            r#"{"format": 1, "settings": {"screen.sounds": "off"}}"#,
+        )
+        .unwrap();
+        let context = Context::new(environment);
+        assert!(!context.settings.screen.sounds.value().get());
+        assert!(context.settings.screen.hints.value().get());
+    }
 }
