@@ -1,4 +1,4 @@
-/* The commands without graphics: "arl version", and none while the UI is not built. */
+/* The commands without graphics: "arl version" and "arl list". */
 #ifndef ARL_CLI_H
 #define ARL_CLI_H
 

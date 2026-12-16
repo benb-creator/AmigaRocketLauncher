@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The hook in Amiberry (task B02, thea1200-frontend.md 4): install and uninstall change
-# S:User-Startup as they should, and the Workbench boot starts arl through the hook.
+# The hook in Amiberry (tasks B02, B03; thea1200-frontend.md 4): install and uninstall change
+# S:User-Startup as they should, the Workbench boot starts arl through the hook, and "arl list"
+# reads the sample catalog on the stick.
 # Usage: tests/e2e/hook.sh [folder for the screenshot]. The screenshot shows the user's
 # Workbench: keep it local.
 set -euo pipefail
@@ -13,8 +14,9 @@ trap 'rm -rf "$stick"' EXIT
 
 mkdir "$stick/e2e"
 cp -r "$amiga/dist/ARL" "$stick/ARL"
-# On this stick the hook runs "arl version" into a file, instead of the UI.
-sed -i 's|^DH2:ARL/arl$|DH2:ARL/arl >DH2:e2e/version.txt version|' "$stick/ARL/start"
+cp -r "$amiga/tests/fixtures/catalog" "$stick/ARL/catalog"
+# On this stick the hook runs "arl list" and "arl version" into files, instead of the UI.
+sed -i 's|^DH2:ARL/arl$|DH2:ARL/arl >DH2:e2e/list.txt list\nDH2:ARL/arl >DH2:e2e/version.txt version|' "$stick/ARL/start"
 grep -q 'e2e/version.txt' "$stick/ARL/start"
 cat >"$stick/e2e/prep" <<'PREP'
 Delete >NIL: S:User-Startup S:User-Startup.pre-arl S:User-Startup.with-arl
@@ -44,6 +46,7 @@ check() {
 e=$stick/e2e
 block=$'\n;ARL begin\nIf EXISTS DH2:ARL/start\n  Execute DH2:ARL/start\nEndIf\n;ARL end\n'
 check "the hook started arl version" 'grep -q "Amiga Rocket Launcher" "$e/version.txt"'
+check "arl list read the stick's catalog" 'grep -aq "Can.t start on THEA1200: game list (1)" "$e/list.txt" && grep -aq "B.rje" "$e/list.txt"'
 check "install adds the block to a new S:User-Startup" 'printf %s "$block" | cmp -s - "$e/installed-new"'
 check "uninstall leaves the new S:User-Startup empty" '[ -f "$e/uninstalled-new" ] && [ ! -s "$e/uninstalled-new" ]'
 check "install appends the block to the user's file, once" 'printf %s "$block" | cat "$e/before" - | cmp -s - "$e/installed"'
