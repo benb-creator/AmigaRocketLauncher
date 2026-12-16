@@ -12,7 +12,6 @@ arl-model.workspace = true
 arl-formats.workspace = true
 arl-net.workspace = true
 arl-online.workspace = true
-arl-metadata.workspace = true
 arl-store.workspace = true
 arl-emulator.workspace = true
 arl-platform.workspace = true

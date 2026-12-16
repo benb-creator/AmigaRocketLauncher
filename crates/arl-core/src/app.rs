@@ -1,17 +1,19 @@
 use std::cell::{OnceCell, RefCell};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use arl_model::{Browser, Library};
-use arl_observable::{Subscriptions, Value};
+use arl_observable::{List, ListChange, Subscriptions, Value};
 use arl_platform::{Capabilities, PlatformError, PowerAction};
 use arl_store::StoreError;
 
 use crate::{
-    Context, DatabasePlace, Downloads, Environment, Jobs, Launcher, Metadata, Notice, NoticeKind,
-    Notices, Online, Prompt, PromptChoice, PromptKind, Roms, Session, Settings, Sources, StickPrep,
+    Context, DatabasePlace, Downloads, Environment, JobFailure, JobKind, JobState, JobSubject,
+    Jobs, Launcher, Metadata, Notice, NoticeKind, Notices, Online, Prompt, PromptChoice,
+    PromptKind, Roms, Session, Settings, Sources, StickPrep, WhdloadFailure, WhdloadState,
 };
 
 /// The one entrance to the logic. A UI calls `pump()` once per turn, reads observable objects and calls methods.
@@ -53,6 +55,8 @@ impl App {
             subscriptions: RefCell::new(Subscriptions::default()),
             context,
         });
+        app.downloads.set_services(&app.sources, &app.online);
+        app.follow_jobs();
         match app.context.environment.database.clone() {
             DatabasePlace::File(file) => app.open_database(Some(file)),
             DatabasePlace::Memory => app.open_database(None),
@@ -152,14 +156,75 @@ impl App {
         }
     }
 
+    /// The known games of the local sources, then those of the online sources.
     fn load_library(self: &Rc<Self>) {
         self.startup.set(Startup::LoadingLibrary);
         let this = Rc::downgrade(self);
         self.sources.load(move || {
-            if let Some(app) = this.upgrade() {
-                app.startup.set(Startup::Ready);
-            }
+            let Some(app) = this.upgrade() else {
+                return;
+            };
+            let this = Rc::downgrade(&app);
+            app.online.load(move || {
+                if let Some(app) = this.upgrade() {
+                    app.startup.set(Startup::Ready);
+                }
+            });
         });
+    }
+
+    /// Follows the jobs that end: network jobs tell whether the network answers, and a prepared
+    /// stick is scanned again.
+    fn follow_jobs(self: &Rc<Self>) {
+        let this = Rc::downgrade(self);
+        // The subjects (hosts, as far as jobs tell) that did not answer since the last answer.
+        let unreachable = RefCell::new(HashSet::new());
+        let subscription = self
+            .context
+            .jobs
+            .history()
+            .changed()
+            .subscribe(move |change| {
+                let (ListChange::Inserted { item: job, .. }, Some(app)) = (change, this.upgrade())
+                else {
+                    return;
+                };
+                let network = matches!(
+                    job.kind(),
+                    JobKind::OnlineList | JobKind::WhdloadFetch | JobKind::Download
+                );
+                match (job.kind(), job.state(), job.subject()) {
+                    (JobKind::StickPrep, _, JobSubject::Source(id)) => {
+                        let sources = app.sources.list().snapshot();
+                        if let Some(source) = sources.iter().find(|source| source.id() == id) {
+                            app.sources.rescan(source);
+                        }
+                    }
+                    (_, JobState::Failed(JobFailure::Offline), subject) if network => {
+                        let mut hosts = unreachable.borrow_mut();
+                        hosts.insert(subject.clone());
+                        if hosts.len() >= 2 {
+                            app.network.set(Network::Offline);
+                        }
+                    }
+                    // A list that is not one is an answer too.
+                    (JobKind::OnlineList, JobState::Failed(JobFailure::Failed(_)), _)
+                    | (_, JobState::Done, _)
+                        if network =>
+                    {
+                        unreachable.borrow_mut().clear();
+                        app.network.set(Network::Online);
+                        // WHDLoad that could not be fetched for lack of network is fetched now.
+                        let launcher = &app.launcher;
+                        if launcher.whdload().get() == WhdloadState::Failed(WhdloadFailure::Offline)
+                        {
+                            launcher.fetch_whdload();
+                        }
+                    }
+                    _ => {}
+                }
+            });
+        self.subscriptions.borrow_mut().add(subscription);
     }
 
     pub fn startup(&self) -> &Value<Startup> {
@@ -266,16 +331,54 @@ pub enum Network {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::time::Instant;
 
-    use arl_model::{BrowserState, EntryId, Language, SourceId, StickId, TitleKey};
-    use arl_observable::List;
+    use arl_emulator::FakeEmulator;
+    use arl_model::{
+        BrowserState, EntryId, Language, OnlineKey, SourceId, SourceKind, SourceState, StickId,
+        TitleKey,
+    };
     use arl_platform::FakePlatform;
 
     use super::*;
-    use crate::Motion;
     use crate::context::TestHome;
+    use crate::{JobSpec, Lane, Motion, Priority, Task, TaskContext};
+
+    /// A job that ends at once, failed for lack of network or done.
+    struct Ending(bool);
+
+    impl Task for Ending {
+        type Update = ();
+        type Done = bool;
+
+        fn run(self: Box<Self>, _ctx: &TaskContext<()>) -> bool {
+            self.0
+        }
+
+        fn failure(done: &bool) -> Option<JobFailure> {
+            (!done).then_some(JobFailure::Offline)
+        }
+    }
+
+    /// Runs a visible job of that kind and subject to its end.
+    fn end_job(app: &App, kind: JobKind, subject: JobSubject, answered: bool) {
+        let spec = JobSpec {
+            kind,
+            subject,
+            lane: Lane::Cpu,
+            priority: Priority::Normal,
+            visible: true,
+            can_pause: false,
+            can_cancel: false,
+        };
+        let ended = Rc::new(Cell::new(false));
+        app.jobs().start(spec, Ending(answered), |_| {}, {
+            let ended = ended.clone();
+            move |_| ended.set(true)
+        });
+        pump_until(app, || ended.get());
+    }
 
     /// Pumps until `done` holds; fails after five seconds.
     fn pump_until(app: &App, done: impl Fn() -> bool) {
@@ -411,6 +514,71 @@ mod tests {
         app.power(PowerAction::Restart).unwrap();
         assert_eq!(platform.web_addresses(), ["https://www.amigaforever.com/"]);
         assert_eq!(platform.power_actions(), [PowerAction::Restart]);
+        app.shutdown();
+    }
+
+    #[test]
+    fn list_results_tell_whether_the_network_answers() {
+        let home = TestHome::new("network");
+        let emulator = Arc::new(FakeEmulator::new());
+        emulator.set_whdload(WhdloadState::Missing);
+        emulator.set_fetch(Err(WhdloadFailure::Offline));
+        let app = App::new(Environment {
+            emulator: emulator.clone(),
+            ..Environment::for_tests(home.path())
+        });
+        pump_until(&app, || app.startup().get() == Startup::Ready);
+        let list = |key: &str| JobSubject::Source(SourceId::Online(OnlineKey(key.into())));
+
+        // One host that does not answer may be down; two mean no network.
+        end_job(&app, JobKind::OnlineList, list("aminet"), false);
+        end_job(&app, JobKind::OnlineList, list("aminet"), false);
+        assert_eq!(app.network().get(), Network::Online);
+        app.launcher().fetch_whdload();
+        let whdload = || app.launcher().whdload().get();
+        pump_until(&app, || {
+            whdload() == WhdloadState::Failed(WhdloadFailure::Offline)
+        });
+        assert_eq!(app.network().get(), Network::Offline);
+
+        // Any answer means the network is back; WHDLoad is fetched again.
+        emulator.set_fetch(Ok(()));
+        end_job(&app, JobKind::OnlineList, list("aminet"), true);
+        assert_eq!(app.network().get(), Network::Online);
+        pump_until(&app, || whdload() == WhdloadState::Ready);
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_prepared_stick_is_scanned_again() {
+        let home = TestHome::new("prepared");
+        let platform = Arc::new(FakePlatform::new(home.path()));
+        let mount = home.path().join("stick");
+        std::fs::create_dir_all(&mount).unwrap();
+        platform.set_volumes(vec![FakePlatform::stick(&mount, "THEA")]);
+        let app = App::new(Environment {
+            platform,
+            ..Environment::for_tests(home.path())
+        });
+        let stick = || {
+            let sources = app.sources().list().snapshot();
+            sources
+                .into_iter()
+                .find(|source| *source.kind() == SourceKind::Stick)
+        };
+        pump_until(&app, || {
+            stick().is_some_and(|stick| stick.state() == SourceState::Ready)
+        });
+        let scans = || {
+            let jobs = app.jobs().history().snapshot();
+            jobs.iter()
+                .filter(|job| *job.kind() == JobKind::Scan)
+                .count()
+        };
+        let before = scans();
+        let subject = JobSubject::Source(stick().unwrap().id().clone());
+        end_job(&app, JobKind::StickPrep, subject, true);
+        pump_until(&app, || scans() > before);
         app.shutdown();
     }
 
