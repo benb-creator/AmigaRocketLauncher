@@ -17,6 +17,7 @@ Decisions by the user, and defaults that the user has not objected to. Design an
 - **"Started from Amiga Workbench"** (default): a Workbench icon inside the emulated Amiga that quits the emulator and returns to ARL on the host (Amiberry's `host-quit`). ARL itself is a host program, not an Amiga program.
 
 - **Desktop starts as a window; kiosk only on request** (user, 2026-12-16). On a desktop ARL opens a window (1280×720, smaller if the screen is) and goes full screen by the Settings switch (applied at once) or `--fullscreen`. F11 stays unbound: it is Amiberry's quit key. Kiosk behaviour (full screen, mounting and ejecting sticks, shut down and restart, scanning every stick) only with `ARL_KIOSK=1`, as `arl-kiosk@.service` sets it; a console login no longer makes a kiosk. A device profile with `"kiosk": true` starts full screen.
+- **No "This device"** (user, 2026-12-16). Local games are in the user's game folders (`library.device_folders`), shown by the folder's name ("Amiga games"), several as "Your folders"; Settings and the details page show the paths, with `~` for home. A kiosk starts with the visible `~/Amiga games`; a desktop starts with no folder and the first start asks. Downloads go into the first folder; without folders the user is asked for a stick.
 
 ## Sources
 

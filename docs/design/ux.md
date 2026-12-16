@@ -156,7 +156,7 @@ Left panel, 520 wide, full height, over a 60 % scrim. Rows 56 high. The current 
 | Favourites | games marked with the star | – |
 | Recently added | new on sticks and downloads, newest first | – |
 | Genres | genre tiles (15 main genres, see `metadata.md` 3.3) | genre › sub-genre › third level under large sub-genres. A game is listed under its primary genre only |
-| Folders | one tile per source: This device, each USB stick, each online source | source › folder › sub-folder … |
+| Folders | one tile per source: your game folders (by folder name, "Your folders" for several), each USB stick, each online source | source › folder › sub-folder … |
 | Years | decade tiles | decade › year |
 | Publishers | publisher tiles, A–Z | – |
 | Players | 1 player, 2 players together, 2 players in turns, 3 and more | – |
@@ -176,7 +176,7 @@ Right panel, 600 wide. Changes apply at once; the grid behind updates after 150 
 | Show | Local \| Local + Online | Same switch as in the top bar |
 | Sort | Sort by | Title A–Z (default), Title Z–A, Year oldest first, Year newest first, Best rated, Recently added, Recently played, Most played. Remembered per tree |
 | | Jump to… | Opens the index (see below) as a list; the way to jump without L/R |
-| Filter | Sources | Tick list: This device, each USB stick (by label), then each online source; with counts and state ("scanning…", "offline"). Online sources are greyed while the switch is on Local |
+| Filter | Sources | Tick list: your game folders (by folder name, "Your folders" for several), each USB stick (by label), then each online source; with counts and state ("scanning…", "offline"). Online sources are greyed while the switch is on Local |
 | | Genre | Tick list, nested like the genre tree; matches primary and secondary genres of a game |
 | | Year | Decades as tick rows plus "From" / "To" |
 | | Players, Amiga model, Controls, Rating (3+, 4+ stars) | Tick lists |
@@ -243,7 +243,7 @@ Sub-screens:
 1. A on an online tile opens Details (never downloads directly: Details shows size, source, licence note and target stick first).
 2. **Download and play** (first focus). The button keeps its place and shows the phase: `Downloading · 42 %` with a 6-high amber bar along its bottom edge → `Unpacking …` → `Play`, then the game starts by itself. Below the row: `510 KB of 1.2 MB · from Amigaland · to GAMES-1`. A second button "Cancel" appears while it runs.
 3. Leaving Details does not stop the download. The tile shows a progress ring, the top bar the activity. When it finishes away from Details, the game does not start; a toast says "Nebula Run is ready" and the tile loses its badge.
-4. **Target:** the stick set under Settings › Library › Save downloads to (default: first writable stick, else this device). With several writable sticks and no choice made yet, a dialog asks once.
+4. **Target:** the stick set under Settings › Library › Save downloads to (default: first writable stick, else the first of your game folders). With several writable sticks and no choice made yet, a dialog asks once.
 5. **Failure:** the button becomes "Retry download" (label in `error`), with the reason below in plain words: no internet / the source does not answer / the file is no longer there / the stick is full (needs x MB, y MB free) / the stick was removed / the file is damaged / the stick is read-only. "Details" shows the technical message. Partial files are removed. The tile gets a red badge until retried or dismissed (Menu › Remove failed download).
 
 ### 2.7 Launching and returning – `launch.svg`
@@ -287,11 +287,13 @@ Full screen: sections left (rows 56), options right. No accounts, logins or keys
 
 | Card | States |
 |---|---|
-| Amiga ROMs | Found: "Kickstart 1.3 and 3.1 found on GAMES-1" (or "on this device", e.g. on THEA1200) · Missing: "No Kickstart ROM found" + [Get ROMs] (2.11) |
+| Amiga ROMs | Found: "Kickstart 1.3 and 3.1 found on GAMES-1" (or "in Kickstarts", the folder of ROMs found outside sticks) · Missing: "No Kickstart ROM found" + [Get ROMs] (2.11) |
 | Games on your drives | Per drive: name, games found so far, scan progress · None: "Insert a USB stick with Amiga games" |
 | Online games | Toggle, off by default, with the source names |
 
 [Start browsing] is focused and always enabled: "You can browse now. ROMs are needed to play."
+
+Local folders are never called "this device": one game folder is shown by its name ("Amiga games"), several as "Your folders"; Settings and the details page show their paths, with `~` for the home folder.
 
 **Empty states** fill the grid area: icon 96, headline (display-l), one sentence (body, `text-dim`), buttons.
 
@@ -309,7 +311,7 @@ Full screen: sections left (rows 56), options right. No accounts, logins or keys
 Dialog (1200 wide) when Play is chosen without a suitable ROM, and from [Get ROMs].
 
 - Title: "This game needs a Kickstart ROM".
-- Text, no ROM at all: "Amiga games need the Amiga system software (a Kickstart ROM). None was found on this device or on your USB sticks." Text, wrong version only: "This game needs Kickstart 3.1 (A1200). Only Kickstart 1.3 was found."
+- Text, no ROM at all: "Amiga games need the Amiga system software (a Kickstart ROM). None was found in your folders or on your USB sticks." Text, wrong version only: "This game needs Kickstart 3.1 (A1200). Only Kickstart 1.3 was found."
 - Steps: 1 Buy Amiga Forever (Plus Edition): amigaforever.com · 2 Copy the ROM files to a USB stick, folder `Kickstarts` · 3 Insert the stick and choose Check again.
 - Line in `text-dim`: "Needed: Kickstart 1.3 (A500). Found: none."
 - Right: QR code of the shop address, "Scan to open the shop".
@@ -456,7 +458,7 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 - Network state: online / offline.
 
 **Sources** (observable list)
-- Per source: id, kind (this device, USB stick, online), name (stick label), state (connected, scanning with progress, ready, offline, error with reason), writable, free space, number of games, ticked by the user, is download target. Online sources also: licence note, age of the list, on/off.
+- Per source: id, kind (your game folders, USB stick, online), name (stick label), state (connected, scanning with progress, ready, offline, error with reason), writable, free space, number of games, ticked by the user, is download target. Online sources also: licence note, age of the list, on/off.
 - Events: source added, source removed, ROMs found on a source.
 - Commands: tick / untick, eject (result: done or busy with reason), rescan, set download target.
 - The switch Local / Local + Online as a settable value, and whether the user has confirmed online games once.
@@ -554,7 +556,7 @@ Not verified: the files were checked for layout only with a simplified raster re
 | `category.svg` | Library inside Genres › Shooter: "All" tile, sub-category tiles (one focused), then games; two filters active |
 | `browse-panel.svg` | Browse-by panel over the Library |
 | `view-panel.svg` | View panel: switch, sort, jump, filters with active values |
-| `view-sources.svg` | View › Sources: this device, USB sticks, online sources |
+| `view-sources.svg` | View › Sources: your game folders, USB sticks, online sources |
 | `details.svg` | Details of a local game, first view |
 | `search.svg` | Search with on-screen keyboard, local and online results |
 | `launch.svg` | Launch screen with the one-time WHDLoad fetch and the hints |

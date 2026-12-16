@@ -276,7 +276,8 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The defaults; a kiosk (`ARL_KIOSK`) starts full screen, a desktop in a window.
+    /// The defaults; a kiosk (`ARL_KIOSK`) starts full screen with `~/Amiga games`, a desktop in a
+    /// window without game folders (the first start asks for them).
     pub fn new(paths: &AppPaths, kiosk: bool) -> Settings {
         let on_off = vec![true, false];
         Settings {
@@ -290,7 +291,10 @@ impl Settings {
                 fetch_new: Setting::new("library.fetch_new", true, on_off.clone()),
                 device_folders: Setting::new(
                     "library.device_folders",
-                    Arc::from([paths.data.join("games")]),
+                    match kiosk {
+                        true => Arc::from([paths.games.clone()]),
+                        false => Arc::from([]),
+                    },
                     Vec::new(),
                 ),
             },
@@ -449,7 +453,7 @@ pub struct LibrarySettings {
     pub titles_under_covers: Setting<bool>,
     /// Fetch game info for new games.
     pub fetch_new: Setting<bool>,
-    /// The folders of "This device".
+    /// The user's game folders: the device source (`SourceId::Device`); downloads go into the first.
     pub device_folders: Setting<Arc<[PathBuf]>>,
 }
 

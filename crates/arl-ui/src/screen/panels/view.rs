@@ -370,7 +370,7 @@ impl ViewPanel {
         let sources = self.app.library().sources().snapshot();
         let line = |source: &Rc<Source>| {
             let name = match source.kind() {
-                SourceKind::Device => texts.get(Word::ThisDevice).to_string(),
+                SourceKind::Device => texts.source(source),
                 SourceKind::Stick => texts.fill(Word::UsbNamed, &[&source.name()]),
                 SourceKind::Online => source.name().to_string(),
             };

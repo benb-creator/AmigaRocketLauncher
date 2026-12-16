@@ -175,7 +175,7 @@ mod tests {
         db.write(|db| {
             db.set_source(&SourceRow {
                 id: SourceId::Device,
-                name: "This device".into(),
+                name: "Amiga games".into(),
                 serial: None,
                 last_seen: Timestamp(1),
                 ticked: true,

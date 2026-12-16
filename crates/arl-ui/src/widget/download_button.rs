@@ -12,7 +12,7 @@ use arl_media::Colour;
 use arl_media::text::Fit;
 use arl_model::{
     Availability, DownloadFailure, DownloadPhase, Entry, Game, GameChange, Source, SourceId,
-    SourceKind, Variant,
+    Variant,
 };
 use arl_observable::{List, Observable, Subscriptions};
 
@@ -139,14 +139,6 @@ impl<'a> DownloadWords<'a> {
                 )
             }
             _ => None,
-        }
-    }
-
-    /// The name of a source that can hold downloads.
-    fn place(&self, source: &Source) -> String {
-        match source.kind() {
-            SourceKind::Device => self.texts.get(Word::ThisDevice).into(),
-            SourceKind::Stick | SourceKind::Online => source.name().to_string(),
         }
     }
 }
@@ -326,7 +318,6 @@ impl DownloadButton {
     /// The question for the drive downloads go to, as a dialog: one button per drive and Cancel.
     pub fn target_dialog<U: Host + 'static>(texts: &Texts, prompt: &Rc<Prompt>) -> Dialog<U> {
         const WIDTH: f32 = 1200.0;
-        let words = DownloadWords::new(texts);
         let mut dialog = Dialog::new(
             texts.get(Word::ChooseTargetTitle),
             texts.get(Word::ChooseTargetText),
@@ -337,7 +328,7 @@ impl DownloadButton {
         };
         for (at, source) in sources.iter().enumerate() {
             let (prompt, source) = (prompt.clone(), source.clone());
-            dialog = dialog.button(words.place(&source), move |_| {
+            dialog = dialog.button(texts.source(&source), move |_| {
                 prompt.answer(PromptChoice::Target(source.clone()));
                 Transition::Close
             });
@@ -614,7 +605,7 @@ impl DownloadButton {
                     .or_else(|| source.and_then(|source| source.licence().clone()));
                 let target = self.app.sources().download_target();
                 let target =
-                    target.map(|target| texts.fill(Word::SavedTo, &[&words.place(&target)]));
+                    target.map(|target| texts.fill(Word::SavedTo, &[&texts.source(&target)]));
                 [
                     Some(name),
                     licence.map(|licence| licence.to_string()),
@@ -632,7 +623,7 @@ impl DownloadButton {
                     Some(total) => texts.fill(Word::BytesOf, &[&done, &words.size(total)]),
                     None => done,
                 };
-                let target = download.map(|download| words.place(download.target()));
+                let target = download.map(|download| texts.source(download.target()));
                 [
                     Some(bytes),
                     Some(texts.fill(Word::FromSource, &[&name])),
@@ -735,8 +726,8 @@ pub(crate) mod tests {
     use arl_model::DownloadPhase as Phase;
     use arl_model::{
         Cover, FileRef, GameId, GameKey, GameRow, HardFile, Kind, Language, Library, MatchState,
-        Media, MetadataState, OnlineKey, ParsedName, RelPath, SourceState, Timestamp, TitleKey,
-        VariantId, VariantRow,
+        Media, MetadataState, OnlineKey, ParsedName, RelPath, SourceKind, SourceState, Timestamp,
+        TitleKey, VariantId, VariantRow,
     };
     use arl_observable::Subscription;
 

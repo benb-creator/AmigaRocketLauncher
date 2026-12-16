@@ -98,9 +98,9 @@ impl NoticeView {
             1 => texts.get(Word::OneGame).to_owned(),
             count => texts.fill(Word::Games, &[&count.to_string()]),
         };
-        // This device has no name of its own.
+        // The user's game folders have no name when there are several.
         let place = |name: &str| match name {
-            "" => texts.get(Word::ThisDevice).to_owned(),
+            "" => texts.get(Word::YourFolders).to_owned(),
             name => name.to_owned(),
         };
         let text = match &notice.kind {
@@ -127,7 +127,8 @@ impl NoticeView {
             NoticeKind::EjectDone { name } => texts.fill(Word::EjectDone, &[&**name]),
             NoticeKind::RomFound { version, source } => {
                 let kickstart = texts.fill(Word::Kickstart, &[version.version.name()]);
-                texts.fill(Word::RomFound, &[&kickstart, &**source])
+                let place = texts.fill(Word::OnDrive, &[&**source]);
+                texts.fill(Word::RomFound, &[&kickstart, &place])
             }
             NoticeKind::Thea1200Roms => texts.get(Word::Thea1200Roms).to_owned(),
             NoticeKind::SourceOffline { name } => texts.fill(Word::SourceOffline, &[&**name]),

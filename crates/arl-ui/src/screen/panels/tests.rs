@@ -603,14 +603,14 @@ fn the_activity_panel_shows_jobs_with_progress_and_cancels_them() {
     panel.enter(&mut bench.ui);
     let deadline = Instant::now() + Duration::from_secs(5);
     while !panel
-        .row("Scanning This device")
+        .row("Scanning Your folders")
         .is_some_and(|row| row.1.ends_with('%'))
     {
         assert!(Instant::now() < deadline, "no progress: {:?}", panel.rows());
         thread::sleep(Duration::from_millis(20));
         bench.update(&mut panel);
     }
-    bench.choose(&mut panel, "Scanning This device");
+    bench.choose(&mut panel, "Scanning Your folders");
     assert_eq!(panel.texts(), ["Pause", "Cancel"]);
     bench.choose(&mut panel, "Cancel");
     while job.state() != arl_core::JobState::Cancelled {
@@ -620,7 +620,7 @@ fn the_activity_panel_shows_jobs_with_progress_and_cancels_them() {
     }
     bench.update(&mut panel);
     assert_eq!(
-        panel.row("Scanning This device").map(|row| row.1),
+        panel.row("Scanning Your folders").map(|row| row.1),
         Some("cancelled".to_string())
     );
 }

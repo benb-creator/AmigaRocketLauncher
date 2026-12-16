@@ -3,7 +3,9 @@
 //! UI text is in sentence case, never all caps (abbreviations such as AGA or ROM stay as they are),
 //! and says what is, not what to click.
 
-use arl_model::Language;
+use std::path::Path;
+
+use arl_model::{Language, Source, SourceKind};
 
 /// Declares `Word` with its English text, in one table.
 macro_rules! words {
@@ -112,7 +114,8 @@ words! {
     NoFavourites => "No favourites yet",
     NoFavouritesText => "Mark a game with the star on its page",
     // Category names (`ux.md` 2.2).
-    ThisDevice => "This device",
+    /// The user's game folders when there are several (one is named after itself).
+    YourFolders => "Your folders",
     UsbStick => "USB stick",
     /// A decade: "1990s".
     Decade => "{}s",
@@ -252,7 +255,7 @@ words! {
     NextDiskHint => "Next disk: {} + {}",
     // The ROM dialog (`ux.md` 2.11).
     RomTitle => "This game needs a Kickstart ROM",
-    RomNone => "Amiga games need the Amiga system software (a Kickstart ROM). None was found on this device or on your USB sticks.",
+    RomNone => "Amiga games need the Amiga system software (a Kickstart ROM). None was found in your folders or on your USB sticks.",
     /// The Kickstart needed; those found.
     RomWrong => "This game needs {}. Only {} was found.",
     RomWrongMany => "This game needs {}. Only {} were found.",
@@ -295,7 +298,8 @@ words! {
     LastDownloadIncomplete => "The last download may be incomplete.",
     EjectDone => "{} can be removed now",
     /// A Kickstart and the stick it is on.
-    RomFound => "{} found on {}",
+    /// A Kickstart and where: "Kickstart 3.1 found on GAMES-2".
+    RomFound => "{} found {}",
     Thea1200Roms => "ROMs from THEA1200 found; their licence may allow them only there",
     SourceOffline => "{} can't be reached",
     NoRomFound => "No Kickstart ROM found",
@@ -452,8 +456,8 @@ words! {
     AskEachTime => "Ask each time",
     TitlesUnderCovers => "Titles under covers",
     FetchNew => "Fetch game info for new games",
-    /// The folders "This device" looks in.
-    GameFolders => "Game folders on this device: {}",
+    /// The user's game folders, with their paths.
+    GameFolders => "Game folders: {}",
     OnlineSources => "Online sources",
     NoOnlineSources => "The online sources are not loaded yet",
     GameInfoSources => "Game-info sources",
@@ -553,9 +557,11 @@ words! {
     Welcome => "Welcome to {}",
     TwoThings => "Two things are needed: Amiga ROMs and games.",
     AmigaRoms => "Amiga ROMs",
-    RomsMissing => "No Kickstart ROM found on this device or on a USB stick.",
-    /// Where ROMs were found, after "found on".
-    OnThisDevice => "this device",
+    RomsMissing => "No Kickstart ROM found in your folders or on a USB stick.",
+    /// Where ROMs were found: a drive, after "found".
+    OnDrive => "on {}",
+    /// Where ROMs were found: a folder, after "found".
+    InFolder => "in {}",
     GamesOnDrives => "Games on your drives",
     /// A drive and the games found so far.
     StillScanning => "{}: {} so far, still scanning …",
@@ -732,6 +738,25 @@ impl Texts {
         word.english()
     }
 
+    /// The name of a source: a stick's label, an online source's name, the user's game folder by
+    /// its own name, or "Your folders" for several.
+    pub fn source(&self, source: &Source) -> String {
+        match (source.kind(), &*source.name()) {
+            (SourceKind::Device, "") => self.get(Word::YourFolders).into(),
+            (_, name) => name.into(),
+        }
+    }
+
+    /// A folder as the UI shows it, inside the home folder as "~/…".
+    pub fn path(path: &Path) -> String {
+        let home = std::env::home_dir().filter(|home| home.parent().is_some());
+        match home.and_then(|home| path.strip_prefix(home).ok()) {
+            Some(inside) if inside.as_os_str().is_empty() => "~".into(),
+            Some(inside) => Path::new("~").join(inside).display().to_string(),
+            None => path.display().to_string(),
+        }
+    }
+
     /// The text of a word with its `{}` filled by `values` in order.
     pub fn fill(&self, word: Word, values: &[&str]) -> String {
         let mut text = String::new();
@@ -748,7 +773,26 @@ impl Texts {
 
 #[cfg(test)]
 mod tests {
+    use arl_model::SourceId;
+
     use super::*;
+
+    #[test]
+    fn the_users_folders_are_named_by_folder_and_path() {
+        let texts = Texts::new(Language(*b"en"));
+        let device = Source::new(SourceId::Device, SourceKind::Device, "".into(), None, None);
+        assert_eq!(texts.source(&device), "Your folders");
+        device.set_name("Amiga games".into());
+        assert_eq!(texts.source(&device), "Amiga games");
+        if let Some(home) = std::env::home_dir().filter(|home| home.parent().is_some()) {
+            let folder = home.join("Games").join("Amiga");
+            assert_eq!(
+                Texts::path(&folder),
+                format!("~{}Games{0}Amiga", std::path::MAIN_SEPARATOR)
+            );
+        }
+        assert_eq!(Texts::path(Path::new("/media/GAMES-1")), "/media/GAMES-1");
+    }
 
     #[test]
     fn no_text_is_all_caps_or_asks_to_click() {

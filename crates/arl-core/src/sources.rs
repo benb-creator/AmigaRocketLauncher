@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 use arl_model::{Source, SourceChange, SourceId, SourceKind, Timestamp};
@@ -201,12 +202,12 @@ impl Sources {
                 Some(root),
                 None,
             );
-            device.set_writable(true);
+            let folders = sources.ctx.settings.library.device_folders.value();
+            Self::name_folders(&device, &folders.get());
             sources.connect(device, None);
             sources.watch();
             let this = sources.this.clone();
-            let folders = sources.ctx.settings.library.device_folders.value();
-            folders.changed().attach(move |_| {
+            folders.changed().attach(move |folders: &Arc<[PathBuf]>| {
                 if let Some(sources) = this.upgrade()
                     && let Some(device) = sources
                         .list()
@@ -214,10 +215,26 @@ impl Sources {
                         .into_iter()
                         .find(|source| *source.kind() == SourceKind::Device)
                 {
+                    Self::name_folders(&device, folders);
                     sources.rescan(&device);
                 }
             });
         });
+    }
+
+    /// The device source is the user's game folders: named after the only one (empty for several,
+    /// which the UI calls "Your folders"), and without folders it takes no downloads.
+    fn name_folders(device: &Source, folders: &[PathBuf]) {
+        let name = match folders {
+            [folder] => folder
+                .file_name()
+                .unwrap_or(folder.as_os_str())
+                .to_string_lossy()
+                .into(),
+            _ => "".into(),
+        };
+        device.set_name(name);
+        device.set_writable(!folders.is_empty());
     }
 
     /// Starts the volume watcher; it identifies new sticks on its own thread.
@@ -1045,17 +1062,28 @@ mod tests {
             }
         });
         pump_until(&app, || is_ready(&app, SourceKind::Device));
+        let device = source(&app, SourceKind::Device).unwrap();
+        assert!(
+            !device.writable(),
+            "a desktop starts without folders: no downloads"
+        );
         let folders = [home.path().join("games"), home.path().join("more games")];
-        app.settings()
-            .library
-            .device_folders
-            .set(Arc::from(folders.clone()));
+        let setting = &app.settings().library.device_folders;
+        setting.set(Arc::from(folders.clone()));
         pump_until(&app, || orders.lock().unwrap().len() == 2);
+        assert_eq!(
+            &*device.name(),
+            "",
+            "several folders: the UI says \"Your folders\""
+        );
+        assert!(device.writable());
+        setting.set(Arc::from([home.path().join("Amiga games")]));
+        assert_eq!(&*device.name(), "Amiga games", "one folder by its name");
 
         let orders = orders.lock().unwrap();
         assert_eq!(orders[0].source, SourceId::Device);
         assert_eq!(orders[0].root, Path::new("/"));
-        assert_eq!(orders[0].folders, [home.path().join("data/games")]);
+        assert!(orders[0].folders.is_empty());
         assert_eq!(orders[1].folders, folders);
         app.shutdown();
     }
@@ -1064,6 +1092,11 @@ mod tests {
     fn the_download_target_is_the_chosen_or_the_only_writable_source() {
         let world = World::new("sources-target");
         let (app, _) = world.start(vec![world.volume()], Script::default(), &Gate::opened());
+        let folder = world.home.path().join("games");
+        app.settings()
+            .library
+            .device_folders
+            .set(Arc::from([folder]));
         pump_until(&app, || is_ready(&app, SourceKind::Stick));
         let (device, stick) = (
             source(&app, SourceKind::Device).unwrap(),

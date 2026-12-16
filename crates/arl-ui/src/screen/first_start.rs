@@ -330,22 +330,22 @@ impl FirstStart {
                 .iter()
                 .map(|version| version.name().into())
                 .collect();
-            let mut places: Vec<&SourceId> = Vec::new();
+            // "on GAMES-1", or the folder of ROMs found outside sticks: "in Kickstarts".
+            let mut places: Vec<String> = Vec::new();
             for rom in &found {
-                if !places.contains(&&rom.source) {
-                    places.push(&rom.source);
+                let place = match &rom.source {
+                    SourceId::Device => {
+                        let folder = rom.path.parent().and_then(|folder| folder.file_name());
+                        let folder =
+                            folder.map_or_else(String::new, |name| name.to_string_lossy().into());
+                        texts.fill(Word::InFolder, &[&folder])
+                    }
+                    id => texts.fill(Word::OnDrive, &[&self.captions.place(id)]),
+                };
+                if !places.contains(&place) {
+                    places.push(place);
                 }
             }
-            let sources = self.app.library().sources().snapshot();
-            let places: Vec<String> = (places.into_iter())
-                .map(
-                    |id| match (id, sources.iter().find(|source| source.id() == id)) {
-                        (SourceId::Device, _) => texts.get(Word::OnThisDevice).to_string(),
-                        (_, Some(source)) => source.name().to_string(),
-                        (_, None) => texts.get(Word::UsbStick).to_string(),
-                    },
-                )
-                .collect();
             let kickstart = texts.fill(Word::Kickstart, &[&Self::and_list(texts, &versions)]);
             let text = texts.fill(
                 Word::RomFound,
@@ -369,7 +369,7 @@ impl FirstStart {
             let (count, kind) = (source.game_count(), *source.kind());
             let name = match kind {
                 SourceKind::Stick => format!("{} · {}", texts.get(Word::Usb), source.name()),
-                SourceKind::Device if count > 0 => texts.get(Word::ThisDevice).to_string(),
+                SourceKind::Device if count > 0 => texts.source(source),
                 _ => continue,
             };
             let scanning = match source.state() {
@@ -407,7 +407,11 @@ impl FirstStart {
             }
             [_, _, ..] if busy > 0 => texts.fill(
                 Word::DrivesScanning,
-                &[&self.captions.games(games), &count(drives.len()), &count(busy)],
+                &[
+                    &self.captions.games(games),
+                    &count(drives.len()),
+                    &count(busy),
+                ],
             ),
             [_, _, ..] if games > 0 => texts.fill(
                 Word::GamesOn,
@@ -659,7 +663,7 @@ mod tests {
         assert!(!bench.ui.scene().get(first.progress).unwrap().visible);
         assert_eq!(
             first.roms.text.text(),
-            "Kickstart 1.3 and 3.1 found on GAMES-1 and this device"
+            "Kickstart 1.3 and 3.1 found on GAMES-1 and in roms"
         );
         assert_eq!(first.items(), [Item::Online, Item::Start], "Get ROMs goes");
 
@@ -710,14 +714,22 @@ mod tests {
         first.enter(&mut bench.ui);
         let sticks = [
             (1, "Thunderbird", SourceState::Ready),
-            (2, "MyData with a long name", SourceState::Scanning {
-                done: 10,
-                total: Some(400),
-            }),
-            (3, "Photo", SourceState::Scanning {
-                done: 0,
-                total: None,
-            }),
+            (
+                2,
+                "MyData with a long name",
+                SourceState::Scanning {
+                    done: 10,
+                    total: Some(400),
+                },
+            ),
+            (
+                3,
+                "Photo",
+                SourceState::Scanning {
+                    done: 0,
+                    total: None,
+                },
+            ),
         ];
         for (byte, name, state) in sticks {
             let id = SourceId::Stick(StickId([byte; 16]));
@@ -735,7 +747,10 @@ mod tests {
         let label = scene.get(first.games.text.root()).unwrap();
         let bar = scene.get(first.track).unwrap();
         assert!(bar.visible);
-        assert!(label.y + label.height <= bar.y, "the text ends above the bar");
+        assert!(
+            label.y + label.height <= bar.y,
+            "the text ends above the bar"
+        );
     }
 
     #[test]

@@ -61,9 +61,9 @@ impl Cli {
         });
         let mut out = io::stdout().lock();
         for source in &local {
-            // This device has no name of its own.
-            let name = match source.kind() {
-                SourceKind::Device => "This device".into(),
+            // The user's game folders are named after the only one.
+            let name = match (source.kind(), &*source.name()) {
+                (SourceKind::Device, "") => "Your folders".into(),
                 _ => source.name(),
             };
             // A closed pipe ends the listing, nothing else.

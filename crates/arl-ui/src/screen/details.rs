@@ -751,7 +751,8 @@ impl DetailsScreen {
             format!("{}  {numbers}", Sections::stars(rating))
         });
 
-        // The drive's icon, then "GAMES-1 › Games/Nebula Run · 3 floppy disks (ADF)".
+        // The drive's icon, then "GAMES-1 › Games/Nebula Run · 3 floppy disks (ADF)"; a copy in
+        // the user's folders by its path, "~/Amiga games/Nebula Run".
         let drive = variant.as_ref().and_then(|variant| {
             sources
                 .iter()
@@ -763,15 +764,19 @@ impl DetailsScreen {
             _ => Icon::Usb,
         };
         let source = variant.as_ref().map_or_else(String::new, |variant| {
-            let place = drive.map(|source| match source.kind() {
-                SourceKind::Device => texts.get(Word::ThisDevice).to_owned(),
-                SourceKind::Stick | SourceKind::Online => source.name().to_string(),
-            });
-            let folder = Some(variant.folder().as_str())
-                .filter(|folder| !folder.is_empty())
-                .map(str::to_owned);
+            let folder = variant.folder().as_str();
+            let line: Vec<String> = match drive.map(|source| (source.kind(), source.root())) {
+                Some((SourceKind::Device, Some(root))) => vec![Texts::path(&root.join(folder))],
+                _ => [
+                    drive.map(|source| texts.source(source)),
+                    Some(folder.to_owned()),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|part| !part.is_empty())
+                .collect(),
+            };
             let media = Sections::media(texts, variant.media());
-            let line: Vec<String> = [place, folder].into_iter().flatten().collect();
             [line.join(" › "), media]
                 .into_iter()
                 .filter(|part| !part.is_empty())

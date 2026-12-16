@@ -298,12 +298,14 @@ impl Downloads {
             let technical = format!("no client for {}", key.0);
             return self.fail(download, DownloadFailure::FileGone, Some(technical));
         };
-        // This device's games go into its first folder.
+        // The user's folders take downloads into the first; without folders they take none.
         let base = match target.kind() {
             SourceKind::Device => {
                 let folders = self.ctx.settings.library.device_folders.value().get();
-                let first = folders.first().cloned();
-                first.unwrap_or_else(|| self.ctx.environment.paths.data.join("games"))
+                let Some(first) = folders.first().cloned() else {
+                    return self.fail(download, DownloadFailure::TargetReadOnly, None);
+                };
+                first
             }
             SourceKind::Stick | SourceKind::Online => root.to_path_buf(),
         };
@@ -1366,6 +1368,8 @@ mod tests {
             });
             ctx.db.open(Some(database), |opened| opened.unwrap());
             ctx.settings.online.confirmed.set(true);
+            let folders = Arc::from([home.join("games")]);
+            ctx.settings.library.device_folders.set(folders);
             let sources = Sources::new(&ctx);
             sources.set_scanner(|_| Scan::new(Nothing));
             let online = Online::new(&ctx);

@@ -1075,6 +1075,17 @@ impl Captions {
         }
     }
 
+    /// The name of a source by its id (`Texts::source`); a stick that is gone is a USB stick.
+    pub fn place(&self, id: &SourceId) -> String {
+        let sources = self.sources.snapshot();
+        match (sources.iter().find(|source| source.id() == id), id) {
+            (Some(source), _) => self.texts.source(source),
+            (None, SourceId::Online(key)) => key.0.to_string(),
+            (None, SourceId::Device) => self.texts.get(Word::YourFolders).into(),
+            (None, SourceId::Stick(_)) => self.texts.get(Word::UsbStick).into(),
+        }
+    }
+
     /// The name of a tree.
     pub fn tree(&self, tree: TreeId) -> &'static str {
         self.texts.get(match tree {
@@ -1126,17 +1137,7 @@ impl Captions {
                 b"sv" => Word::LanguageSv,
                 _ => return language.to_string().to_uppercase(),
             },
-            CategoryName::Source(SourceId::Device) => Word::ThisDevice,
-            CategoryName::Source(id) => {
-                let sources = self.sources.snapshot();
-                match sources.iter().find(|source| *source.id() == id) {
-                    Some(source) => return source.name().to_string(),
-                    None => match id {
-                        SourceId::Online(key) => return key.0.to_string(),
-                        SourceId::Stick(_) | SourceId::Device => Word::UsbStick,
-                    },
-                }
-            }
+            CategoryName::Source(id) => return self.place(&id),
             CategoryName::Players(players) => match players {
                 Players::One => Word::OnePlayer,
                 Players::TwoTogether => Word::TwoPlayersTogether,

@@ -115,18 +115,19 @@ impl VersionList {
         self.sheet.show(stage, items);
     }
 
-    /// Where a copy is: "GAMES-1 › Games/Lemmings", or "Online · Amigaland · 1.2 MB".
+    /// Where a copy is: "GAMES-1 › Games/Lemmings", "~/Amiga games/Lemmings", or "Online ·
+    /// Amigaland · 1.2 MB".
     fn place(&self, sources: &[Rc<Source>], variant: &Variant) -> String {
         let texts = &self.texts;
         let source = sources
             .iter()
             .find(|source| source.id() == variant.source());
-        let name = source.map_or_else(String::new, |source| match source.kind() {
-            SourceKind::Device => texts.get(Word::ThisDevice).to_owned(),
-            SourceKind::Stick | SourceKind::Online => source.name().to_string(),
-        });
-        match source.map(|source| *source.kind()) {
-            Some(SourceKind::Online) => {
+        let name = source.map_or_else(String::new, |source| texts.source(source));
+        match source.map(|source| (*source.kind(), source.root())) {
+            Some((SourceKind::Device, Some(root))) => {
+                Texts::path(&root.join(variant.folder().as_str()))
+            }
+            Some((SourceKind::Online, _)) => {
                 let size = DownloadWords::new(texts).size(variant.size());
                 format!("{} · {name} · {size}", texts.get(Word::Online))
             }

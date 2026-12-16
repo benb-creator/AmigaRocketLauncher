@@ -501,7 +501,7 @@ pub(crate) mod tests {
         let turn = Turn::new();
         let library = Library::new(&turn);
         let sources = [
-            (SourceId::Device, SourceKind::Device, "This device"),
+            (SourceId::Device, SourceKind::Device, "Amiga games"),
             (stick(1), SourceKind::Stick, "GAMES-1"),
             (stick(2), SourceKind::Stick, "games-2"),
             (stick(3), SourceKind::Stick, "Demos"),

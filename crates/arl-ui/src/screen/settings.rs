@@ -337,14 +337,12 @@ impl SettingsScreen {
         match self.section {
             Section::Library => {
                 let target = match settings.library.download_target.value().get() {
-                    Some(id) => self.place(&id),
+                    Some(id) => self.captions.place(&id),
                     None => texts.get(Word::AskEachTime).to_string(),
                 };
                 let folders = settings.library.device_folders.value().get();
-                let folders: Vec<String> = folders
-                    .iter()
-                    .map(|folder| folder.display().to_string())
-                    .collect();
+                let folders: Vec<String> =
+                    folders.iter().map(|folder| Texts::path(folder)).collect();
                 vec![
                     Line::row(
                         texts.get(Word::SaveDownloadsTo),
@@ -495,16 +493,6 @@ impl SettingsScreen {
         texts.get(word).to_string()
     }
 
-    /// The name of a source for a user: "This device", a stick's label, an online source's name.
-    fn place(&self, id: &SourceId) -> String {
-        let sources = self.app.library().sources().snapshot();
-        match (id, sources.iter().find(|source| source.id() == id)) {
-            (SourceId::Device, _) => self.texts.get(Word::ThisDevice).to_string(),
-            (_, Some(source)) => source.name().to_string(),
-            (_, None) => self.texts.get(Word::UsbStick).to_string(),
-        }
-    }
-
     /// One line per Kickstart ROM found, with where it is.
     fn roms_found(&self) -> String {
         let texts = &self.texts;
@@ -520,7 +508,12 @@ impl SettingsScreen {
                     Some(model) => texts.fill(Word::KickstartFor, &[version, model.name()]),
                     None => texts.fill(Word::Kickstart, &[version]),
                 };
-                texts.fill(Word::RomAt, &[&rom_name, &self.place(&rom.source)])
+                // ROMs outside sticks by their folder.
+                let place = match &rom.source {
+                    SourceId::Device => rom.path.parent().map_or_else(String::new, Texts::path),
+                    id => self.captions.place(id),
+                };
+                texts.fill(Word::RomAt, &[&rom_name, &place])
             })
             .collect();
         match (found.is_empty(), roms.scanning().get()) {
@@ -541,7 +534,7 @@ impl SettingsScreen {
             .iter()
             .filter(|source| *source.kind() != SourceKind::Online)
             .map(|source| {
-                let name = self.place(source.id());
+                let name = self.captions.place(source.id());
                 let games = self.captions.games(source.game_count());
                 match source.free_space() {
                     Some(free) => {
@@ -624,7 +617,11 @@ impl SettingsScreen {
                     .filter(|source| source.can_hold_downloads())
                     .map(|source| {
                         let current = chosen.as_ref() == Some(source.id());
-                        (self.place(source.id()), current, Pick::Target(Some(source)))
+                        (
+                            self.captions.place(source.id()),
+                            current,
+                            Pick::Target(Some(source)),
+                        )
                     });
                 let values = [ask].into_iter().chain(targets).collect();
                 self.open_list(ui, &title, values);

@@ -610,7 +610,7 @@ fn panel_moves_the_focus_opens_sub_lists_and_closes() {
 
     panel.push_list(&mut ui, "Sources");
     assert_eq!(panel.depth(), 2);
-    let device = panel.add_row(&mut ui, "This device");
+    let device = panel.add_row(&mut ui, "Amiga games");
     panel.row(device).set_tick(&mut ui, Some(true));
     assert!(panel.row(device).is_ticked());
     panel.add_note(

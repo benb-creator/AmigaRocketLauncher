@@ -49,7 +49,7 @@ Usage: arl [options] [command]
 
 Commands:
   (none)        start the launcher
-  scan          scan the sticks and the folders of this device, then list the sources
+  scan          scan the sticks and your game folders, then list the sources
   list          list the games: id, title, year
   play <game>   start a game by id or title, without the launcher's screen
 
@@ -124,7 +124,10 @@ mod tests {
     fn commands_and_options() {
         let line = parse(&[]).unwrap();
         assert_eq!(line.command, Command::Launcher);
-        assert_eq!((line.home, line.verbose, line.fullscreen), (None, false, false));
+        assert_eq!(
+            (line.home, line.verbose, line.fullscreen),
+            (None, false, false)
+        );
         assert!(parse(&["--fullscreen"]).unwrap().fullscreen);
 
         let line = parse(&["--verbose", "list", "--home", "/media/stick/ARL"]).unwrap();

@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use arl_core::{App, Job, JobFailure, JobKind, JobState, JobSubject, WaitReason};
-use arl_model::{Language, SourceId};
+use arl_model::Language;
 use arl_observable::{List, Subscriptions};
 
 use crate::bind::{Frames, Watch};
@@ -38,11 +38,7 @@ impl JobWords {
         let texts = &self.texts;
         let library = self.app.library();
         let subject = match job.subject() {
-            JobSubject::Source(SourceId::Device) => texts.get(Word::ThisDevice).to_string(),
-            JobSubject::Source(id) => (library.sources().snapshot().iter())
-                .find(|source| source.id() == id)
-                .map(|source| source.name().to_string())
-                .unwrap_or_else(|| texts.get(Word::UsbStick).into()),
+            JobSubject::Source(id) => self.captions.place(id),
             JobSubject::Game(id) => library
                 .game(*id)
                 .map(|game| game.title().to_string())

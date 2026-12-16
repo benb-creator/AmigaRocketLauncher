@@ -6,14 +6,19 @@ use std::path::{Path, PathBuf};
 pub struct AppPaths {
     /// `settings.json`, `session.json`, the controller user file.
     pub config: PathBuf,
-    /// `library.sqlite`, `user-data.json`, `amiberry/`, `roms/`, `games/`.
+    /// `library.sqlite`, `user-data.json`, `amiberry/`, `roms/`.
     pub data: PathBuf,
     /// `http/`, `thumbs/`, `covers/`, `extract/`, `bulk/`.
     pub cache: PathBuf,
     pub log: PathBuf,
+    /// The game folder a kiosk starts with: `~/Amiga games`, in portable mode in the portable folder.
+    pub games: PathBuf,
 }
 
 impl AppPaths {
+    /// The name of a kiosk's game folder in the home folder.
+    const GAMES: &str = "Amiga games";
+
     /// Portable mode: all four folders under one.
     pub fn portable(home: &Path) -> AppPaths {
         AppPaths {
@@ -21,6 +26,7 @@ impl AppPaths {
             data: home.join("data"),
             cache: home.join("cache"),
             log: home.join("log"),
+            games: home.join(Self::GAMES),
         }
     }
 
@@ -51,6 +57,7 @@ impl AppPaths {
             data: base("XDG_DATA_HOME", ".local/share"),
             cache: base("XDG_CACHE_HOME", ".cache"),
             log: base("XDG_STATE_HOME", ".local/state").join("log"),
+            games: home.join(Self::GAMES),
         }
     }
 
@@ -70,6 +77,7 @@ impl AppPaths {
             data: roaming.join("data"),
             cache: local.join("cache"),
             log: local.join("log"),
+            games: home.join(Self::GAMES),
         }
     }
 
@@ -84,6 +92,7 @@ impl AppPaths {
             data: support.join("data"),
             cache: library.join("Caches").join("Amiga Rocket Launcher"),
             log: library.join("Logs").join("Amiga Rocket Launcher"),
+            games: home.join(Self::GAMES),
         }
     }
 }
