@@ -1,0 +1,12 @@
+#!/bin/sh
+# Debian package: on removal, stop and disable the kiosk for every user it was enabled for, while its
+# unit file still exists. An upgrade leaves a running kiosk alone; it runs the new version after its
+# next start.
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    for link in /etc/systemd/system/*.wants/arl-kiosk@*.service; do
+        [ -L "$link" ] || continue
+        systemctl disable --now "$(basename "$link")" || true
+    done
+    systemctl stop 'arl-kiosk@*.service' || true
+fi

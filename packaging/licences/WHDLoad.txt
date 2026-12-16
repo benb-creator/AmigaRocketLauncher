@@ -1,0 +1,5 @@
+WHDLoad is not part of this package.
+
+WHDLoad (https://www.whdload.de/) is free to use but may not be redistributed, so no package of
+Amiga Rocket Launcher contains it. When a game first needs it, Amiberry downloads it from
+whdload.de (Amiberry's --download-whdboot) into the program's own data folder.

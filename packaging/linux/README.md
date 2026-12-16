@@ -8,8 +8,10 @@ and restart. ARL hands the screen to Amiberry for a game and takes it back after
 
 | File | Installed as | What it does |
 |---|---|---|
-| `arl-kiosk@.service` | `/etc/systemd/system/arl-kiosk@.service` | Starts `/usr/bin/arl` at boot on tty1 as the user named by the instance (`arl-kiosk@pi.service`), with `ARL_KIOSK=1`; restarts it after a crash; a login prompt takes tty1 when ARL is quit or keeps failing |
-| `50-arl-kiosk.rules` | `/etc/polkit-1/rules.d/50-arl-kiosk.rules` | Lets the group `arl-kiosk` mount, unmount and power off USB drives and shut down or restart without a password. The service runs outside a login session, where polkit would ask for an administrator |
+| `arl-kiosk@.service` | `/usr/lib/systemd/system/arl-kiosk@.service` (by the package) | Starts `/usr/bin/arl` at boot on tty1 as the user named by the instance (`arl-kiosk@pi.service`), with `ARL_KIOSK=1`; restarts it after a crash; a login prompt takes tty1 when ARL is quit or keeps failing |
+| `50-arl-kiosk.rules` | `/usr/share/polkit-1/rules.d/50-arl-kiosk.rules` (by the package) | Lets the group `arl-kiosk` mount, unmount and power off USB drives and shut down or restart without a password. The service runs outside a login session, where polkit would ask for an administrator |
+| `amiga-rocket-launcher.desktop` | `/usr/share/applications/` | The menu entry on a desktop |
+| `deb/postinst`, `prerm`, `postrm` | the package's scripts | Create the group `arl-kiosk`; on removal stop and disable the service for every user |
 
 No udev rule is needed: udisks2 mounts on ARL's request, and the device files for screen, input and
 sound are open to the groups `video`, `render`, `input` and `audio`, which the first user of Pi OS
@@ -38,48 +40,44 @@ Shut down and restart: `systemctl --no-ask-password poweroff` and `reboot`; offe
 
 ## Setup
 
-On Raspberry Pi OS Lite (64-bit, Bookworm or later) as written by Raspberry Pi Imager; `pi` stands
+On Raspberry Pi OS Lite (64-bit, Bookworm or Trixie) as written by Raspberry Pi Imager; `pi` stands
 for the user created there. Lite boots to the console (raspi-config: System Options › Boot › Console).
 
-1. Packages:
+1. The package for the Pi's release, `amiga-rocket-launcher_<version>+bookworm_arm64.deb` or
+   `…+trixie_arm64.deb` (`packaging/README.md`):
 
    ```sh
-   sudo apt install udisks2 polkitd
+   sudo apt install ./amiga-rocket-launcher_*_arm64.deb
    ```
 
-   exFAT and NTFS sticks use the kernel's drivers; `ntfs-3g` is optional.
+   It installs ARL with Amiberry to `/opt/amiga-rocket-launcher`, the link `/usr/bin/arl`, this
+   service as `/usr/lib/systemd/system/arl-kiosk@.service`, the polkit rule as
+   `/usr/share/polkit-1/rules.d/50-arl-kiosk.rules`, and creates the group `arl-kiosk`. apt also
+   installs `udisks2` and `polkitd` (recommended by the package). exFAT and NTFS sticks use the
+   kernel's drivers; `ntfs-3g` is optional.
 
-2. ARL: the install tree of `docs/design/architecture.md` 7.4 in `/opt/amiga-rocket-launcher`
-   (`arl`, `data/`, `emulator/` with Amiberry for Debian arm64), and the link the package will make:
-
-   ```sh
-   sudo ln -sf /opt/amiga-rocket-launcher/arl /usr/bin/arl
-   ```
-
-   Until the package exists, build `arl-app` for aarch64 with SDL3's KMSDRM driver (build notes in
-   `crates/arl-display-sdl3/src/lib.rs`).
-
-3. The user's groups: `id pi` lists `video`, `render`, `input` and `audio`; if one is missing:
-   `sudo usermod -aG video,render,input,audio pi`.
-
-4. Permission for drives and power:
+2. The user's groups: `id pi` lists `video`, `render`, `input` and `audio`; if one is missing:
+   `sudo usermod -aG video,render,input,audio pi`. Then the group of the polkit rule:
 
    ```sh
-   sudo groupadd --system arl-kiosk
    sudo usermod -aG arl-kiosk pi
-   sudo install -m 644 50-arl-kiosk.rules /etc/polkit-1/rules.d/
    ```
 
-5. The service:
+3. The service:
 
    ```sh
-   sudo install -m 644 arl-kiosk@.service /etc/systemd/system/
-   sudo systemctl daemon-reload
    sudo systemctl enable arl-kiosk@pi.service
    sudo reboot
    ```
 
    The login prompt on tty1 makes way for ARL by itself (`Conflicts=getty@tty1.service`).
+
+Without the package (a build of your own): install the tree in `/opt/amiga-rocket-launcher`, link
+`/usr/bin/arl` to its `arl`, `sudo groupadd --system arl-kiosk`, and install the two files of this
+folder to `/etc/polkit-1/rules.d/` and `/etc/systemd/system/` (then `sudo systemctl daemon-reload`).
+
+An update of the package leaves a running ARL alone; it runs the new version after
+`sudo systemctl restart arl-kiosk@pi`.
 
 ### Optional: quiet boot
 
@@ -129,11 +127,13 @@ echo 'LABEL=GAMES /media/arl/GAMES exfat defaults,nofail,noatime,uid=1000,gid=10
 ## Undo
 
 ```sh
-sudo systemctl disable --now arl-kiosk@pi.service
+sudo apt remove amiga-rocket-launcher
 sudo systemctl start getty@tty1.service
-sudo rm /etc/systemd/system/arl-kiosk@.service /etc/polkit-1/rules.d/50-arl-kiosk.rules
 sudo groupdel arl-kiosk
 ```
+
+Removing the package stops and disables the service for every user. The group stays until it is
+deleted by hand, as Debian keeps system groups.
 
 ## Not verified
 

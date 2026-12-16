@@ -1,0 +1,163 @@
+# Builds the packages of packaging/README.md on each system's own runner: Linux in Debian bookworm and Ubuntu 22.04
+# containers (their glibc is the oldest the packages run on), Windows and macOS on their runners. Each package is
+# installed or unpacked and started once. A tag v* publishes them as a release, with the source archives of the GPL
+# programs they contain.
+name: Packages
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/packages.yml"
+      - "packaging/**"
+      - "tools/package.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.kind }} ${{ matrix.dist }} ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Raspberry Pi OS and Debian, one package per release, each built in that release; arm64 natively.
+          - { kind: deb, dist: bookworm, arch: arm64, runner: ubuntu-24.04-arm, image: "debian:bookworm" }
+          - { kind: deb, dist: trixie, arch: arm64, runner: ubuntu-24.04-arm, image: "debian:trixie" }
+          - { kind: deb, dist: bookworm, arch: amd64, runner: ubuntu-24.04, image: "debian:bookworm" }
+          - { kind: deb, dist: trixie, arch: amd64, runner: ubuntu-24.04, image: "debian:trixie" }
+          # Other Linux with glibc 2.35 or later, as Amiberry's AppImage.
+          - { kind: tar, dist: any, arch: x86_64, runner: ubuntu-24.04, image: "ubuntu:22.04" }
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.image }}
+    steps:
+      # SDL3 is built from source and loads its back ends at run time; CMake needs their headers
+      # (crates/arl-display-sdl3/src/lib.rs). KMSDRM: libdrm, gbm, EGL, GLES.
+      - name: Build tools and SDL's development files
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential cmake pkg-config python3 \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev libdecor-0-dev wayland-protocols \
+            libdrm-dev libgbm-dev libegl-dev libgles-dev libgl-dev
+      # The whole history: the data snapshots get the time of their last commit.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Package
+        run: python3 tools/package.py ${{ matrix.kind }} --arch ${{ matrix.arch }} --dist ${{ matrix.dist }} --out dist
+      # Amiberry must find its data below emulator/ (data_dir), not in /usr/share/amiberry.
+      - name: Install and start
+        if: matrix.kind == 'deb'
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          apt-get install -y ./dist/*.deb
+          arl --version
+          arl --home "$(mktemp -d)" --verbose list
+          /opt/amiga-rocket-launcher/emulator/amiberry --dump-paths | grep '^data_dir=/opt/amiga-rocket-launcher/emulator/'
+      - name: Unpack and start
+        if: matrix.kind == 'tar'
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: |
+          apt-get install -y --no-install-recommends libopengl0
+          mkdir smoke
+          tar -xzf dist/amiga-rocket-launcher-*-linux-${{ matrix.arch }}.tar.gz -C smoke
+          smoke/amiga-rocket-launcher/arl --version
+          smoke/amiga-rocket-launcher/arl --home "$(mktemp -d)" --verbose list
+          smoke/amiga-rocket-launcher/emulator/amiberry --dump-paths | grep "^data_dir=$PWD/smoke/amiga-rocket-launcher/emulator/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arl-linux-${{ matrix.kind }}-${{ matrix.dist }}-${{ matrix.arch }}
+          path: dist/*
+
+  windows:
+    name: Windows x64
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Package
+        run: python tools/package.py zip --out dist
+      - name: Unpack and start
+        run: |
+          python -m zipfile -e dist/amiga-rocket-launcher-*-windows-x64.zip smoke
+          smoke/AmigaRocketLauncher/arl.exe --version
+          smoke/AmigaRocketLauncher/arl.exe --home "$RUNNER_TEMP/home" --verbose list
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arl-windows-x64
+          path: dist/*
+
+  macos:
+    name: macOS arm64
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Signed ad hoc and not notarised until a Developer ID exists: then import it into a keychain and set
+      # MACOS_SIGN_IDENTITY and MACOS_NOTARY_PROFILE for this step (packaging/README.md).
+      - name: Package
+        run: python3 tools/package.py mac --out dist
+      - name: Mount and start
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/arl" dist/*.dmg
+          program="$RUNNER_TEMP/arl/Amiga Rocket Launcher.app/Contents/MacOS/arl"
+          "$program" --version
+          "$program" --home "$RUNNER_TEMP/home" --verbose list
+          hdiutil detach "$RUNNER_TEMP/arl"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arl-macos-arm64
+          path: dist/*
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: arl-*
+          path: dist
+          merge-multiple: true
+      # GPL-3 section 6: the source of Amiberry (and of the libraries its release includes) and of host-quit
+      # beside the programs.
+      - name: Source archives
+        run: python3 tools/package.py sources --out dist
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "Amiga Rocket Launcher ${GITHUB_REF_NAME#v}" \
+            --notes "Packages for Raspberry Pi OS and Debian (.deb), other Linux (.tar.gz), Windows (.zip) and macOS (.dmg); the -portable archives run from a USB stick. The source archives are those of the GPL programs in the packages."

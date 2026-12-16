@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Amiga Rocket Launcher
+Comment=Find and play Amiga games
+Exec=arl
+Terminal=false
+Categories=Game;Emulator;
+Keywords=Amiga;Amiberry;WHDLoad;Emulator;

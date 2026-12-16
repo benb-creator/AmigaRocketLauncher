@@ -1,0 +1,200 @@
+# Packages
+
+ARL is one install: the program, its data, Amiberry and the licences in one tree. Only WHDLoad is
+not in it (not redistributable): Amiberry downloads it from whdload.de when a game first needs it.
+
+`tools/package.py` builds every package; `.github/workflows/packages.yml` builds all of them on
+each system's own runner and publishes them for a tag `v*`.
+
+| Package | File | Amiberry 8.5.0 inside | Runs on |
+|---|---|---|---|
+| Raspberry Pi OS and Debian, arm64 | `amiga-rocket-launcher_<v>+bookworm_arm64.deb`, `…+trixie_arm64.deb` | the files of Amiberry's Debian package for the same release | Raspberry Pi 4 and 5 with Pi OS 64-bit (Lite or desktop), other arm64 boards with Debian 12 or 13 |
+| Debian, amd64 | `amiga-rocket-launcher_<v>+bookworm_amd64.deb`, `…+trixie_amd64.deb` | as above | Debian 12 or 13 |
+| Other Linux, x86_64 | `amiga-rocket-launcher-<v>-linux-x86_64.tar.gz` | the AppImage, unpacked | glibc 2.35 or later (as Amiberry's AppImage) and libOpenGL (`libopengl0`); desktop libraries ALSA, D-Bus, Wayland client |
+| Windows x64 | `amiga-rocket-launcher-<v>-windows-x64.zip` | the portable zip | Windows 10 and 11, x64 |
+| macOS arm64 | `amiga-rocket-launcher-<v>-macos-arm64.dmg` | `Amiberry.app` of the disk image | macOS 11 or later on Apple silicon (Amiberry's own minimum not verified) |
+| Portable folder | `…-linux-x86_64-portable.tar.gz`, `…-windows-x64-portable.zip` | as above | a USB stick (below) |
+
+## The install tree
+
+The same on every system (`docs/design/architecture.md` 7.4); `Install::locate` finds it from the
+program's own path (on Linux through the link `/usr/bin/arl`).
+
+```
+<install>/
+  arl[.exe]        the program; SDL3 compiled in (static, with the video and sound back ends of the build host)
+  data/            assets/ of the repository:
+    fonts/         Inter, Barlow Condensed, with their OFL files
+    ui/            gamecontrollerdb.txt (with its Zlib file), sounds/
+    db/            genres.json, amigavision-titles.csv, wikidata-amiga.json (snapshots, with their licence notes)
+    amiga/         Workbench drawer "Back to launcher" with C/host-quit, mounted as ARL: in games
+  emulator/        Amiberry, unchanged (per system below)
+  licences/        LICENSE.txt               ARL (EUPL 1.2)
+                   THIRD-PARTY.txt           every other part, and all crates compiled into arl with their licence texts
+                   GPL-3.0.txt, SOURCE.txt   Amiberry and host-quit, and where their source is
+                   host-tools-2.10-source.tar.gz   the source of host-quit
+                   Zlib-SDL.txt, Zlib-gamecontrollerdb.txt, OFL-1.1-Inter.txt, OFL-1.1-BarlowCondensed.txt,
+                   MIT-AmigaVision.txt, CC0-Wikidata.txt, WHDLoad.txt
+```
+
+The snapshots in `data/db/` carry the time of their last commit: the program uses the newer of a
+snapshot and its own refreshed copy in the cache.
+
+### Raspberry Pi OS and Debian (`.deb`)
+
+| Path | What |
+|---|---|
+| `/opt/amiga-rocket-launcher/` | the tree |
+| `/opt/amiga-rocket-launcher/emulator/usr/…` | the files of `amiberry_8.5.0+<release>_<arch>.deb`, as `dpkg-deb -x` gives them. Amiberry 8.5 finds its data (`usr/share/amiberry`) and libraries relative to its own program file (its `--dump-paths` shows `install_prefix`, `data_dir`) |
+| `/opt/amiga-rocket-launcher/emulator/amiberry` | start script: `exec <folder>/usr/bin/amiberry "$@"` (`Install::emulator` looks for `emulator/amiberry`) |
+| `/usr/bin/arl` | link to `/opt/amiga-rocket-launcher/arl` |
+| `/usr/share/applications/amiga-rocket-launcher.desktop` | menu entry |
+| `/usr/lib/systemd/system/arl-kiosk@.service`, `/usr/share/polkit-1/rules.d/50-arl-kiosk.rules` | the kiosk: `linux/README.md` |
+| `/usr/share/doc/amiga-rocket-launcher/` | `copyright` (ARL's licence), `README.kiosk.md` |
+
+- `Depends`: what ARL's SDL loads at run time (`libasound2 libudev1 libdrm2 libgbm1 libegl1 libgles2`)
+  and Amiberry's own `Depends`, copied from its package. `Recommends: udisks2, polkitd` for the kiosk.
+- The scripts (`linux/deb/`) create the system group `arl-kiosk` and reload systemd. The service is
+  not enabled: it needs the user it runs as (`sudo usermod -aG arl-kiosk pi; sudo systemctl enable
+  arl-kiosk@pi`). Removal stops and disables it for every user; the group stays.
+- Version `<v>+<release>`: Amiberry's package depends on the library versions of one Debian release,
+  so there is one package per release (Pi OS Bookworm: `+bookworm`; Trixie: `+trixie`).
+
+### Other Linux (`.tar.gz`)
+
+`amiga-rocket-launcher/` with the tree. `emulator/` holds the AppImage unpacked (`--appimage-extract`)
+without its entry points `AppRun` and `.DirIcon`, and its library links as copies; `emulator/amiberry`
+is the start script as above. Unpack anywhere and start `amiga-rocket-launcher/arl`.
+
+### Windows (`.zip`)
+
+`AmigaRocketLauncher\` with `arl.exe` and the tree; `emulator\` holds Amiberry's portable zip without
+its marker `amiberry.portable` (with it Amiberry ignores `AMIBERRY_HOME_DIR` and writes beside its own
+program). The C runtime is linked statically (`+crt-static`), so no Visual C++ runtime is needed.
+Unpack anywhere and start `arl.exe`.
+
+### macOS (`.dmg`)
+
+`Amiga Rocket Launcher.app` and a link to `/Applications`:
+
+```
+Amiga Rocket Launcher.app/Contents/
+  Info.plist                     packaging/macos/Info.plist
+  MacOS/arl
+  Resources/                     the tree without the program
+    emulator/Amiberry.app        as Amiberry's disk image has it
+```
+
+Signed ad hoc unless `MACOS_SIGN_IDENTITY` names a Developer ID in the keychain (then with the
+hardened runtime); notarised and stapled when `MACOS_NOTARY_PROFILE` names a `notarytool`
+keychain profile. `Amiberry.app` keeps its own signature; only an invalid one is replaced.
+
+### Portable folder (USB stick)
+
+The `-portable` archives are the tar and zip packages with an empty file `arl.portable` beside the
+program: ARL then keeps settings, library, cache and log in its own folder (`architecture-types.md`
+K.3) and writes nothing to the computer. Unpack onto the stick:
+
+```
+<stick>/amiga-rocket-launcher/        (Windows: AmigaRocketLauncher\)
+  arl, arl.portable, emulator/, licences/
+  data/         the program's data, and also the user's: library.sqlite, user-data.json, amiberry/ (Amiberry's
+                home, ROM folder, WHDLoad), games/
+  config/ cache/ log/                  made at the first start
+```
+
+- To update, replace `arl`, `emulator/`, `licences/` and `data/fonts`, `data/ui`, `data/db`, `data/amiga`;
+  keep the rest of `data/`, and `config/`, `cache/`, `log/`.
+- Linux: an exFAT or ext4 stick. udisks mounts FAT32 with `showexec`, where `arl` and Amiberry are not
+  executable. The archive has no links, so exFAT takes it.
+- Windows: any stick (FAT32, exFAT, NTFS).
+
+## Building
+
+```sh
+tools/package.py deb --arch arm64 --dist bookworm   # also: --arch amd64, --dist trixie
+tools/package.py tar --arch x86_64                  # writes the normal and the -portable archive
+tools/package.py zip                                # Windows; normal and -portable
+tools/package.py mac
+tools/package.py sources                            # the GPL source archives, for a release
+tools/package.py third-party --target aarch64-unknown-linux-gnu   # only THIRD-PARTY.txt, to check licences
+```
+
+Each builds `arl-app` with `cargo build --release --locked --features arl-display-sdl3/static` for its
+target (`--program <file>` uses a built one instead), downloads Amiberry (checked against
+`packages.json`), stages the tree in `<cargo target folder>/packages/stage/` and writes the package to
+`--out` (default `<cargo target folder>/packages/`). Python 3.10 or later, standard library only.
+
+| Package | Build host | Needs |
+|---|---|---|
+| `deb` | Debian of the same release and architecture (its glibc is the package's floor) | Rust, CMake, a C compiler, `dpkg-deb`, SDL's build dependencies (in the workflow); KMSDRM needs `libdrm-dev libgbm-dev libegl-dev libgles-dev` |
+| `tar` | the same architecture with glibc 2.35 (Ubuntu 22.04); the AppImage unpacks itself by running | as `deb` |
+| `zip` | Windows x64 with Visual Studio (MSVC) and CMake | – |
+| `mac` | macOS on Apple silicon with Xcode and CMake | `hdiutil`, `ditto`, `codesign` |
+
+SDL3 is compiled from source with the back ends whose headers CMake finds; check the line
+`Video drivers:` of `cargo build -vv` for `kmsdrm offscreen wayland x11` (notes in
+`crates/arl-display-sdl3/src/lib.rs`). On a host without desktop headers (like the shared
+development machine) `CMAKE_TOOLCHAIN_FILE` must turn X11 and Wayland off; such a package has only
+SDL's `offscreen` driver and is good for tests only.
+
+Cross builds are not set up: the arm64 packages are built natively on GitHub's `ubuntu-24.04-arm`
+runners. A cross build with `cargo zigbuild` would need an arm64 sysroot with SDL's headers
+(`CMAKE_TOOLCHAIN_FILE`, `PKG_CONFIG_SYSROOT_DIR`), and the AppImage of a `tar` package can only be
+unpacked on its own architecture.
+
+### Workflow
+
+`.github/workflows/packages.yml`, on tags `v*`, by hand, and on pull requests that change packaging:
+
+| Job | Runner | Result | Check |
+|---|---|---|---|
+| Linux deb bookworm/trixie × arm64/amd64 | `ubuntu-24.04-arm`, `ubuntu-24.04`, in `debian:bookworm` / `debian:trixie` | `.deb` | `apt-get install` of the package, `arl --version`, `arl list` on an empty home, Amiberry's `data_dir` below `emulator/` |
+| Linux tar x86_64 | `ubuntu-24.04` in `ubuntu:22.04` | `.tar.gz` ×2 | unpacked: the same |
+| Windows x64 | `windows-2025` | `.zip` ×2 | unpacked: `arl --version`, `arl list` |
+| macOS arm64 | `macos-15` | `.dmg` | mounted: `arl --version`, `arl list` |
+| Release (tags) | `ubuntu-24.04` | GitHub release with all packages, the source archives and `SHA256SUMS` | – |
+
+## Pinned downloads (`packages.json`)
+
+Every download has its address and SHA-256; a mismatch stops the build. To move to a new Amiberry:
+the version, `release`, `source` and `commit` of the tag (`gh api repos/BlitterStudio/amiberry/git/ref/tags/<tag>`,
+then the tag object's commit), each file's address and SHA-256 (the release's `SHA256SUMS`, or the
+`digest` of `gh api repos/BlitterStudio/amiberry/releases/tags/<tag>`), and the source archive's
+SHA-256 (download it once). Then check that `Install::emulator` still finds the program and that
+`emulator/amiberry --dump-paths` shows `data_dir` inside the package.
+
+The data snapshots live in the repository (`assets/db/`). Before a release,
+`cargo run --release --manifest-path tools/snapshots/Cargo.toml -- assets/db` refreshes
+`amigavision-titles.csv` and `wikidata-amiga.json` with the program's own providers; commit the result.
+
+## Licences
+
+| Part | Licence | How the package complies |
+|---|---|---|
+| ARL | EUPL 1.2 | `LICENSE.txt` |
+| Amiberry 8.5.0 | GPL-3.0 | A separate program, unchanged (on Windows without its marker file, in the tar package unpacked from its AppImage). `GPL-3.0.txt`; `SOURCE.txt` names the release, tag, commit, source archive and the archive of the sources of the libraries its release includes; the release job attaches both archives to every ARL release |
+| host-quit (Host-Tools 2.10) | GPL-3.0-or-later | Unchanged in `data/amiga/C/`; its source archive in `licences/`, named in `SOURCE.txt` |
+| SDL 3.4 (compiled in), SDL_GameControllerDB | Zlib | `Zlib-SDL.txt`, `Zlib-gamecontrollerdb.txt` |
+| Inter, Barlow Condensed | OFL-1.1 | `OFL-1.1-*.txt` (also beside the fonts) |
+| AmigaVision `titles.csv` | MIT | `MIT-AmigaVision.txt` |
+| Wikidata snapshot | CC0-1.0 | `CC0-Wikidata.txt` |
+| WHDLoad | free, not redistributable | not included; `WHDLoad.txt` says so |
+| Rust crates | see below | `THIRD-PARTY.txt`: every crate compiled into `arl` for the package's target (`cargo tree -e normal,no-proc-macro`, plus `sdl3-src` whose C code is compiled in) with the licence used and the licence files of its package |
+
+`tools/package.py` accepts the crate licences of `architecture.md` 7.5 (MIT, Apache-2.0, BSD-2/3-Clause,
+Zlib, ISC) and, as permissive licences that the user should confirm, `CDLA-Permissive-2.0`
+(`webpki-roots`: Mozilla's root certificates), `bzip2-1.0.6` (`libbz2-rs-sys`), `MIT-0` (`ppmd-rust`);
+`0BSD`, `Unlicense` and `CC0-1.0` only occur as alternatives. Of "A OR B" it uses the first of its list.
+Any other licence stops the build. The `hadris-*` crates (MIT) carry no licence file; `THIRD-PARTY.txt`
+names their authors and repository with the MIT text.
+
+## Not verified
+
+Built and started here: the Linux x86_64 tar (`arl --version`, `--help`, `list` on a new home;
+`emulator/amiberry --dump-paths`; ARL's end-to-end test started and quit a game in the packaged
+Amiberry) and the Debian amd64 bookworm package (built and inspected, not installed). Not run here:
+the workflow, the arm64, trixie, Windows and macOS builds, installing a `.deb`, the kiosk on a Pi,
+the signature of the macOS app with `Amiberry.app` inside `Contents/Resources` (notarisation may want
+it in `Contents/Helpers`), whether Amiberry's disk image attaches without a licence prompt, and the
+static C runtime of the Windows build together with SDL's CMake build.

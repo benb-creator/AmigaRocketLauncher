@@ -1,0 +1,14 @@
+[package]
+name = "arl-snapshots"
+description = "Makes the Wikidata snapshot that the packages ship in data/db/"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "EUPL-1.2"
+
+# Not a member of the repository's workspace: only the package builds (tools/package.py, CI) need it.
+[workspace]
+
+[dependencies]
+arl-metadata = { path = "../../crates/arl-metadata" }
+arl-net = { path = "../../crates/arl-net" }

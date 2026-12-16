@@ -1,0 +1,6 @@
+#!/bin/sh
+# Debian package: systemd forgets arl-kiosk@.service. The group arl-kiosk stays, as system groups do.
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi

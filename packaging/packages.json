@@ -1,0 +1,67 @@
+{
+  "name": "amiga-rocket-launcher",
+  "title": "Amiga Rocket Launcher",
+  "summary": "Finds and plays Amiga games with the Amiberry emulator",
+  "homepage": "https://github.com/benb-creator/AmigaRocketLauncher",
+  "releases": "https://github.com/benb-creator/AmigaRocketLauncher/releases",
+  "maintainer": "Amiga Rocket Launcher <https://github.com/benb-creator/AmigaRocketLauncher/issues>",
+  "macos_id": "io.github.benb-creator.amiga-rocket-launcher",
+  "amiberry": {
+    "version": "8.5.0",
+    "release": "https://github.com/BlitterStudio/amiberry/releases/tag/v8.5.0",
+    "source": "https://github.com/BlitterStudio/amiberry/tree/v8.5.0",
+    "commit": "2a622d2674c4114d3600c4cda004c857d4878bdf",
+    "deb-bookworm-arm64": {
+      "url": "https://github.com/BlitterStudio/amiberry/releases/download/v8.5.0/amiberry-v8.5.0-debian-bookworm-arm64.zip",
+      "sha256": "1b53c209952e4e8f83892f0a424ca56cb0311b9087257e5c291a8c959be9deb4"
+    },
+    "deb-bookworm-amd64": {
+      "url": "https://github.com/BlitterStudio/amiberry/releases/download/v8.5.0/amiberry-v8.5.0-debian-bookworm-amd64.zip",
+      "sha256": "a0375401e2dfb34250748fec4320b27cfebba9c0031950a044258786969fd6f1"
+    },
+    "deb-trixie-arm64": {
+      "url": "https://github.com/BlitterStudio/amiberry/releases/download/v8.5.0/amiberry-v8.5.0-debian-trixie-arm64.zip",
+      "sha256": "a58ca1c116217667db0b6713087b1962582610603d62ad6c32197766695bf326"
+    },
+    "deb-trixie-amd64": {
+      "url": "https://github.com/BlitterStudio/amiberry/releases/download/v8.5.0/amiberry-v8.5.0-debian-trixie-amd64.zip",
+      "sha256": "522331ce29179944811b16e947f481171f9e99290c0200c4f1c729e9e2f7e72e"
+    },
+    "appimage-x86_64": {
+      "url": "https://github.com/BlitterStudio/amiberry/releases/download/v8.5.0/Amiberry-8.5.0-x86_64.AppImage",
+      "sha256": "0677a18c570f837eabc1be28249f25f9ba97352598d6d50242ce9024d18dfb4f"
+    },
+    "appimage-aarch64": {
+      "url": "https://github.com/BlitterStudio/amiberry/releases/download/v8.5.0/Amiberry-8.5.0-aarch64.AppImage",
+      "sha256": "2b9f623293edf34721f6dc81b8607bdec8f730e024c5e4f04341bcbb081c1910"
+    },
+    "windows-x64": {
+      "url": "https://github.com/BlitterStudio/amiberry/releases/download/v8.5.0/amiberry-v8.5.0-windows-x64-portable.zip",
+      "sha256": "1e2af484a03827114f720eb72607d779d7fc5c0be8210ec90ab85446c841b6bf"
+    },
+    "macos": {
+      "url": "https://github.com/BlitterStudio/amiberry/releases/download/v8.5.0/Amiberry-8.5.0-macOS-universal.dmg",
+      "sha256": "002bb71af68a86a23c2779258248af71683c6a56caf74cf716e40081b5df9e7a"
+    },
+    "source-archive": {
+      "url": "https://github.com/BlitterStudio/amiberry/archive/refs/tags/v8.5.0.tar.gz",
+      "name": "amiberry-8.5.0-source.tar.gz",
+      "sha256": "eb965f393a380a070791129f088de9d97f19a398ad177f77cf75d3a767d91b29"
+    },
+    "third-party-sources": {
+      "url": "https://github.com/BlitterStudio/amiberry/releases/download/v8.5.0/amiberry-v8.5.0-third-party-sources.tar.xz",
+      "sha256": "939ff8413c4b79375cb480dce7e38d8f0713d0451291339d85f395a0146aee14"
+    }
+  },
+  "host-tools": {
+    "version": "2.10",
+    "release": "https://github.com/BlitterStudio/host-tools/releases/tag/v2.10",
+    "source": "https://github.com/BlitterStudio/host-tools/tree/v2.10",
+    "commit": "db52172b370bd6972b3b4f54c2e629ee1329a0e9",
+    "source-archive": {
+      "url": "https://github.com/BlitterStudio/host-tools/archive/refs/tags/v2.10.tar.gz",
+      "name": "host-tools-2.10-source.tar.gz",
+      "sha256": "096f568e79465960f186626e8c7a294a58f7e92223c2f2a0c02b17d8a5d0ce87"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Debian package: the group of the kiosk's polkit rule; systemd learns of arl-kiosk@.service.
+# The service is not enabled here: it needs the user it runs as (packaging/linux/README.md).
+set -e
+if [ "$1" = configure ]; then
+    getent group arl-kiosk >/dev/null || groupadd --system arl-kiosk
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload || true
+    fi
+fi
