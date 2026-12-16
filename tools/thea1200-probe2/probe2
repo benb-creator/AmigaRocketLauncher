@@ -1,0 +1,11 @@
+; ARL probe 2: can a program put an ADF into DF0: and start it? Results: DH2:ARL-Probe2/
+FailAt 21                                                 ; go on after an error
+CD DH2:ARL-Probe2                                         ; work in the probe folder
+Avail >info.txt                                           ; chip and fast memory
+List >>info.txt SYS:Devs/Monitors SYS:Libs C:floppy ALL LFORMAT "%p%n" ; RTG driver files; RGL's floppy tool?
+host-disk >disk.txt insert 0 DH2:ARL-Probe2/arl-test.adf  ; standard emulator call: test disk into DF0:
+If WARN                                                   ; if that did not work,
+  floppy >>disk.txt insert 0 DH2:ARL-Probe2/arl-test.adf  ;   try RGL's own floppy tool
+EndIf
+Wait 2                                                    ; give the drive two seconds
+arl-reboot                                                ; restart the Amiga, like Ctrl+Amiga+Amiga
