@@ -14,5 +14,8 @@ pub mod thumb_file;
 
 pub use bitmap::Bitmap;
 pub use colour::Colour;
+pub use decode::{DecodeError, Image};
+pub use scale::{Area, Filter};
+pub use shape::{NinePatch, Shape};
 pub use text::FontSet;
-pub use thumb::{Recipe, ThumbSize};
+pub use thumb::{CoverFit, Recipe, Thumb, ThumbSize};
