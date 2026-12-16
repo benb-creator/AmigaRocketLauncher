@@ -28,7 +28,8 @@ Every agent working on this project reads this file first.
 
 - The project is written in Rust (see `docs/decisions.md`). Before using cargo: `. /workspace/arl-cache/rust/env.sh` (toolchain in `/workspace/arl-cache/rust`, shared target dir `/workspace/arl-cache/target`, 6 jobs).
 - All agents share the target dir, so cargo builds wait for each other. Use `nice -n 10 cargo check` for routine work, `cargo test` for the crate you changed (`-p <crate>`), and full builds only when needed.
-- Don't install other toolchains or system packages without the orchestrator's OK. Prefer pure-Rust crates; keep heavy dependencies out.
+- CMake is installed in `/workspace/arl-cache/cmake/current` (on PATH via env.sh). You may install other established open-source tools or libraries (e.g. SDL) when your task needs them, only into an ARL-specific folder under `/workspace/arl-cache/<tool>/`, from the project's official release with checksum check. Nothing system-wide.
+- Amiberry 8.5.0 (official x86_64 AppImage, extracted) runs via `/workspace/arl-cache/amiberry/amiberry.sh`. Headless: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy` (or `offscreen`). Only for occasional end-to-end tests. Prefer pure-Rust crates; keep heavy dependencies out.
 
 ## Legal
 
