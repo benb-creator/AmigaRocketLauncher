@@ -31,6 +31,7 @@ Every agent working on this project reads this file first.
 - When you're done, delete your build folder: `rm -rf /workspace/arl-cache/targets/<task>` (disk space is limited).
 - CMake is installed in `/workspace/arl-cache/cmake/current` (on PATH via env.sh). You may install other established open-source tools or libraries (e.g. SDL) when your task needs them, only into an ARL-specific folder under `/workspace/arl-cache/<tool>/`, from the project's official release with checksum check. Nothing system-wide.
 - Amiberry 8.5.0 (official x86_64 AppImage, extracted) runs via `/workspace/arl-cache/amiberry/amiberry.sh`. Headless: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy` (or `offscreen`). Only for occasional end-to-end tests. Prefer pure-Rust crates; keep heavy dependencies out.
+- `tools/write-audit.sh` (by hand, about a minute; strace in `/workspace/arl-cache/strace/current`) runs the release `arl` and Amiberry in a fresh home under strace and flags every write, and every read by ARL, outside the folders the user chose; run it after changes to file writes, scans or Amiberry's paths.
 
 ## Legal
 
