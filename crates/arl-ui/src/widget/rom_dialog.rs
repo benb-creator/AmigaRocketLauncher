@@ -82,12 +82,13 @@ impl RomDialog {
         &self.text
     }
 
-    /// The dialog: "Check again" (focused) searches the places again and closes; "Open shop in
-    /// browser" where the system can open web addresses; "Close".
+    /// The dialog with the shop's QR code: "Check again" (focused) searches the places again and
+    /// closes; "Open shop in browser" where the system can open web addresses; "Close".
     pub fn dialog<U: Host + 'static>(self, texts: &Texts, app: &Rc<App>) -> Dialog<U> {
         let roms = app.roms().clone();
         let mut dialog = Dialog::new(self.title, self.text)
             .width(Self::WIDTH)
+            .code(Roms::SHOP_ADDRESS, texts.get(Word::ScanForShop))
             .button(texts.get(Word::CheckAgain), move |_| {
                 roms.check_again();
                 Transition::Close
@@ -142,6 +143,15 @@ mod tests {
             text.contains("Kickstart 1.3 (A500)") && text.contains("none"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn the_dialog_has_the_shops_code() {
+        let bench = crate::screen::settings::tests::Bench::new("rom-dialog-code");
+        let texts = Texts::new(Language(*b"en"));
+        let rom = RomDialog::new(&texts, AmigaModel::A500, &[], &[]);
+        let dialog: Dialog = rom.dialog(&texts, &bench.app());
+        assert_eq!(dialog.code_address(), Some(Roms::SHOP_ADDRESS));
     }
 
     #[test]

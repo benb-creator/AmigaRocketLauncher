@@ -528,6 +528,29 @@ fn dialog_buttons_and_details() {
 }
 
 #[test]
+fn a_dialog_shows_a_code_at_the_right_above_the_buttons() {
+    let mut ui = TestHost::new("t26-dialog-code");
+    let mut dialog: Dialog<TestHost> = Dialog::new("This game needs a Kickstart ROM", "Buy it.")
+        .width(1200.0)
+        .code("https://www.amigaforever.com/", "Scan to open the shop")
+        .button("Close", |_| Transition::Close);
+    dialog.enter(&mut ui);
+    let root = ui.node(dialog.root());
+    let code = (root.children().iter())
+        .map(|child| ui.node(*child))
+        .find(|node| (node.width, node.height) == (240.0, 240.0))
+        .expect("the code's picture");
+    assert!(code.x > 600.0, "at the right");
+    // After plate, title, text and details.
+    let button = ui.node(root.children()[4]);
+    assert_eq!(button.height, crate::widget::button::Button::HEIGHT);
+    assert!(
+        button.y > code.y + code.height,
+        "the buttons below the code"
+    );
+}
+
+#[test]
 fn panel_moves_the_focus_opens_sub_lists_and_closes() {
     let mut ui = TestHost::new("t26-panel");
     let root = ui.scene().root();

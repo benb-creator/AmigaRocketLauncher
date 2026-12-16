@@ -263,6 +263,7 @@ words! {
     Both => "{} and {}",
     CheckAgain => "Check again",
     OpenShop => "Open shop in browser",
+    ScanForShop => "Scan to open the shop",
     // Dialogs when a game does not start (`ux.md` 2.7).
     DidNotStart => "{} did not start",
     RomRejected => "The emulator could not use the Kickstart ROM. Copy the ROM files to the stick again.",

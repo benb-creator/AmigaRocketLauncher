@@ -1,15 +1,16 @@
 //! `Dialog`: a centred card for something that needs a decision: a title, one or two sentences, the
 //! technical text behind "Details", and one to three buttons with the safe one focused (`ux.md` 2.12;
-//! `ux.md` 4, row 26).
+//! `ux.md` 4, row 26); at the right a QR code of a web address where one helps (`ux.md` 2.11).
 
 use arl_media::text::Fit;
 
 use crate::anim::{Animation, Target, Timeline};
 use crate::screen::{Hint, Host, Overlay, Scrim, Transition, canvas_width};
-use crate::text::Label;
+use crate::text::{Label, Picture};
 use crate::texts::Word;
+use crate::texture::{ImagePriority, ImageRequest, ImageSource};
 use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
-use crate::{Action, NodeId, NodeKind, Ui, theme};
+use crate::{Action, NodeId, NodeKind, Recipe, Ui, theme};
 
 /// A dialog: made with `new`, `details` and one `button` per choice (`safe` and `cancel` mark the
 /// button added last), opened with `Transition::Open`.
@@ -17,6 +18,8 @@ pub struct Dialog<U = Ui> {
     title: String,
     text: String,
     details: Option<String>,
+    /// A web address shown as a QR code, and the words below it.
+    code: Option<(String, String)>,
     width: f32,
     choices: Vec<Choice<U>>,
     /// Focused when the dialog opens.
@@ -52,6 +55,8 @@ struct Nodes {
     /// The choices, then "Details" if there is technical text.
     buttons: Vec<Button>,
     open: bool,
+    /// The QR code and its words.
+    code: Option<(Picture, Label)>,
 }
 
 impl<U: Host + 'static> Dialog<U> {
@@ -61,6 +66,8 @@ impl<U: Host + 'static> Dialog<U> {
     const GAP: f32 = 24.0;
     const BEFORE_BUTTONS: f32 = 48.0;
     const BETWEEN_BUTTONS: f32 = 16.0;
+    /// The side of the QR code.
+    const CODE: f32 = 240.0;
     /// Grows from this size when it opens, shrinks to it when it closes.
     const SMALL: f32 = 0.94;
 
@@ -69,6 +76,7 @@ impl<U: Host + 'static> Dialog<U> {
             title: title.into(),
             text: text.into(),
             details: None,
+            code: None,
             width: Self::WIDTH,
             choices: Vec::new(),
             safe: None,
@@ -87,6 +95,17 @@ impl<U: Host + 'static> Dialog<U> {
     }
 
     /// 960 by default; the ROM dialog is 1200 wide.
+    /// A QR code of `address` at the right, for a phone, with `words` below it.
+    pub fn code(mut self, address: impl Into<String>, words: impl Into<String>) -> Dialog<U> {
+        self.code = Some((address.into(), words.into()));
+        self
+    }
+
+    /// The address of the QR code.
+    pub fn code_address(&self) -> Option<&str> {
+        self.code.as_ref().map(|(address, _)| address.as_str())
+    }
+
     pub fn width(mut self, width: f32) -> Dialog<U> {
         self.width = width;
         self
@@ -185,6 +204,16 @@ impl<U: Host + 'static> Dialog<U> {
             set_position(scene, nodes.details.root(), Self::PADDING, y);
             y += nodes.details.size().1 + Self::GAP;
         }
+        if let Some((_, words)) = &nodes.code {
+            let x = self.width - Self::PADDING - Self::CODE;
+            set_position(
+                scene,
+                words.root(),
+                x,
+                Self::TOP + Self::CODE + Self::GAP / 2.0,
+            );
+            y = y.max(Self::TOP + Self::CODE + Self::GAP + words.size().1 + Self::GAP);
+        }
         y += Self::BEFORE_BUTTONS - Self::GAP;
         let mut x = Self::PADDING;
         for button in &nodes.buttons {
@@ -210,8 +239,15 @@ impl<U: Host + 'static> Overlay<U> for Dialog<U> {
         let texts = ui.texts();
         self.words = (texts.get(Word::Choose), texts.get(Word::Close));
         let details_word = texts.get(Word::Details);
-        let inner = self.width - 2.0 * Self::PADDING;
+        // The texts leave room for the code at the right, and may take more lines for it.
+        let (beside, lines) = match self.code {
+            Some(_) => (Self::CODE + Self::PADDING, 10),
+            None => (0.0, 6),
+        };
+        let inner = self.width - 2.0 * Self::PADDING - beside;
         let scene = ui.scene();
+        // The code at its size in pixels, so that each module is sharp.
+        let pixels = (Self::CODE * scene.get(scene.root()).map_or(1.0, |root| root.scale)).round();
         let parent = scene.root();
         let root = scene.add(parent, NodeKind::Group);
         let plate = add_rect(scene, root, theme::SURFACE, [0.0; 4]);
@@ -221,7 +257,7 @@ impl<U: Host + 'static> Overlay<U> for Dialog<U> {
             ..Fit::default()
         };
         let mut title = Label::new(scene, root, theme::HEADING, fit(2));
-        let mut text = Label::new(scene, root, theme::BODY, fit(6));
+        let mut text = Label::new(scene, root, theme::BODY, fit(lines));
         let mut details = Label::new(scene, root, theme::META, fit(8));
         details.set_colour(scene, theme::TEXT_DIM);
         title.set_text(ui, &self.title, None);
@@ -244,6 +280,33 @@ impl<U: Host + 'static> Overlay<U> for Dialog<U> {
         if let Some(button) = buttons.get_mut(self.focus) {
             button.set_focus(ui, true);
         }
+        let code = self.code.as_ref().map(|(address, words)| {
+            let scene = ui.scene();
+            let mut picture = Picture::new(scene, root, Self::CODE, Self::CODE);
+            let x = self.width - Self::PADDING - Self::CODE;
+            set_position(scene, picture.root(), x, Self::TOP);
+            let fit = Fit {
+                width: Self::CODE,
+                lines: 3,
+                ..Fit::default()
+            };
+            let mut label = Label::new(scene, root, theme::META, fit);
+            label.set_colour(scene, theme::TEXT_DIM);
+            label.set_text(ui, words, None);
+            picture.show(
+                ui,
+                ImageRequest {
+                    source: ImageSource::Qr(address.as_str().into()),
+                    recipe: Recipe::Fit {
+                        width: pixels as u32,
+                        height: pixels as u32,
+                    },
+                    priority: ImagePriority::Visible,
+                },
+                None,
+            );
+            (picture, label)
+        });
         self.nodes = Some(Nodes {
             root,
             plate,
@@ -252,6 +315,7 @@ impl<U: Host + 'static> Overlay<U> for Dialog<U> {
             details,
             buttons,
             open: false,
+            code,
         });
         self.lay_out(ui);
         let node = ui.scene().node(root);
@@ -281,6 +345,10 @@ impl<U: Host + 'static> Overlay<U> for Dialog<U> {
         nodes.details.update(ui);
         for button in &mut nodes.buttons {
             button.update(ui);
+        }
+        if let Some((picture, words)) = &mut nodes.code {
+            picture.update(ui);
+            words.update(ui);
         }
     }
 
