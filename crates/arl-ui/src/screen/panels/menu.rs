@@ -10,7 +10,9 @@ use arl_observable::{List, Observable, Subscriptions};
 
 use super::{ActivityPanel, Event, Item, Line, Sheet};
 use crate::bind::Watch;
+use crate::screen::help::HelpScreen;
 use crate::screen::library::Captions;
+use crate::screen::settings::SettingsScreen;
 use crate::screen::{Hint, Overlay, Transition};
 use crate::texts::{Texts, Word};
 use crate::widget::dialog::Dialog;
@@ -253,11 +255,11 @@ impl MenuPanel {
         }
         items.push(Item::Divider);
         items.push(line(Key::Activity, Word::Activity).row());
-        items.push(line(Key::Settings, Word::Settings).enabled(false).row());
+        items.push(line(Key::Settings, Word::Settings).row());
         if capabilities.eject && sources.iter().any(|source| source.can_eject()) {
             items.push(line(Key::Eject, Word::EjectDrive).more().row());
         }
-        items.push(line(Key::Help, Word::Help).enabled(false).row());
+        items.push(line(Key::Help, Word::Help).row());
         items.push(line(Key::Quit, Word::Quit).enabled(false).row());
         if capabilities.power {
             items.push(line(Key::ShutDown, Word::ShutDown).enabled(false).row());
@@ -294,6 +296,8 @@ impl MenuPanel {
             Key::Eject => self.open(ui, Level::Eject, Word::EjectDrive),
             Key::Impossible => self.open(ui, Level::Impossible, Word::CannotConvert),
             Key::Activity => return Transition::Open(Box::new(ActivityPanel::new(ui))),
+            Key::Settings => return Transition::Push(Box::new(SettingsScreen::new(ui))),
+            Key::Help => return Transition::Push(Box::new(HelpScreen::new(ui))),
             Key::Stick(id) => {
                 let Some(source) = source(&id) else {
                     return Transition::Stay;
@@ -327,8 +331,6 @@ impl MenuPanel {
             | Key::ChangeMatch
             | Key::Refetch
             | Key::Identify
-            | Key::Settings
-            | Key::Help
             | Key::Quit
             | Key::ShutDown
             | Key::Restart

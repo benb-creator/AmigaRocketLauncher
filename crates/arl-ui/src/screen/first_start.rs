@@ -1,1 +1,717 @@
-//! `FirstStart` (task T54).
+//! `FirstStart` (`ux.md` 2.10, `first-start.svg`): shown once, and again at any start while ROMs or
+//! games are missing. Three cards say what is there (Amiga ROMs, games on the drives, online games);
+//! "Start browsing" is always there and has the focus.
+
+use std::rc::Rc;
+
+use arl_core::App;
+use arl_media::text::Fit;
+use arl_model::{KickstartVersion, SourceId, SourceKind, SourceState};
+use arl_observable::{List, Subscriptions};
+
+use super::details::Named;
+use super::library::{Captions, LibraryScreen};
+use super::{Hint, Screen, Transition, canvas_width};
+use crate::anim::{Animation, Target};
+use crate::bind::Watch;
+use crate::text::Label;
+use crate::texts::{Texts, Word};
+use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
+use crate::widget::dialog::Dialog;
+use crate::widget::rom_dialog::RomDialog;
+use crate::widget::switch::Switch;
+use crate::{Action, NodeId, NodeKind, Ui, theme};
+
+/// The welcome page with the three cards.
+pub struct FirstStart {
+    app: Rc<App>,
+    texts: Texts,
+    captions: Captions,
+    root: NodeId,
+    title: Label,
+    subtitle: Label,
+    roms: Card,
+    games: Card,
+    online: Card,
+    /// The scan progress under the games card: track and amber part; hidden without a known total.
+    track: NodeId,
+    progress: NodeId,
+    /// Shown while no ROM is found.
+    get_roms: Button,
+    switch: Switch,
+    start: Button,
+    note: Label,
+    focus: Item,
+    /// The last pointer position, in canvas units.
+    pointer: (f32, f32),
+    /// The ROMs, the sources, the online sources or the switch changed.
+    changed: Watch,
+    _subscriptions: Subscriptions,
+}
+
+/// What can have the focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Item {
+    GetRoms,
+    Online,
+    Start,
+}
+
+/// The state icon of a card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum State {
+    /// A tick in `ok`.
+    Done,
+    /// A warning in `accent`.
+    Missing,
+    /// Still looking: dots on `surface-hi` (the progress ring needs T53's widget).
+    Busy,
+    /// Nothing to say: an empty disc on `surface-hi`.
+    Idle,
+}
+
+/// One card: a plate with a state icon, a title and one or two lines.
+struct Card {
+    icon: NodeId,
+    mark: Label,
+    title: Label,
+    text: Label,
+}
+
+impl Card {
+    const WIDTH: f32 = 1080.0;
+    const HEIGHT: f32 = 136.0;
+    const ICON: f32 = 48.0;
+    /// Where title and text start, right of the icon.
+    const TEXT_X: f32 = 112.0;
+    /// Room on the right for the card's button or switch.
+    const AFTER: f32 = 280.0;
+
+    fn new(ui: &mut Ui, parent: NodeId, x: f32, y: f32, title: &str) -> Card {
+        let scene = ui.scene();
+        add_rect(
+            scene,
+            parent,
+            theme::SURFACE,
+            [x, y, Self::WIDTH, Self::HEIGHT],
+        );
+        let icon_y = y + (Self::HEIGHT - Self::ICON) / 2.0;
+        let icon = add_rect(
+            scene,
+            parent,
+            theme::SURFACE_HI,
+            [x + 36.0, icon_y, Self::ICON, Self::ICON],
+        );
+        let mut mark = Label::new(scene, parent, theme::HEADING, Fit::default());
+        let mut title_label = Label::new(scene, parent, theme::HEADING, Fit::default());
+        let fit = Fit {
+            width: Self::WIDTH - Self::TEXT_X - Self::AFTER,
+            lines: 2,
+            ..Fit::default()
+        };
+        let mut text = Label::new(scene, parent, theme::META, fit);
+        text.set_colour(scene, theme::TEXT_DIM);
+        mark.set_colour(scene, theme::BG);
+        title_label.set_text(ui, title, None);
+        let scene = ui.scene();
+        set_position(scene, title_label.root(), x + Self::TEXT_X, y + 24.0);
+        set_position(scene, text.root(), x + Self::TEXT_X, y + 70.0);
+        Card {
+            icon,
+            mark,
+            title: title_label,
+            text,
+        }
+    }
+
+    fn set(&mut self, ui: &mut Ui, state: State, text: &str) {
+        let (colour, mark) = match state {
+            State::Done => (theme::OK, "✓"),
+            State::Missing => (theme::ACCENT, "!"),
+            State::Busy => (theme::SURFACE_HI, "…"),
+            State::Idle => (theme::SURFACE_HI, ""),
+        };
+        ui.scene().node(self.icon).set_colour(colour);
+        let ink = match state {
+            State::Busy => theme::TEXT,
+            _ => theme::BG,
+        };
+        self.mark.set_colour(ui.scene(), ink);
+        self.mark.set_text(ui, mark, None);
+        self.text.set_text(ui, text, None);
+        // The mark in the middle of the icon.
+        let (width, height) = self.mark.size();
+        let icon = ui.scene().get(self.icon).expect("the icon is in the scene");
+        let (x, y) = (
+            icon.x + (Self::ICON - width) / 2.0,
+            icon.y + (Self::ICON - height) / 2.0,
+        );
+        set_position(ui.scene(), self.mark.root(), x, y);
+    }
+
+    fn update(&mut self, ui: &mut Ui) {
+        self.mark.update(ui);
+        self.title.update(ui);
+        self.text.update(ui);
+    }
+}
+
+impl FirstStart {
+    /// The key in the UI's part of the session that marks the first start as seen.
+    const SEEN: &str = "first_start_seen";
+    const TITLE_Y: f32 = 134.0;
+    const CARDS_Y: f32 = 290.0;
+    const CARD_PITCH: f32 = 152.0;
+    const START_Y: f32 = 761.0;
+
+    /// Whether the first start shows: it has never shown, or ROMs or games are missing.
+    pub fn is_needed(app: &App) -> bool {
+        let seen = app.session().ui_state().get(Self::SEEN) == Some(&true.into());
+        !seen
+            || app.roms().set().list().is_empty()
+            || !app
+                .library()
+                .sources()
+                .snapshot()
+                .iter()
+                .any(|source| *source.kind() != SourceKind::Online && source.game_count() > 0)
+    }
+
+    pub fn new(ui: &mut Ui) -> FirstStart {
+        let app = ui.app().clone();
+        let texts = Texts::new(ui.texts().language());
+        let captions = Captions::new(texts.language(), app.library().sources());
+        let x = (canvas_width(ui.scene()) - Card::WIDTH) / 2.0;
+        let scene = ui.scene();
+        let parent = scene.root();
+        let root = scene.add(parent, NodeKind::Group);
+        add_rect(
+            scene,
+            root,
+            theme::BG,
+            [0.0, 0.0, theme::MAX_WIDTH, theme::HEIGHT],
+        );
+        let mut title = Label::new(scene, root, theme::DISPLAY_L, Fit::default());
+        let mut subtitle = Label::new(scene, root, theme::BODY, Fit::default());
+        subtitle.set_colour(scene, theme::TEXT_DIM);
+        let mut note = Label::new(scene, root, theme::META, Fit::default());
+        note.set_colour(scene, theme::TEXT_DIM);
+        let welcome = texts.fill(Word::Welcome, &[texts.get(Word::AppName)]);
+        title.set_text(ui, &welcome, None);
+        subtitle.set_text(ui, texts.get(Word::TwoThings), None);
+        note.set_text(ui, texts.get(Word::BrowseNow), None);
+        let card_y = |at: f32| Self::CARDS_Y + at * Self::CARD_PITCH;
+        let roms = Card::new(ui, root, x, card_y(0.0), texts.get(Word::AmigaRoms));
+        let games = Card::new(ui, root, x, card_y(1.0), texts.get(Word::GamesOnDrives));
+        let online = Card::new(ui, root, x, card_y(2.0), texts.get(Word::OnlineGamesCard));
+        let games_bottom = Self::CARDS_Y + Self::CARD_PITCH + Card::HEIGHT;
+        let scene = ui.scene();
+        let track = add_rect(
+            scene,
+            root,
+            theme::LINE,
+            [x, games_bottom - 6.0, Card::WIDTH, 6.0],
+        );
+        let progress = add_rect(
+            scene,
+            root,
+            theme::ACCENT,
+            [x, games_bottom - 6.0, 0.0, 6.0],
+        );
+        let get_roms = Button::new(ui, root, texts.get(Word::GetRoms), Look::RAISED);
+        let button_y = Self::CARDS_Y + (Card::HEIGHT - Button::HEIGHT) / 2.0;
+        let right = x + Card::WIDTH - 28.0;
+        set_position(
+            ui.scene(),
+            get_roms.root(),
+            right - get_roms.width(),
+            button_y,
+        );
+        let words = [texts.get(Word::Off), texts.get(Word::On)];
+        let shown = app.browser().visibility().show_online().get();
+        let switch = Switch::new(ui, root, words, shown);
+        let switch_y =
+            Self::CARDS_Y + 2.0 * Self::CARD_PITCH + (Card::HEIGHT - Switch::HEIGHT) / 2.0;
+        set_position(ui.scene(), switch.root(), right - switch.width(), switch_y);
+        let mut start = Button::new(ui, root, texts.get(Word::StartBrowsing), Look::RAISED);
+        set_position(ui.scene(), start.root(), x, Self::START_Y);
+        let note_y = Self::START_Y + (Button::HEIGHT - theme::META.line) / 2.0;
+        let scene = ui.scene();
+        set_position(
+            scene,
+            note.root(),
+            x + start.width() + theme::SPACE[4],
+            note_y,
+        );
+        set_position(scene, title.root(), x, Self::TITLE_Y);
+        set_position(scene, subtitle.root(), x, Self::TITLE_Y + 76.0);
+        start.set_focus(ui, true);
+        let changed = Watch::new(ui.frames());
+        let mut subscriptions = Subscriptions::default();
+        // The sources' list tracks their states and game counts.
+        subscriptions.add(changed.on(app.library().sources().changed()));
+        subscriptions.add(changed.on(app.online().sources().changed()));
+        subscriptions.add(changed.on(app.roms().set().list().changed()));
+        subscriptions.add(changed.on(app.roms().scanning().changed()));
+        subscriptions.add(changed.on(app.browser().visibility().show_online().changed()));
+        let mut first = FirstStart {
+            app,
+            texts,
+            captions,
+            root,
+            title,
+            subtitle,
+            roms,
+            games,
+            online,
+            track,
+            progress,
+            get_roms,
+            switch,
+            start,
+            note,
+            focus: Item::Start,
+            pointer: (-1.0, -1.0),
+            changed,
+            _subscriptions: subscriptions,
+        };
+        first.show(ui);
+        first
+    }
+
+    /// Shows online games. The first time, a dialog asks before (`ux.md` 2.3); its "Turn on" also lets the
+    /// online lists be fetched (`Settings.online.confirmed`). For every switch to online games: the
+    /// top bar, the View panel, this page and the empty library.
+    pub fn show_online(app: &Rc<App>, texts: &Texts) -> Transition {
+        if app.settings().online.confirmed.value().get() {
+            app.browser().visibility().show_online().set(true);
+            return Transition::Stay;
+        }
+        let names = Self::online_names(app);
+        let names = match names.is_empty() {
+            true => texts.get(Word::SitesThatAllowIt).to_string(),
+            false => names,
+        };
+        let app = app.clone();
+        let dialog = Dialog::new(
+            texts.get(Word::ShowOnlineTitle),
+            texts.fill(Word::ShowOnlineText, &[&names]),
+        )
+        .button(texts.get(Word::TurnOn), move |_| {
+            app.settings().online.confirmed.set(true);
+            app.browser().visibility().show_online().set(true);
+            Transition::Close
+        })
+        .safe()
+        .button(texts.get(Word::NotNow), |_| Transition::Close)
+        .cancel();
+        Transition::Open(Box::new(dialog))
+    }
+
+    /// The names of the online sources, "Amigaland, archive.org, Aminet"; empty before their lists load.
+    fn online_names(app: &App) -> String {
+        let names: Vec<_> = (app.online().sources().snapshot().iter())
+            .map(|source| source.name())
+            .collect();
+        names.join(", ")
+    }
+
+    /// "a", "a and b", "a, b and c".
+    fn and_list(texts: &Texts, items: &[String]) -> String {
+        match items.split_last() {
+            Some((last, rest)) if !rest.is_empty() => {
+                texts.fill(Word::Both, &[&rest.join(", "), last])
+            }
+            _ => items.concat(),
+        }
+    }
+
+    /// Shows the state of ROMs, drives and online games in the cards.
+    fn show(&mut self, ui: &mut Ui) {
+        let texts = &self.texts;
+        // Amiga ROMs.
+        let roms = self.app.roms();
+        let found = roms.set().list().snapshot();
+        let (state, text) = if found.is_empty() {
+            match roms.scanning().get() {
+                true => (State::Busy, texts.get(Word::LookingForRoms).to_string()),
+                false => (State::Missing, texts.get(Word::RomsMissing).to_string()),
+            }
+        } else {
+            let mut versions: Vec<KickstartVersion> = (found.iter())
+                .map(|rom| rom.identity.kickstart.version)
+                .collect();
+            versions.sort();
+            versions.dedup();
+            let versions: Vec<String> = versions
+                .iter()
+                .map(|version| version.name().into())
+                .collect();
+            let mut places: Vec<&SourceId> = Vec::new();
+            for rom in &found {
+                if !places.contains(&&rom.source) {
+                    places.push(&rom.source);
+                }
+            }
+            let sources = self.app.library().sources().snapshot();
+            let places: Vec<String> = (places.into_iter())
+                .map(
+                    |id| match (id, sources.iter().find(|source| source.id() == id)) {
+                        (SourceId::Device, _) => texts.get(Word::OnThisDevice).to_string(),
+                        (_, Some(source)) => source.name().to_string(),
+                        (_, None) => texts.get(Word::UsbStick).to_string(),
+                    },
+                )
+                .collect();
+            let kickstart = texts.fill(Word::Kickstart, &[&Self::and_list(texts, &versions)]);
+            let text = texts.fill(
+                Word::RomFound,
+                &[&kickstart, &Self::and_list(texts, &places)],
+            );
+            (State::Done, text)
+        };
+        self.roms.set(ui, state, &text);
+        let missing = found.is_empty();
+        ui.scene().node(self.get_roms.root()).visible = missing;
+        if !missing && self.focus == Item::GetRoms {
+            self.set_focus(ui, Item::Online);
+        }
+        // Games on the drives: each stick, and this device when it has games.
+        let texts = &self.texts;
+        let sources = self.app.library().sources().snapshot();
+        let mut lines = Vec::new();
+        let (mut done, mut total, mut scanning) = (0, 0, false);
+        for source in &sources {
+            let (count, kind) = (source.game_count(), *source.kind());
+            let name = match kind {
+                SourceKind::Stick => format!("{} · {}", texts.get(Word::Usb), source.name()),
+                SourceKind::Device if count > 0 => texts.get(Word::ThisDevice).to_string(),
+                _ => continue,
+            };
+            let games = self.captions.games(count);
+            match source.state() {
+                SourceState::Connected => scanning = true,
+                SourceState::Scanning {
+                    done: now,
+                    total: all,
+                } => {
+                    scanning = true;
+                    if let Some(all) = all {
+                        (done, total) = (done + now, total + all);
+                    }
+                    lines.push(texts.fill(Word::StillScanning, &[&name, &games]));
+                }
+                _ if count > 0 => lines.push(texts.fill(Word::DriveGames, &[&name, &games])),
+                _ => {}
+            }
+        }
+        let state = match (scanning, lines.is_empty()) {
+            (true, _) => State::Busy,
+            (false, false) => State::Done,
+            (false, true) => State::Missing,
+        };
+        if lines.is_empty() {
+            lines.push(texts.get(Word::InsertStick).to_string());
+        }
+        self.games.set(ui, state, &lines.join(" · "));
+        let shown = total > 0;
+        for node in [self.track, self.progress] {
+            ui.scene().node(node).visible = shown;
+        }
+        if shown {
+            let track = ui
+                .scene()
+                .get(self.track)
+                .expect("the track is in the scene");
+            let [x, y, height] = [track.x, track.y, track.height];
+            let width = Card::WIDTH * done.min(total) as f32 / total as f32;
+            set_area(ui.scene(), self.progress, [x, y, width, height]);
+        }
+        // Online games.
+        let names = Self::online_names(&self.app);
+        let text = match names.is_empty() {
+            true => self.texts.get(Word::OnlineSites).to_string(),
+            false => self.texts.fill(Word::OnlineGamesFrom, &[&names]),
+        };
+        let on = self.app.browser().visibility().show_online().get();
+        let state = if on { State::Done } else { State::Idle };
+        self.online.set(ui, state, &text);
+        self.switch.set_on(ui, on);
+    }
+
+    /// The items that can have the focus, top to bottom.
+    fn items(&self) -> Vec<Item> {
+        let roms = self.app.roms().set().list().is_empty();
+        [
+            (Item::GetRoms, roms),
+            (Item::Online, true),
+            (Item::Start, true),
+        ]
+        .into_iter()
+        .filter_map(|(item, shown)| shown.then_some(item))
+        .collect()
+    }
+
+    fn set_focus(&mut self, ui: &mut Ui, item: Item) {
+        self.get_roms.set_focus(ui, item == Item::GetRoms);
+        self.switch.set_focus(ui, item == Item::Online);
+        self.start.set_focus(ui, item == Item::Start);
+        self.focus = item;
+    }
+
+    /// The item under a point of the canvas.
+    fn item_at(&self, ui: &mut Ui, (x, y): (f32, f32)) -> Option<Item> {
+        let scene = ui.scene();
+        let switch = scene.get(self.switch.root())?;
+        let on_switch = x >= switch.x
+            && x < switch.x + switch.width
+            && y >= switch.y
+            && y < switch.y + switch.height;
+        self.items().into_iter().find(|item| match item {
+            Item::GetRoms => self.get_roms.contains(scene, (x, y)),
+            Item::Online => on_switch,
+            Item::Start => self.start.contains(scene, (x, y)),
+        })
+    }
+
+    /// Does what the focused item stands for.
+    fn choose(&mut self, ui: &mut Ui) -> Transition {
+        match self.focus {
+            Item::GetRoms => {
+                self.get_roms.press(ui);
+                // The dialog of Play, for the machine of games without own settings.
+                let settings = self.app.settings();
+                let machine = settings.emulation.machine.value().get().machine();
+                let (needed, found) = self.app.roms().set().needed_and_found(&machine);
+                let dialog = RomDialog::new(&self.texts, machine.model, &needed, &found);
+                Transition::Open(Box::new(dialog.dialog(&self.texts, &self.app)))
+            }
+            Item::Online => {
+                let online = self.app.browser().visibility().show_online();
+                if online.get() {
+                    online.set(false);
+                    return Transition::Stay;
+                }
+                Self::show_online(&self.app, &self.texts)
+            }
+            Item::Start => {
+                self.start.press(ui);
+                let session = self.app.session();
+                let mut state = session.ui_state();
+                if !state.is_object() {
+                    state = serde_json::json!({});
+                }
+                state[Self::SEEN] = true.into();
+                session.set_ui_state(state);
+                Transition::Replace(Box::new(LibraryScreen::new(ui)))
+            }
+        }
+    }
+}
+
+impl Screen for FirstStart {
+    fn root(&self) -> NodeId {
+        self.root
+    }
+
+    fn enter(&mut self, ui: &mut Ui) {
+        ui.scene().set_background(theme::BG);
+        ui.scene().node(self.root).opacity = 0.0;
+        ui.animator()
+            .animate(self.root, Target::Opacity(1.0), Animation::StartFade);
+    }
+
+    fn leave(&mut self, ui: &mut Ui) {
+        ui.animator()
+            .animate(self.root, Target::Opacity(0.0), Animation::StartFade);
+    }
+
+    fn update(&mut self, ui: &mut Ui) {
+        if self.changed.take() {
+            self.show(ui);
+        }
+        for card in [&mut self.roms, &mut self.games, &mut self.online] {
+            card.update(ui);
+        }
+        for label in [&mut self.title, &mut self.subtitle, &mut self.note] {
+            label.update(ui);
+        }
+        self.get_roms.update(ui);
+        self.switch.update(ui);
+        self.start.update(ui);
+    }
+
+    fn act(&mut self, action: &Action, ui: &mut Ui) -> Transition {
+        let items = self.items();
+        let at = items
+            .iter()
+            .position(|item| *item == self.focus)
+            .unwrap_or(0);
+        match action {
+            Action::Up if at > 0 => self.set_focus(ui, items[at - 1]),
+            Action::Down if at + 1 < items.len() => self.set_focus(ui, items[at + 1]),
+            Action::Accept => return self.choose(ui),
+            Action::Back => {
+                self.focus = Item::Start;
+                return self.choose(ui);
+            }
+            Action::Point(x, y) => {
+                self.pointer = (*x, *y);
+                if let Some(item) = self.item_at(ui, self.pointer) {
+                    self.set_focus(ui, item);
+                }
+            }
+            Action::Click if self.item_at(ui, self.pointer) == Some(self.focus) => {
+                return self.choose(ui);
+            }
+            Action::Fullscreen | Action::Help | Action::Menu => return Transition::Pass,
+            _ => {}
+        }
+        Transition::Stay
+    }
+
+    fn hints(&self) -> Vec<Hint> {
+        [
+            (Action::Accept, Word::Select),
+            (Action::Back, Word::StartBrowsing),
+        ]
+        .map(|(action, word)| Hint {
+            action,
+            label: self.texts.get(word),
+        })
+        .to_vec()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use arl_model::{AmigaModel, Kickstart, KickstartRom, OnlineKey, RomIdentity, RomRole, Source};
+
+    use super::*;
+    use crate::screen::library::tests::{add, stick};
+    use crate::screen::settings::tests::Bench;
+
+    fn rom(version: KickstartVersion, source: SourceId) -> Rc<KickstartRom> {
+        Rc::new(KickstartRom {
+            identity: RomIdentity {
+                kickstart: Kickstart {
+                    version,
+                    revision: (0, 0),
+                },
+                models: vec![AmigaModel::A1200],
+                role: RomRole::Kickstart,
+                crc32: 0,
+                sha1: [0; 20],
+            },
+            source,
+            path: Arc::from(std::path::Path::new("/roms/kick.rom")),
+            encoded: false,
+            from_thea1200: false,
+        })
+    }
+
+    #[test]
+    fn the_cards_follow_roms_drives_and_the_online_switch() {
+        let mut bench = Bench::new("first-start");
+        let app = bench.app();
+        // The ROM search of this device at start would take the ROMs the test adds away again.
+        while app.roms().scanning().get() {
+            app.wait(Some(Duration::from_millis(10)));
+            app.pump(Duration::from_millis(50));
+        }
+        assert!(FirstStart::is_needed(&app), "never seen, nothing found");
+        let mut first = FirstStart::new(&mut bench.ui);
+        first.enter(&mut bench.ui);
+        assert!(first.roms.text.text().contains("No Kickstart ROM"));
+        assert!(first.games.text.text().contains("Insert a USB stick"));
+        assert_eq!(first.focus, Item::Start, "Start browsing has the focus");
+        assert_eq!(first.items(), [Item::GetRoms, Item::Online, Item::Start]);
+
+        // A stick being scanned with two games found so far, then ready; its ROMs.
+        let source = Source::new(stick(), SourceKind::Stick, "GAMES-1".into(), None, None);
+        source.set_state(SourceState::Scanning {
+            done: 62,
+            total: Some(100),
+        });
+        app.library().sources().push(source.clone());
+        add(app.library(), 1, "Agony", None);
+        add(app.library(), 2, "Turrican", None);
+        bench.pass(&mut first);
+        assert!(
+            first.games.text.text().contains("2 games so far"),
+            "{}",
+            first.games.text.text()
+        );
+        assert!(bench.ui.scene().get(first.progress).unwrap().visible);
+        source.set_state(SourceState::Ready);
+        let list = app.roms().set().list();
+        list.push(rom(KickstartVersion::V3_1, source.id().clone()));
+        list.push(rom(KickstartVersion::V1_3, SourceId::Device));
+        bench.pass(&mut first);
+        assert_eq!(first.games.text.text(), "USB · GAMES-1: 2 games");
+        assert!(!bench.ui.scene().get(first.progress).unwrap().visible);
+        assert_eq!(
+            first.roms.text.text(),
+            "Kickstart 1.3 and 3.1 found on GAMES-1 and this device"
+        );
+        assert_eq!(first.items(), [Item::Online, Item::Start], "Get ROMs goes");
+
+        // The online switch asks the first time; once confirmed, it switches at once.
+        app.online().sources().push(Source::new(
+            SourceId::Online(OnlineKey("aminet".into())),
+            SourceKind::Online,
+            "Aminet".into(),
+            None,
+            None,
+        ));
+        bench.pass(&mut first);
+        assert!(first.online.text.text().contains("Aminet"));
+        first.act(&Action::Up, &mut bench.ui);
+        assert_eq!(first.focus, Item::Online);
+        assert!(matches!(
+            first.act(&Action::Accept, &mut bench.ui),
+            Transition::Open(_)
+        ));
+        assert!(!app.browser().visibility().show_online().get());
+        app.settings().online.confirmed.set(true);
+        assert!(matches!(
+            first.act(&Action::Accept, &mut bench.ui),
+            Transition::Stay
+        ));
+        bench.pass(&mut first);
+        assert!(first.switch.is_on());
+        first.act(&Action::Accept, &mut bench.ui);
+        assert!(!app.browser().visibility().show_online().get());
+
+        // Start browsing goes to the library and marks the first start as seen; with ROMs and games
+        // it does not come again.
+        first.act(&Action::Down, &mut bench.ui);
+        assert!(matches!(
+            first.act(&Action::Accept, &mut bench.ui),
+            Transition::Replace(_)
+        ));
+        assert!(!FirstStart::is_needed(&app));
+        list.replace_all(Vec::new());
+        assert!(FirstStart::is_needed(&app), "the ROMs went");
+    }
+
+    #[test]
+    fn get_roms_opens_the_rom_dialog() {
+        let mut bench = Bench::new("first-start-roms");
+        let mut first = FirstStart::new(&mut bench.ui);
+        first.act(&Action::Up, &mut bench.ui);
+        first.act(&Action::Up, &mut bench.ui);
+        assert_eq!(first.focus, Item::GetRoms);
+        assert!(matches!(
+            first.act(&Action::Accept, &mut bench.ui),
+            Transition::Open(_)
+        ));
+        assert!(matches!(
+            first.act(&Action::Back, &mut bench.ui),
+            Transition::Replace(_)
+        ));
+    }
+}

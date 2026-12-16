@@ -41,6 +41,7 @@ fn main() -> ExitCode {
 struct Program {
     app: Rc<App>,
     environment: Environment,
+    logger: &'static Logger,
 }
 
 impl Program {
@@ -67,6 +68,7 @@ impl Program {
         Program {
             app: App::new(environment.clone()),
             environment,
+            logger,
         }
     }
 
@@ -98,6 +100,8 @@ impl Program {
                 return ExitCode::FAILURE;
             }
         };
+        let logger = self.logger;
+        ui.set_log(move || logger.lines());
         match ui.run() {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {

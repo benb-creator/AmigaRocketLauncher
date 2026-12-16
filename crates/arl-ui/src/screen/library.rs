@@ -17,6 +17,8 @@ use arl_model::{
 use arl_observable::{List, Observable, ObservableVec, Subscriptions};
 
 use super::details::{DetailsScreen, canvas_area};
+use super::first_start::FirstStart;
+use super::help::HelpScreen;
 use super::panels::{ActivityPanel, BrowsePanel, Filtering, MenuPanel, ViewPanel};
 use super::search::SearchScreen;
 use super::{Hint, Screen, Transition};
@@ -319,6 +321,10 @@ impl LibraryScreen {
             return Some(Case::Library { online });
         }
         let sources = self.app.library().sources().snapshot();
+        let unreachable = online
+            && sources.iter().any(|source| {
+                source.kind() == &SourceKind::Online && source.state() == SourceState::Offline
+            });
         let sticks: Vec<&Rc<Source>> = sources
             .iter()
             .filter(|source| source.kind() == &SourceKind::Stick)
@@ -337,6 +343,7 @@ impl LibraryScreen {
                 .find(|stick| stick.state() == SourceState::Ready)
             {
                 Some(stick) => Case::Stick(stick.id().clone(), stick.name()),
+                None if unreachable => Case::Unreachable,
                 None => Case::Library { online },
             },
         )
@@ -498,7 +505,10 @@ impl LibraryScreen {
                 match self.top_bar.focused() {
                     Some(TopItem::Switch) => {
                         let online = self.browser.visibility().show_online();
-                        online.set(!online.get());
+                        if !online.get() {
+                            return FirstStart::show_online(&self.app, &self.captions.texts);
+                        }
+                        online.set(false);
                     }
                     Some(TopItem::BrowseBy) => return self.act_on_rest(&Action::Home, ui),
                     Some(TopItem::View) => return self.act_on_rest(&Action::View, ui),
@@ -541,7 +551,7 @@ impl LibraryScreen {
                 Transition::Stay
             }
             Action::Accept | Action::Click => match empty.press(ui) {
-                Some(choice) => self.choose(choice),
+                Some(choice) => self.choose(ui, choice),
                 None => Transition::Stay,
             },
             Action::Back => self.back(ui),
@@ -551,11 +561,14 @@ impl LibraryScreen {
     }
 
     /// Does what a button of the empty state stands for.
-    fn choose(&mut self, choice: Choice) -> Transition {
+    fn choose(&mut self, ui: &mut Ui, choice: Choice) -> Transition {
         let texts = &self.captions.texts;
         match choice {
-            Choice::ShowOnline => self.browser.visibility().show_online().set(true),
+            Choice::ShowOnline => return FirstStart::show_online(&self.app, texts),
+            Choice::ShowLocal => self.browser.visibility().show_online().set(false),
             Choice::ResetFilters => self.filtering.reset(),
+            Choice::Retry => self.app.online().update_lists(),
+            Choice::Help => return Transition::Push(Box::new(HelpScreen::new(ui))),
             Choice::Rescan => {
                 if let Some(Case::Stick(id, _)) = self.empty.as_ref().map(|empty| &empty.case) {
                     let sources = self.app.library().sources().snapshot();
@@ -564,7 +577,7 @@ impl LibraryScreen {
                     }
                 }
             }
-            Choice::WhereGamesGo | Choice::Help => {
+            Choice::WhereGamesGo => {
                 let dialog = Dialog::new(
                     texts.get(Word::WhereGamesGo),
                     texts.get(Word::WhereGamesGoText),
@@ -852,6 +865,8 @@ enum Case {
     Favourites,
     /// Filters and source ticks leave no game; how many are active.
     Filtered { active: u32 },
+    /// Online games are shown, but the online sources cannot be reached.
+    Unreachable,
 }
 
 /// A button of the empty state.
@@ -862,6 +877,8 @@ enum Choice {
     Rescan,
     Help,
     ResetFilters,
+    Retry,
+    ShowLocal,
 }
 
 /// The empty state: headline, one sentence and buttons, centred in the grid area.
@@ -910,6 +927,11 @@ impl Empty {
                 },
                 vec![Choice::ResetFilters],
             ),
+            Case::Unreachable => (
+                texts.get(Word::Unreachable).to_string(),
+                texts.get(Word::UnreachableText).to_string(),
+                vec![Choice::Retry, Choice::ShowLocal],
+            ),
         };
         let width = super::canvas_width(ui.scene());
         let root = ui.scene().add(parent, NodeKind::Group);
@@ -943,6 +965,8 @@ impl Empty {
                     Choice::Rescan => Word::Rescan,
                     Choice::Help => Word::Help,
                     Choice::ResetFilters => Word::ResetFilters,
+                    Choice::Retry => Word::Retry,
+                    Choice::ShowLocal => Word::ShowLocalOnly,
                 };
                 (Button::new(ui, root, texts.get(word), Look::RAISED), choice)
             })
@@ -1346,7 +1370,7 @@ impl Faces<Entry> for Rc<Captions> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Instant;
 
     use arl_core::Environment;
@@ -1360,12 +1384,12 @@ mod tests {
     use crate::HeadlessDisplay;
     use crate::texture::tests::Folder;
 
-    fn stick() -> SourceId {
+    pub(crate) fn stick() -> SourceId {
         SourceId::Stick(StickId([1; 16]))
     }
 
     /// A game on the stick with one copy; `genre` as in "shooter/run-and-gun".
-    fn add(library: &Library, id: u32, title: &str, genre: Option<&str>) -> Rc<Game> {
+    pub(crate) fn add(library: &Library, id: u32, title: &str, genre: Option<&str>) -> Rc<Game> {
         let file = FileRef {
             source: stick(),
             path: RelPath::new(&format!("Games/{title}.hdf")),
@@ -1703,16 +1727,24 @@ mod tests {
         bench.act(Action::Right);
         let item = bench.screen.top_bar.focused();
         assert_eq!(item, Some(TopItem::Switch));
+        // The first time, a dialog asks; once confirmed, the switch turns at once.
+        assert!(matches!(bench.act(Action::Accept), Transition::Open(_)));
+        assert!(!bench.app().browser().visibility().show_online().get());
+        bench.app().settings().online.confirmed.set(true);
         bench.act(Action::Accept);
         assert!(bench.app().browser().visibility().show_online().get());
         assert!(bench.screen.top_bar.is_online());
+        bench.act(Action::Accept);
+        assert!(!bench.app().browser().visibility().show_online().get());
         bench.act(Action::Back);
         assert_eq!(bench.screen.focus, Part::Grid);
     }
 
     #[test]
     fn empty_states_for_local_games() {
-        let mut bench = Bench::new("library-empty", |_| {});
+        let mut bench = Bench::new("library-empty", |app| {
+            app.settings().online.confirmed.set(true);
+        });
         let case = |bench: &Bench| bench.screen.empty.as_ref().map(|empty| empty.case.clone());
         assert_eq!(case(&bench), Some(Case::Library { online: false }));
         assert_eq!(bench.screen.focus, Part::Empty);
@@ -1801,5 +1833,55 @@ mod tests {
         game.set_publisher(None);
         game.set_genre(None);
         assert_eq!(captions().lines(&Entry::Game(game)).1, "");
+    }
+
+    #[test]
+    fn empty_states_for_filters_and_unreachable_sources() {
+        let mut bench = Bench::new("library-empty-more", |app| {
+            add(app.library(), 1, "Agony", None);
+        });
+        let case = |bench: &Bench| bench.screen.empty.as_ref().map(|empty| empty.case.clone());
+        assert_eq!(case(&bench), None);
+        // A filter that leaves nothing: Reset filters brings the games back.
+        let filters = bench.app().browser().filters().clone();
+        filters.set_ticked(
+            arl_model::FilterId::Favourite,
+            &[arl_model::FacetValue::Yes],
+        );
+        bench.pass();
+        assert_eq!(case(&bench), Some(Case::Filtered { active: 1 }));
+        assert_eq!(bench.screen.focus, Part::Empty);
+        bench.act(Action::Accept);
+        assert_eq!(filters.active_count().get(), 0);
+        assert_eq!(case(&bench), None);
+        // No local games, online games on, and the online source does not answer.
+        bench.app().library().remove_variant(VariantId(1));
+        let source = Source::new(
+            SourceId::Online(arl_model::OnlineKey("aminet".into())),
+            SourceKind::Online,
+            "Aminet".into(),
+            None,
+            None,
+        );
+        source.set_state(SourceState::Offline);
+        bench.app().library().sources().push(source);
+        bench.app().browser().visibility().show_online().set(true);
+        bench.pass();
+        assert_eq!(case(&bench), Some(Case::Unreachable));
+        // Show local only turns the switch off.
+        bench.act(Action::Right);
+        bench.act(Action::Accept);
+        assert!(!bench.app().browser().visibility().show_online().get());
+        assert_eq!(case(&bench), Some(Case::Library { online: false }));
+        // Without the confirmation, "Show online games" asks first.
+        assert!(matches!(bench.act(Action::Accept), Transition::Open(_)));
+        // Help on a stick without games opens the button overview.
+        let games = Source::new(stick(), SourceKind::Stick, "GAMES-1".into(), None, None);
+        games.set_state(SourceState::Ready);
+        bench.app().library().sources().push(games);
+        bench.pass();
+        assert_eq!(case(&bench), Some(Case::Stick(stick(), "GAMES-1".into())));
+        bench.act(Action::Right);
+        assert!(matches!(bench.act(Action::Accept), Transition::Push(_)));
     }
 }

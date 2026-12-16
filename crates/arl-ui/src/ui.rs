@@ -10,13 +10,16 @@ use arl_observable::Subscriptions;
 use crate::anim::Animator;
 use crate::bind::{Frames, Watch};
 use crate::input::InputMapper;
+use crate::screen::first_start::FirstStart;
+use crate::screen::help::HelpScreen;
 use crate::screen::library::LibraryScreen;
 use crate::screen::splash::Splash;
 use crate::screen::{Navigator, Screen, Transition};
+use crate::sound::{Sound, Sounds};
 use crate::texts::Texts;
 use crate::texture::{Budget, DiskCache, MediaPool, TextureCache};
 use crate::widget::tile::TileLook;
-use crate::{Action, Display, DisplayError, InputEvent, Scene};
+use crate::{Action, Display, DisplayError, GamepadInfo, InputEvent, Scene};
 
 /// The UI: owns the display, the scene and the UI services; runs the main loop.
 pub struct Ui {
@@ -39,7 +42,14 @@ pub struct Ui {
     tile_look: Option<TileLook>,
     /// Confirm button, screen fit, motion, button hints or the input device changed.
     settings: Watch,
-    /// Keeps `settings` informed.
+    /// The setting "Full screen" changed.
+    fullscreen: Watch,
+    /// A launch started or ended.
+    launched: Watch,
+    sounds: Sounds,
+    /// The last lines of the log, for Settings › Show log.
+    log: Box<dyn Fn() -> Vec<String>>,
+    /// Keeps the watches informed.
     _subscriptions: Subscriptions,
 }
 
@@ -51,7 +61,7 @@ impl Ui {
     /// the environment; the screen makes a standard device large above 1350 pixels high, small up to 720.
     pub fn new(
         app: Rc<App>,
-        display: Box<dyn Display>,
+        mut display: Box<dyn Display>,
         environment: &Environment,
     ) -> Result<Ui, FontError> {
         let fonts = FontSet::load(&environment.install.fonts())?;
@@ -75,9 +85,13 @@ impl Ui {
         subscriptions.add(watch.on(settings.screen.motion.value().changed()));
         subscriptions.add(watch.on(settings.screen.hints.value().changed()));
         subscriptions.add(watch.on(input.device().changed()));
+        let (fullscreen, launched) = (Watch::new(&frames), Watch::new(&frames));
+        subscriptions.add(fullscreen.on(settings.screen.fullscreen.value().changed()));
+        subscriptions.add(launched.on(app.launcher().current().changed()));
         let mut ui = Ui {
             textures: TextureCache::new(budget.textures, &media, &frames),
             texts: Texts::new(settings.system.language.value().get()),
+            sounds: Sounds::new(display.as_mut()),
             display: Some(display),
             scene: Scene::new(),
             animator: Animator::new(),
@@ -90,6 +104,9 @@ impl Ui {
             budget,
             width: 0.0,
             tile_look: None,
+            fullscreen,
+            launched,
+            log: Box::new(Vec::new),
             _subscriptions: subscriptions,
         };
         ui.set_wakers();
@@ -98,7 +115,8 @@ impl Ui {
     }
 
     /// The main loop (`architecture.md` 6.1); returns when the user quits, or with the error of a display that
-    /// did not come back after a game. The splash shows until the database is open, then the library.
+    /// did not come back after a game. The splash shows until the database is open, then the first start
+    /// while ROMs or games are missing, else the library.
     pub fn run(&mut self) -> Result<(), DisplayError> {
         const UPLOADS: usize = 2;
         let mut events = Vec::new();
@@ -120,14 +138,34 @@ impl Ui {
                     self.set_hints(navigator);
                 }
             }
+            if self.fullscreen.take()
+                && let Some(display) = self.display.as_deref_mut()
+                && display.info().windowed
+            {
+                display.set_fullscreen(self.app.settings().screen.fullscreen.value().get());
+            }
+            if self.launched.take() && self.app.launcher().current().get().is_some() {
+                self.play(Sound::Launch);
+            }
             let now = Instant::now();
             match &mut navigator {
                 Some(navigator) => navigator.update(self, now),
                 None if splash.is_done(self) => {
                     splash.leave(self);
-                    let library = LibraryScreen::new(self);
+                    let screen: Box<dyn Screen> = match FirstStart::is_needed(&self.app) {
+                        true => Box::new(FirstStart::new(self)),
+                        false => Box::new(LibraryScreen::new(self)),
+                    };
                     let mut first =
-                        Navigator::new(self, Box::new(library), |_, _| Transition::Pass);
+                        Navigator::new(self, screen, |action, ui: &mut Ui| match action {
+                            Action::Help => Transition::Push(Box::new(HelpScreen::new(ui))),
+                            Action::Fullscreen if !ui.app().capabilities().kiosk => {
+                                let fullscreen = &ui.app().settings().screen.fullscreen;
+                                fullscreen.set(!fullscreen.value().get());
+                                Transition::Stay
+                            }
+                            _ => Transition::Pass,
+                        });
                     self.set_hints(&mut first);
                     navigator = Some(first);
                 }
@@ -163,6 +201,9 @@ impl Ui {
             for action in actions.drain(..) {
                 if action == Action::Quit {
                     return Ok(());
+                }
+                if let Some(sound) = Sound::of(&action) {
+                    self.play(sound);
                 }
                 if let Some(navigator) = &mut navigator {
                     navigator.act(&action, self);
@@ -213,6 +254,15 @@ impl Ui {
         if let Some(display) = &self.display {
             self.app.set_waker(display.waker());
             self.media.set_waker(display.waker());
+        }
+    }
+
+    /// Plays a UI sound unless they are switched off.
+    fn play(&mut self, sound: Sound) {
+        if self.app.settings().screen.sounds.value().get()
+            && let Some(display) = self.display.as_deref_mut()
+        {
+            self.sounds.play(display, sound);
         }
     }
 
@@ -278,6 +328,24 @@ impl Ui {
 
     pub fn app(&self) -> &Rc<App> {
         &self.app
+    }
+
+    /// Where Settings › Show log gets the last lines of the log.
+    pub fn set_log(&mut self, lines: impl Fn() -> Vec<String> + 'static) {
+        self.log = Box::new(lines);
+    }
+
+    /// The last lines of the log, oldest first; none without a logger.
+    pub fn log_lines(&self) -> Vec<String> {
+        (self.log)()
+    }
+
+    /// The pads connected now; none while a game has the display.
+    pub fn gamepads(&self) -> Vec<GamepadInfo> {
+        self.display
+            .as_ref()
+            .map(|display| display.gamepads())
+            .unwrap_or_default()
     }
 
     /// The canvas width in units (1440–2520); the height is always 1080.

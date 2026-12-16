@@ -439,11 +439,39 @@ fn the_menu_marks_the_focused_game_as_a_favourite() {
     bench.choose(&mut menu, "Add to favourites");
     assert!(game.favourite());
     assert!(menu.row("Remove from favourites").is_some());
-    // The menu opens the Activity panel over itself.
+    // The menu opens the Activity panel over itself, and Settings and Help as screens.
     assert!(matches!(
         bench.choose(&mut menu, "Activity"),
         Transition::Open(_)
     ));
+    assert!(matches!(
+        bench.choose(&mut menu, "Settings"),
+        Transition::Push(_)
+    ));
+    assert!(matches!(
+        bench.choose(&mut menu, "Help"),
+        Transition::Push(_)
+    ));
+}
+
+#[test]
+fn the_first_switch_to_online_games_asks() {
+    let mut bench = Bench::new("panels-online", six_games);
+    let mut view = ViewPanel::new(&mut bench.ui, JumpRequest::new());
+    view.enter(&mut bench.ui);
+    let online = bench.app().browser().visibility().show_online().get();
+    assert!(!online);
+    // The switch has the focus first.
+    assert!(matches!(
+        view.act(&Action::Accept, &mut bench.ui),
+        Transition::Open(_)
+    ));
+    assert!(!bench.app().browser().visibility().show_online().get());
+    bench.app().settings().online.confirmed.set(true);
+    view.act(&Action::Accept, &mut bench.ui);
+    assert!(bench.app().browser().visibility().show_online().get());
+    view.act(&Action::Accept, &mut bench.ui);
+    assert!(!bench.app().browser().visibility().show_online().get());
 }
 
 #[test]

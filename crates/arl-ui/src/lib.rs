@@ -7,6 +7,7 @@ pub mod headless;
 pub mod input;
 pub mod scene;
 pub mod screen;
+pub mod sound;
 pub mod text;
 pub mod texts;
 pub mod texture;

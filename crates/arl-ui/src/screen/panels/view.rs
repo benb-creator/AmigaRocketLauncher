@@ -13,6 +13,7 @@ use arl_observable::{List, Observable, ObservableVec, Subscriptions};
 
 use super::{Event, Item, Line, Sheet};
 use crate::bind::Watch;
+use crate::screen::first_start::FirstStart;
 use crate::screen::library::Captions;
 use crate::screen::{Hint, Overlay, Transition};
 use crate::texts::{Texts, Word};
@@ -531,7 +532,10 @@ impl ViewPanel {
         match key {
             Key::Online => {
                 let online = browser.visibility().show_online();
-                online.set(!online.get());
+                if !online.get() {
+                    return FirstStart::show_online(&self.app, &self.texts);
+                }
+                online.set(false);
             }
             Key::Sort => self.open(ui, Level::Sort, Word::SortBy),
             Key::Jump => self.open(ui, Level::Jump, Word::JumpTo),
