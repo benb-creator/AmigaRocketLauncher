@@ -16,6 +16,7 @@ default-members = [
     "crates/arl-media",
     "crates/arl-ui",
     "crates/arl-testkit",
+    "crates/arl-e2e",
 ]
 
 [workspace.package]
@@ -30,7 +31,6 @@ arl-model = { path = "crates/arl-model" }
 arl-formats = { path = "crates/arl-formats" }
 arl-net = { path = "crates/arl-net" }
 arl-online = { path = "crates/arl-online" }
-arl-metadata = { path = "crates/arl-metadata" }
 arl-store = { path = "crates/arl-store" }
 arl-emulator = { path = "crates/arl-emulator" }
 arl-platform = { path = "crates/arl-platform" }
@@ -52,14 +52,12 @@ delharc = "0.8.0"
 hadris-iso = "2.5.0"
 flate2 = "1.1.11"
 sha1 = "0.11.0"
-md-5 = "0.11.0"
 crc32fast = "1.5.6"
 
 # rustls with the ring provider (cross-compiles with zig cc; aws-lc-rs needs CMake per target) and bundled roots.
 # UreqHttp passes `rustls::crypto::ring::default_provider()` to ureq's TLS configuration.
 ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-quick-xml = "0.42.0"
 
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 getrandom = "0.4.4"
@@ -70,17 +68,16 @@ windows-sys = "0.61.2"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 fast_image_resize = "6.2.0"
 fontdue = "0.9.5"
-qrcodegen = "1.8.0"
 
 slotmap = "1.1.1"
 
 # Textures without lifetimes: one `DisplaySession` owns renderer and textures and is dropped as a whole.
 sdl3 = { version = "0.23.0", features = ["unsafe_textures"] }
 
-# The stubs of T00 do not use their dependencies yet; set both back to "warn" when all crates are implemented.
+# A crate gets a dependency of section 1 with the code that uses it.
 [workspace.lints.cargo]
-unused_dependencies = "allow"
-unused_workspace_dependencies = "allow"
+unused_dependencies = "warn"
+unused_workspace_dependencies = "warn"
 
 [profile.dev]
 debug = "line-tables-only"

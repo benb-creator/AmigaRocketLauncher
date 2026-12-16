@@ -1,0 +1,17 @@
+[package]
+name = "arl-e2e"
+description = "End-to-end tests with Amiberry and the user's Kickstart ROMs; ignored, run by hand"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dev-dependencies]
+arl-observable.workspace = true
+arl-model.workspace = true
+arl-emulator.workspace = true
+arl-platform.workspace = true
+arl-core.workspace = true
+
+[lints]
+workspace = true
