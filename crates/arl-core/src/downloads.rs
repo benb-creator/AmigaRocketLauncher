@@ -18,7 +18,7 @@ use arl_formats::{ContainerError, Containers, FileName, FileSource, FileType, Li
 use arl_model::{
     Availability, CatalogEntry, DownloadFailure, DownloadPhase, FileRef, Fingerprint, Format, Game,
     HardFile, Media, RelPath, RemoteFile, ScanUpdate, ScannedGame, Source, SourceFailure, SourceId,
-    SourceKind, SourceState, Timestamp, Variant, VariantId, VariantRow, Year,
+    SourceKind, SourceState, Timestamp, Variant, VariantRow, Year,
 };
 use arl_net::{Cancelled, HttpError, Proceed, Request, WorkContext};
 use arl_observable::{List, ListChange, Notifier, Observable, ObservableVec, Prop, observable};
@@ -496,15 +496,15 @@ impl Downloads {
     ) {
         let (this, download) = (self.this.clone(), download.clone());
         self.ctx.db.read(
-            |db| db.next_variant_id(),
+            |db| Ok((db.next_game_id()?, db.next_variant_id()?)),
             move |next| {
                 let Some(downloads) = this.upgrade() else {
                     return;
                 };
-                let next = next.unwrap_or_else(|error| {
-                    log::warn!("no next variant id from the database: {error}");
-                    VariantId(1)
-                });
+                match next {
+                    Ok(next) => downloads.ctx.ids.count_from(next),
+                    Err(error) => log::warn!("no next ids from the database: {error}"),
+                }
                 let (library, variant) = (&downloads.ctx.library, download.variant());
                 let target = download.target().id().clone();
                 let now = Timestamp(downloads.ctx.environment.clock.now());
@@ -514,13 +514,10 @@ impl Downloads {
                 let connected = sources.iter().any(|source| *source.id() == target);
                 // The user who chose the online copy gets the downloaded one.
                 let chosen = download.game().row().chosen == Some(*variant.id());
-                let (mut owner, mut id, mut stored) = (download.game().clone(), next.0, Vec::new());
+                let (mut owner, mut stored) = (download.game().clone(), Vec::new());
                 for copy in copies {
-                    while library.variant(VariantId(id)).is_some() {
-                        id += 1;
-                    }
                     let row = VariantRow {
-                        id: VariantId(id),
+                        id: downloads.ctx.ids.variant(),
                         source: target.clone(),
                         folder: copy.folder,
                         languages: copy.name.languages.clone().into(),
@@ -532,7 +529,6 @@ impl Downloads {
                         // What the source tells about its copy holds for the files.
                         settings: variant.settings().layers(),
                     };
-                    id += 1;
                     if connected {
                         let (game, added) = library.add(row.clone(), owner.row());
                         if chosen && stored.is_empty() {
@@ -840,7 +836,9 @@ impl Task for Fetch {
         let technical: Arc<str> = technical.as_str().into();
         Some(match failure {
             DownloadFailure::NoNetwork => JobFailure::Offline,
-            DownloadFailure::TargetFull { .. } => JobFailure::StorageFull,
+            DownloadFailure::TargetFull { .. } | DownloadFailure::FileTooLarge { .. } => {
+                JobFailure::StorageFull
+            }
             DownloadFailure::TargetReadOnly => JobFailure::ReadOnly,
             DownloadFailure::FileDamaged => JobFailure::Damaged(technical),
             DownloadFailure::SourceNotAnswering
@@ -1129,12 +1127,8 @@ impl Fetch {
                         "vfat" | "fat" | "fat12" | "fat16" | "fat32" | "msdos"
                     ) =>
             {
-                // `DownloadFailure` has no case of its own for this yet.
                 (
-                    DownloadFailure::TargetFull {
-                        needed: largest,
-                        free: FAT_LIMIT,
-                    },
+                    DownloadFailure::FileTooLarge { size: largest },
                     format!(
                         "{} is {}: files must be smaller than 4 GiB, one has {largest} bytes",
                         volume.mount.display(),
@@ -1913,10 +1907,7 @@ mod tests {
         };
         site.set_files(Ok(vec![huge]));
         world.downloads.retry(&download);
-        let fat = DownloadFailure::TargetFull {
-            needed: 5 << 30,
-            free: u64::from(u32::MAX),
-        };
+        let fat = DownloadFailure::FileTooLarge { size: 5 << 30 };
         check(&download, fat);
         site.set_files(Ok(vec![remote("NebulaRun.adf", &adf, true)]));
         world.set_volume(|volume| volume.read_only = true);

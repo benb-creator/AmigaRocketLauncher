@@ -10,9 +10,8 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 use arl_model::{
-    Cover, Game, GameChange, GameId, GameKey, GameRow, MatchState, Media, MetadataState, RelPath,
-    ScanUpdate, ScannedGame, Source, SourceFailure, SourceId, SourceKind, SourceState, Timestamp,
-    TitleKey, VariantId, VariantRow,
+    Game, GameChange, GameId, GameKey, GameRow, Media, RelPath, ScanUpdate, ScannedGame, Source,
+    SourceFailure, SourceId, SourceKind, SourceState, Timestamp, TitleKey, VariantId, VariantRow,
 };
 use arl_observable::{List, ListChange, Observable, TurnKey};
 use arl_store::db::Fingerprints;
@@ -104,14 +103,12 @@ impl Task for Waiting {
 /// known games of a source, runs its scan and applies what it finds, stores the user's data of
 /// games when it changes.
 ///
-/// The ids of new games and variants are counted here from the database's next ids, so rows can
-/// be made on the main thread. Every update of a scan goes through the database lane in order,
+/// The ids of new games and variants count on from the database's next ids (`Context::ids`,
+/// shared with the online service), so rows can be made on the main thread. Every update of a scan goes through the database lane in order,
 /// also those that need no answer, so the end of a scan is applied after all its updates.
 pub(crate) struct LibrarySync {
     ctx: Context,
     scanner: RefCell<Rc<dyn Fn(ScanOrder) -> Scan>>,
-    next_game: Cell<u32>,
-    next_variant: Cell<u32>,
     /// The running scan of each source.
     scans: RefCell<HashMap<SourceId, Rc<Job>>>,
     /// Pegasus writes queued or running, per source.
@@ -128,8 +125,6 @@ impl LibrarySync {
         let sync = Rc::new_cyclic(|this| LibrarySync {
             ctx: ctx.clone(),
             scanner: RefCell::new(Rc::new(|order| Scan::new(Scanner::new(order)))),
-            next_game: Cell::new(1),
-            next_variant: Cell::new(1),
             scans: RefCell::new(HashMap::new()),
             writes: RefCell::new(HashMap::new()),
             changed: RefCell::new(Vec::new()),
@@ -159,19 +154,13 @@ impl LibrarySync {
 
     /// Reads the next ids of the open database; without one they count on from where they are.
     pub(crate) fn start(&self, then: impl FnOnce() + 'static) {
-        let this = self.this.clone();
+        let ids = self.ctx.ids.clone();
         self.ctx.db.read(
             |db| Ok((db.next_game_id()?, db.next_variant_id()?)),
-            move |ids| {
-                match (ids, this.upgrade()) {
-                    (Ok((game, variant)), Some(sync)) => {
-                        // A database opened later (on a stick) must not reuse ids of games made before.
-                        sync.next_game.set(sync.next_game.get().max(game.0));
-                        sync.next_variant
-                            .set(sync.next_variant.get().max(variant.0));
-                    }
-                    (Err(error), _) => log::warn!("no ids from the database: {error}"),
-                    (Ok(_), None) => {}
+            move |next| {
+                match next {
+                    Ok(next) => ids.count_from(next),
+                    Err(error) => log::warn!("no ids from the database: {error}"),
                 }
                 then();
             },
@@ -180,53 +169,16 @@ impl LibrarySync {
 
     /// Adds the games the database knows on the source to the library, in batches; then `then`.
     pub(crate) fn load(&self, source: &Rc<Source>, then: impl FnOnce() + 'static) {
-        self.load_after(source, None, Box::new(then));
-    }
-
-    fn load_after(&self, source: &Rc<Source>, after: Option<GameId>, then: Box<dyn FnOnce()>) {
-        const BATCH: usize = 1000;
-        let id = source.id().clone();
-        let (this, weak) = (self.this.clone(), Rc::downgrade(source));
-        self.ctx.db.read(
-            move |db| db.games_on(&id, after, BATCH),
-            move |batch| {
-                let (Some(sync), Some(source)) = (this.upgrade(), weak.upgrade()) else {
-                    return then();
-                };
-                let batch = batch.unwrap_or_else(|error| {
-                    log::warn!(
-                        "the known games of {:?} cannot be read: {error}",
-                        source.id()
-                    );
-                    Vec::new()
-                });
-                if !sync.is_connected(&source) {
-                    return then();
+        let this = self.this.clone();
+        self.ctx.load_games(
+            source,
+            None,
+            Box::new(move || {
+                if let Some(sync) = this.upgrade() {
+                    sync.flush_later();
                 }
-                let library = &sync.ctx.library;
-                let (full, last) = (batch.len() == BATCH, batch.last().map(|(game, _)| game.id));
-                let mut moved = Vec::new();
-                for (game, variants) in batch {
-                    for variant in variants {
-                        // The key decides the game; a copy stored under another game of that key
-                        // is stored again under the library's.
-                        if let Some(owner) = library.game_by_key(&game.key)
-                            && *owner.id() != game.id
-                        {
-                            moved.push((*owner.id(), variant.clone()));
-                        }
-                        library.add(variant, game.clone());
-                    }
-                }
-                if !moved.is_empty() {
-                    sync.ctx.db.write(move |db| db.set_variants(&moved));
-                }
-                sync.flush_later();
-                match last {
-                    Some(last) if full => sync.load_after(&source, Some(last), then),
-                    _ => then(),
-                }
-            },
+                then();
+            }),
         );
     }
 
@@ -455,13 +407,28 @@ impl LibrarySync {
         let (mut rows, mut variants, mut stale) = (Vec::new(), Vec::new(), Vec::new());
         let mut used = HashSet::new();
         for (game, known) in found {
-            let mut ids = known.variants.into_iter().filter(|id| used.insert(*id));
+            // The copies in one archive or ISO share its path: a stored copy is this one only if
+            // it has one of its members too.
+            let files = game.media.files();
+            let mut ids = known
+                .variants
+                .into_iter()
+                .filter(|id| {
+                    library.variant(*id).is_none_or(|(_, variant)| {
+                        variant.media().files().iter().any(|stored| {
+                            files
+                                .iter()
+                                .any(|file| file.path == stored.path && file.inner == stored.inner)
+                        })
+                    })
+                })
+                .filter(|id| used.insert(*id));
             let again = ids.next();
             stale.extend(ids);
             let old = again.and_then(|id| library.variant(id));
             let id = again.unwrap_or_else(|| {
                 new.set(new.get() + 1);
-                VariantId(self.next_variant.replace(self.next_variant.get() + 1))
+                self.ctx.ids.variant()
             });
             let row = match (&old, library.game_by_key(&known.key), known.stored) {
                 (Some((owner, _)), _, _) => owner.row(),
@@ -522,50 +489,15 @@ impl LibrarySync {
         restored: Option<&Restored>,
         now: Timestamp,
     ) -> GameRow {
-        let title: Arc<str> = restored
+        let title = restored
             .map(|restored| restored.title.as_str())
             .filter(|title| !title.is_empty())
-            .unwrap_or(&game.name.title)
-            .into();
-        // The title key has no articles and one form of numbers; padded numbers sort 2 before 10.
-        let full = TitleKey::of(&title).full;
-        let (mut sort, mut rest) = (String::with_capacity(full.len() + 8), &*full);
-        while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
-            let (text, digits) = rest.split_at(start);
-            let end = digits
-                .find(|c: char| !c.is_ascii_digit())
-                .unwrap_or(digits.len());
-            sort.push_str(text);
-            sort.push_str(&format!("{:0>5}", &digits[..end]));
-            rest = &digits[end..];
-        }
-        sort.push_str(rest);
+            .unwrap_or(&game.name.title);
         let mut row = GameRow {
-            id: GameId(self.next_game.replace(self.next_game.get() + 1)),
-            key,
-            title,
-            sort_title: sort.into(),
-            kind: game.kind,
             year: game.name.year,
-            genre: None,
-            genres: Arc::from([]),
             publisher: game.name.publisher.as_deref().map(Arc::from),
-            developer: None,
-            players: None,
-            models: Arc::from([]),
-            controls: Arc::from([]),
             languages: game.name.languages.clone().into(),
-            formats: Arc::from([]),
-            rating: None,
-            has_manual: false,
-            cover: Cover::default(),
-            favourite: false,
-            last_played: None,
-            play_count: 0,
-            added: now,
-            metadata_state: MetadataState::Never,
-            match_state: MatchState::Unknown,
-            chosen: None,
+            ..GameRow::new(self.ctx.ids.game(), key, title, game.kind, now)
         };
         if let Some(restored) = restored {
             restored.apply(&mut row);
@@ -746,6 +678,62 @@ impl LibrarySync {
     }
 }
 
+impl Context {
+    /// Adds the games the database knows on the source to the library, in batches, while the
+    /// source is in the library's list; then `then`. Used for local and online sources.
+    pub(crate) fn load_games(
+        &self,
+        source: &Rc<Source>,
+        after: Option<GameId>,
+        then: Box<dyn FnOnce()>,
+    ) {
+        const BATCH: usize = 1000;
+        let id = source.id().clone();
+        let (ctx, weak) = (self.clone(), Rc::downgrade(source));
+        self.db.read(
+            move |db| db.games_on(&id, after, BATCH),
+            move |batch| {
+                let Some(source) = weak.upgrade() else {
+                    return then();
+                };
+                let batch = batch.unwrap_or_else(|error| {
+                    log::warn!(
+                        "the known games of {:?} cannot be read: {error}",
+                        source.id()
+                    );
+                    Vec::new()
+                });
+                // Removed or switched off meanwhile.
+                let library = &ctx.library;
+                if library.sources().position(&source).is_none() {
+                    return then();
+                }
+                let (full, last) = (batch.len() == BATCH, batch.last().map(|(game, _)| game.id));
+                let mut moved = Vec::new();
+                for (game, variants) in batch {
+                    for variant in variants {
+                        // The key decides the game; a copy stored under another game of that key
+                        // is stored again under the library's.
+                        if let Some(owner) = library.game_by_key(&game.key)
+                            && *owner.id() != game.id
+                        {
+                            moved.push((*owner.id(), variant.clone()));
+                        }
+                        library.add(variant, game.clone());
+                    }
+                }
+                if !moved.is_empty() {
+                    ctx.db.write(move |db| db.set_variants(&moved));
+                }
+                match last {
+                    Some(last) if full => ctx.load_games(&source, Some(last), then),
+                    _ => then(),
+                }
+            },
+        );
+    }
+}
+
 /// What the database and the Pegasus file know of a copy a scan found.
 struct Known {
     /// Stored variants that use its files; the first is the copy found again.
@@ -899,7 +887,8 @@ mod tests {
     use std::fs;
 
     use arl_model::{
-        DiskImage, FileRef, FloppySet, Format, Hashes, Kind, ParsedName, StickId, Year,
+        Cover, DiskImage, FileRef, FloppySet, Format, Hashes, Kind, MatchState, MetadataState,
+        ParsedName, StickId, Year,
     };
 
     use super::*;

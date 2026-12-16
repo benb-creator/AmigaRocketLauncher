@@ -508,7 +508,7 @@ mod tests {
 
     use arl_model::{
         Disk, DiskImage, FileRef, FloppySet, Game, Hashes, Kind, Media, ParsedName, RelPath,
-        ScanUpdate, ScannedGame, SourceState,
+        ScanUpdate, ScannedGame, SourceState, VariantId,
     };
     use arl_platform::FakePlatform;
     use arl_store::CacheDb;
@@ -592,13 +592,18 @@ mod tests {
         }
     }
 
+    /// A disk at `path`; "archive|member" is a member of an archive.
     fn floppy(source: &SourceId, path: &str, title: &str) -> ScannedGame {
+        let (path, inner) = match path.split_once('|') {
+            Some((path, member)) => (path, vec![member.to_string()]),
+            None => (path, Vec::new()),
+        };
         let path = RelPath::new(path);
         let disk = Disk {
             file: FileRef {
                 source: source.clone(),
                 path: path.clone(),
-                inner: Vec::new(),
+                inner,
                 size: 901_120,
                 mtime: Timestamp(1_700_000_000),
             },
@@ -791,6 +796,34 @@ mod tests {
                 ..
             }
         )));
+        app.shutdown();
+    }
+
+    #[test]
+    fn copies_in_one_archive_keep_their_variants_when_found_again() {
+        let world = World::new("sources-archive");
+        let script = Script {
+            found: vec![
+                ("Games/Pack.zip|Alpha.adf", "Alpha"),
+                ("Games/Pack.zip|Beta.adf", "Beta"),
+            ],
+            gone: Vec::new(),
+        };
+        let (app, _) = world.start(vec![world.volume()], script, &Gate::opened());
+        pump_until_written(&app);
+        let variants = |app: &App| {
+            ["Alpha", "Beta"].map(|title| {
+                let copies = game(app, title).variants().snapshot();
+                let ids: Vec<VariantId> = copies.iter().map(|copy| *copy.id()).collect();
+                ids
+            })
+        };
+        let first = variants(&app);
+        assert!(first.iter().all(|ids| ids.len() == 1));
+        app.sources()
+            .rescan(&source(&app, SourceKind::Stick).unwrap());
+        pump_until_written(&app);
+        assert_eq!(variants(&app), first);
         app.shutdown();
     }
 

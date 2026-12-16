@@ -7,7 +7,7 @@ use crate::{
     AmigaModel, Chipset, ControlDevice, Cover, CoverKind, DocumentKind, FileRef, Format, GameId,
     GameKey, GenreId, Kickstart, Kind, KnownId, Language, MachineProfile, MatchState, Media,
     MetadataRecord, MetadataState, OnlineKey, Players, RelPath, SettingKey, SettingOrigin,
-    SettingValue, SourceId, Timestamp, VariantId, VideoStandard, Year,
+    SettingValue, SourceId, Timestamp, TitleKey, VariantId, VideoStandard, Year,
 };
 
 /// What a file name says (TOSEC, No-Intro, WHDLoad archive names).
@@ -136,6 +136,52 @@ pub struct GameRow {
     pub match_state: MatchState,
     /// The variant the user chose.
     pub chosen: Option<VariantId>,
+}
+
+impl GameRow {
+    /// A new game named `title`, with nothing else known yet.
+    pub fn new(id: GameId, key: GameKey, title: &str, kind: Kind, added: Timestamp) -> GameRow {
+        // The title key has no articles and one form of numbers; padded numbers sort 2 before 10.
+        let full = TitleKey::of(title).full;
+        let (mut sort, mut rest) = (String::with_capacity(full.len() + 8), &*full);
+        while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
+            let (text, digits) = rest.split_at(start);
+            let end = digits
+                .find(|c: char| !c.is_ascii_digit())
+                .unwrap_or(digits.len());
+            sort.push_str(text);
+            sort.push_str(&format!("{:0>5}", &digits[..end]));
+            rest = &digits[end..];
+        }
+        sort.push_str(rest);
+        GameRow {
+            id,
+            key,
+            title: title.into(),
+            sort_title: sort.into(),
+            kind,
+            year: None,
+            genre: None,
+            genres: Arc::from([]),
+            publisher: None,
+            developer: None,
+            players: None,
+            models: Arc::from([]),
+            controls: Arc::from([]),
+            languages: Arc::from([]),
+            formats: Arc::from([]),
+            rating: None,
+            has_manual: false,
+            cover: Cover::default(),
+            favourite: false,
+            last_played: None,
+            play_count: 0,
+            added,
+            metadata_state: MetadataState::Never,
+            match_state: MatchState::Unknown,
+            chosen: None,
+        }
+    }
 }
 
 /// The stored properties of a `Variant`; built from a `ScannedGame` or a `CatalogEntry`.

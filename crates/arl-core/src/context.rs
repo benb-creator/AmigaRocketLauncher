@@ -1,10 +1,11 @@
+use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use arl_emulator::{Amiberry, Emulator, FakeEmulator};
-use arl_model::{Library, RomSet};
+use arl_model::{GameId, Library, RomSet, VariantId};
 use arl_net::{Cached, Clock, FakeClock, Http, RateLimited, ReplayHttp, SystemClock, UreqHttp};
 use arl_observable::Turn;
 use arl_platform::{AppPaths, FakePlatform, Platform, Platforms};
@@ -37,22 +38,13 @@ impl Environment {
             log::debug!("{host} is asked again in {} ms", wait.as_millis())
         });
         let http = Arc::new(Cached::new(rate_limited, paths.cache.join("http")));
+        // Without a bundled one, Amiberry is looked for on the search path.
         let emulator_program = arguments
             .device
             .emulator_command
             .clone()
-            .unwrap_or_else(|| {
-                let bundled = install
-                    .root
-                    .join("emulator")
-                    .join(format!("amiberry{}", std::env::consts::EXE_SUFFIX));
-                // Without a bundled one, Amiberry is looked for on the search path.
-                if bundled.is_file() {
-                    bundled
-                } else {
-                    PathBuf::from("amiberry")
-                }
-            });
+            .or_else(|| install.emulator())
+            .unwrap_or_else(|| PathBuf::from("amiberry"));
         let emulator = Arc::new(Amiberry::new(emulator_program, paths.data.join("amiberry")));
         let database = match fs::create_dir_all(&paths.data) {
             Ok(()) => DatabasePlace::File(paths.data.join("library.sqlite")),
@@ -182,6 +174,7 @@ pub struct Context {
     pub roms: Rc<RomSet>,
     pub db: Db,
     pub environment: Environment,
+    pub(crate) ids: Rc<Ids>,
 }
 
 impl Context {
@@ -195,10 +188,38 @@ impl Context {
             notices: Notices::new(),
             roms: RomSet::new(),
             db: Db::new(&jobs),
+            ids: Rc::new(Ids {
+                game: Cell::new(1),
+                variant: Cell::new(1),
+            }),
             jobs,
             turn,
             environment,
         }
+    }
+}
+
+/// The ids of new games and variants. The sync of local sources and the online service both make
+/// rows on the main thread; one counter keeps their ids apart.
+pub(crate) struct Ids {
+    game: Cell<u32>,
+    variant: Cell<u32>,
+}
+
+impl Ids {
+    /// Counts on from the database's next ids, never back: a database opened later (on a stick)
+    /// must not reuse the ids of games made before.
+    pub(crate) fn count_from(&self, (game, variant): (GameId, VariantId)) {
+        self.game.set(self.game.get().max(game.0));
+        self.variant.set(self.variant.get().max(variant.0));
+    }
+
+    pub(crate) fn game(&self) -> GameId {
+        GameId(self.game.replace(self.game.get() + 1))
+    }
+
+    pub(crate) fn variant(&self) -> VariantId {
+        VariantId(self.variant.replace(self.variant.get() + 1))
     }
 }
 

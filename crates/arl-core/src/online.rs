@@ -1,18 +1,18 @@
 //! The online sources in the library: their list jobs, the entries stored and added as copies of
 //! games, sources switched on and off, sources that do not answer.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use arl_model::{
-    AmigaModel, Availability, CatalogEntry, CdFormat, CdImage, Cover, Disk, DiskImage, FileRef,
-    FloppySet, Format, GameId, GameKey, GameRow, HardDriveUse, HardFile, Hashes, Kind,
-    MachineProfile, MatchState, Media, MetadataState, OnlineKey, ParsedName, RelPath, SettingKey,
-    SettingOrigin, SettingValue, Source, SourceChange, SourceFailure, SourceId, SourceKind,
-    SourceState, Timestamp, TitleKey, VariantId, VariantRow, WhdloadPackage, WhdloadPacking,
+    AmigaModel, Availability, CatalogEntry, CdFormat, CdImage, Disk, DiskImage, FileRef, FloppySet,
+    Format, GameId, GameKey, GameRow, HardDriveUse, HardFile, Hashes, Kind, MachineProfile, Media,
+    OnlineKey, ParsedName, RelPath, SettingKey, SettingOrigin, SettingValue, Source, SourceChange,
+    SourceFailure, SourceId, SourceKind, SourceState, Timestamp, TitleKey, VariantId, VariantRow,
+    WhdloadPackage, WhdloadPacking,
 };
 use arl_observable::{List, Observable, ObservableVec};
 use arl_online::{Catalog, ListState, OnlineSource, OnlineSources, SourceError};
@@ -37,9 +37,6 @@ pub struct Online {
     /// Every online source, on or off; those on are also in `Library::sources()`.
     sources: Rc<ObservableVec<Rc<Source>>>,
     sites: RefCell<HashMap<OnlineKey, Site>>,
-    /// Ids of new games and variants count on from the database's next ids.
-    next_game: Cell<u32>,
-    next_variant: Cell<u32>,
     this: Weak<Online>,
 }
 
@@ -70,8 +67,6 @@ impl Online {
             clients: RefCell::new(OnlineSources::all(ctx.environment.clock.clone())),
             sources: ObservableVec::tracking(),
             sites: RefCell::new(HashMap::new()),
-            next_game: Cell::new(1),
-            next_variant: Cell::new(1),
             ctx: ctx.clone(),
             this: this.clone(),
         })
@@ -186,7 +181,7 @@ impl Online {
                 };
                 let mut stored = match stored {
                     Ok((next, stored)) => {
-                        online.count_from(next);
+                        online.ctx.ids.count_from(next);
                         stored
                     }
                     Err(error) => {
@@ -249,57 +244,16 @@ impl Online {
     /// Lists a source in the library and adds its known games; then `then`.
     fn connect(&self, source: &Rc<Source>, then: Box<dyn FnOnce()>) {
         self.ctx.library.sources().push(source.clone());
-        self.load_games(source, None, then);
-    }
-
-    /// Adds the stored games of the source to the library, in batches; then `then`.
-    fn load_games(&self, source: &Rc<Source>, after: Option<GameId>, then: Box<dyn FnOnce()>) {
-        const BATCH: usize = 1000;
-        let id = source.id().clone();
         let (this, weak) = (self.this.clone(), Rc::downgrade(source));
-        self.ctx.db.read(
-            move |db| db.games_on(&id, after, BATCH),
-            move |batch| {
-                let (Some(online), Some(source)) = (this.upgrade(), weak.upgrade()) else {
-                    return then();
-                };
-                let batch = batch.unwrap_or_else(|error| {
-                    log::warn!(
-                        "the known games of {:?} cannot be read: {error}",
-                        source.id()
-                    );
-                    Vec::new()
-                });
-                // Switched off meanwhile.
-                if !online.is_listed(&source) {
-                    return then();
+        self.ctx.load_games(
+            source,
+            None,
+            Box::new(move || {
+                if let (Some(online), Some(source)) = (this.upgrade(), weak.upgrade()) {
+                    online.count(&source);
                 }
-                let library = &online.ctx.library;
-                let (full, last) = (batch.len() == BATCH, batch.last().map(|(game, _)| game.id));
-                let mut moved = Vec::new();
-                for (game, variants) in batch {
-                    for variant in variants {
-                        // The key decides the game; a copy stored under another game of that key
-                        // is stored again under the library's.
-                        if let Some(owner) = library.game_by_key(&game.key)
-                            && *owner.id() != game.id
-                        {
-                            moved.push((*owner.id(), variant.clone()));
-                        }
-                        library.add(variant, game.clone());
-                    }
-                }
-                if !moved.is_empty() {
-                    online.ctx.db.write(move |db| db.set_variants(&moved));
-                }
-                match last {
-                    Some(last) if full => online.load_games(&source, Some(last), then),
-                    _ => {
-                        online.count(&source);
-                        then()
-                    }
-                }
-            },
+                then();
+            }),
         );
     }
 
@@ -542,7 +496,7 @@ impl Online {
         };
         let library = &self.ctx.library;
         let now = Timestamp(self.ctx.environment.clock.now());
-        self.count_from(delta.next);
+        self.ctx.ids.count_from(delta.next);
         let (mut rows, mut variants, mut entries) = (Vec::new(), Vec::new(), Vec::new());
         for Change {
             entry,
@@ -556,26 +510,12 @@ impl Online {
                 // A game whose copies are on a stick that is not here, or that has none.
                 (None, Some(row)) => row,
                 (None, None) => {
-                    // The sources service counts its own ids: those it gave are skipped.
-                    let id = loop {
-                        let id = GameId(self.next_game.replace(self.next_game.get() + 1));
-                        if library.game(id).is_none() {
-                            break id;
-                        }
-                    };
-                    let row = entry.game_row(id, key, now);
+                    let row = entry.game_row(self.ctx.ids.game(), key, now);
                     rows.push(row.clone());
                     row
                 }
             };
-            let id = variant.unwrap_or_else(|| {
-                loop {
-                    let id = VariantId(self.next_variant.replace(self.next_variant.get() + 1));
-                    if library.variant(id).is_none() {
-                        break id;
-                    }
-                }
-            });
+            let id = variant.unwrap_or_else(|| self.ctx.ids.variant());
             let variant = entry.variant_row(id);
             let (owner, _) = library.add(variant.clone(), row);
             variants.push((*owner.id(), variant));
@@ -604,13 +544,6 @@ impl Online {
         self.set_offline(source, false);
         source.set_state(SourceState::Ready);
         self.count(source);
-    }
-
-    /// New ids count on from the database's next ids.
-    fn count_from(&self, (game, variant): (GameId, VariantId)) {
-        self.next_game.set(self.next_game.get().max(game.0));
-        self.next_variant
-            .set(self.next_variant.get().max(variant.0));
     }
 
     /// Marks the copies of a source as offline, or as online again.
@@ -736,46 +669,13 @@ impl Listed for CatalogEntry {
 
     fn game_row(&self, id: GameId, key: GameKey, added: Timestamp) -> GameRow {
         let record = &self.record;
-        // The rule of the games a scan names: the title key with numbers padded, so 2 sorts
-        // before 10.
-        let full = TitleKey::of(self.title()).full;
-        let (mut sort, mut rest) = (String::with_capacity(full.len() + 8), &*full);
-        while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
-            let (text, digits) = rest.split_at(start);
-            let end = digits
-                .find(|c: char| !c.is_ascii_digit())
-                .unwrap_or(digits.len());
-            sort.push_str(text);
-            sort.push_str(&format!("{:0>5}", &digits[..end]));
-            rest = &digits[end..];
-        }
-        sort.push_str(rest);
         GameRow {
-            id,
-            key,
-            title: self.title().into(),
-            sort_title: sort.into(),
-            kind: self.kind,
             year: record.date.map(|date| date.year),
-            genre: None,
-            genres: Arc::from([]),
             publisher: record.publisher.as_deref().map(Arc::from),
             developer: record.developer.as_deref().map(Arc::from),
             players: record.players,
-            models: Arc::from([]),
-            controls: Arc::from([]),
             languages: record.languages.clone().into(),
-            formats: Arc::from([]),
-            rating: None,
-            has_manual: false,
-            cover: Cover::default(),
-            favourite: false,
-            last_played: None,
-            play_count: 0,
-            added,
-            metadata_state: MetadataState::Never,
-            match_state: MatchState::Unknown,
-            chosen: None,
+            ..GameRow::new(id, key, self.title(), self.kind, added)
         }
     }
 
@@ -875,6 +775,7 @@ impl Listed for CatalogEntry {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1230,6 +1131,36 @@ mod tests {
         );
         assert_eq!(world.aminet().state(), SourceState::Ready);
         assert_eq!(client.fetches(), 1);
+    }
+
+    #[test]
+    fn games_of_a_list_and_of_a_later_scan_get_their_own_ids() {
+        let home = TestHome::new("online-ids");
+        let client = Scripted::new(vec![agony_and_tetris()]);
+        let world = World::start(home.path(), 0, Vec::new(), &client, true);
+        world.pump_until(|| world.aminet().state() == SourceState::Ready);
+        let folder = home.path().join("games");
+        world.sources.set_scanner(move |_| {
+            Scan::new(Found {
+                folder: folder.clone(),
+                titles: vec!["Turrican", "Lotus"],
+            })
+        });
+        world.sources.rescan(&world.device());
+        world.pump_until(|| world.titles().len() == 4);
+        world.pump_until(|| world.device().state() == SourceState::Ready);
+        let games = world.ctx.library.games().snapshot();
+        let mut ids: Vec<GameId> = games.iter().map(|game| *game.id()).collect();
+        let mut variants: Vec<VariantId> = games
+            .iter()
+            .flat_map(|game| game.variants().snapshot())
+            .map(|variant| *variant.id())
+            .collect();
+        ids.sort();
+        ids.dedup();
+        variants.sort();
+        variants.dedup();
+        assert_eq!((ids.len(), variants.len()), (4, 4));
     }
 
     #[test]
