@@ -31,7 +31,7 @@ pub use m3u::Playlist;
 pub use name::{DiskMarker, FileName, MarkerKind};
 pub use recognise::{
     CdRecogniser, Claims, FloppyRecogniser, HardFileRecogniser, Listing, ListingEntry, Recogniser,
-    Recognisers, WhdloadRecogniser,
+    Recognisers, SystemDiskRecogniser, WhdloadRecogniser,
 };
 pub use rom::{RomError, RomImage, RomTable};
 pub use slave::Slave;

@@ -358,6 +358,29 @@ fn operating_system_and_launcher_files_are_passed_by() {
 }
 
 #[test]
+fn os_disks_are_passed_by_and_leave_a_library_that_listed_them() {
+    let mut bench = Bench::new("scan-os-disks");
+    let workbench = "Amiga Forever/adf/amiga-os-310-workbench.adf";
+    // As an earlier scan stored it.
+    let earlier = Fingerprint {
+        path: RelPath::new(workbench),
+        size: 901_120,
+        mtime: Timestamp(1000),
+    };
+    bench.db.set_fingerprints(&STICK, &[earlier]).unwrap();
+    let stick = &bench.stick;
+    stick.add_file(workbench, &boot(1));
+    stick.add_file("Amiga Forever/adf/af-boot.adf", &boot(2));
+    stick.add_file("Amiga Forever/adf/aros-20250422-boot.adf", &boot(3));
+    stick.add_file("Amiga Forever/hdf/workbench-311.hdf", &[0; 4096]);
+    stick.add_file("Amiga Forever/adf/Mu.adf", &boot(4));
+    let updates = bench.scan();
+    assert_eq!(titles(&updates), ["Mu"]);
+    assert_eq!(prints(&updates), ["Amiga Forever/adf/Mu.adf"]);
+    assert_eq!(gone(&updates), [workbench]);
+}
+
+#[test]
 fn a_second_scan_reads_no_file_content() {
     let mut bench = Bench::new("scan-again");
     bench.stick.add_sample();

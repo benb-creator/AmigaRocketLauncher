@@ -16,7 +16,7 @@ use std::io::{self, ErrorKind};
 use std::mem;
 use std::time::UNIX_EPOCH;
 
-use arl_formats::{Listing, RomTable};
+use arl_formats::{Listing, RomTable, SystemDiskRecogniser};
 use arl_model::{
     Fingerprint, RelPath, RomFound, ScanUpdate, ScannedGame, SourceFailure, Timestamp,
 };
@@ -260,7 +260,8 @@ impl Scanner {
 
     /// The files and the subfolders of a folder by name, without what a scan passes by: hidden
     /// names (`.arl/`, `._*` files, the folders macOS and Linux leave), the system folders of
-    /// Windows, the launcher's temporary and Pegasus files and its stick catalog, symbolic links.
+    /// Windows, the launcher's temporary and Pegasus files and its stick catalog, system disks
+    /// (which so leave a library that listed them), symbolic links.
     fn children(&self, folder: &RelPath) -> Result<(Vec<Fingerprint>, Vec<RelPath>), Halt> {
         const SYSTEM: [&str; 4] = [
             "System Volume Information",
@@ -288,6 +289,7 @@ impl Scanner {
             if name.starts_with('.')
                 || name.ends_with(SafeFile::TEMP_SUFFIX)
                 || name.eq_ignore_ascii_case(PegasusFile::NAME)
+                || SystemDiskRecogniser::is_system(&name)
                 || SYSTEM
                     .iter()
                     .any(|system| name.eq_ignore_ascii_case(system))

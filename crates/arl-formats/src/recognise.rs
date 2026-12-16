@@ -66,9 +66,10 @@ pub trait Recogniser {
 pub struct Recognisers;
 
 impl Recognisers {
-    /// WHDLoad, CD, hard file, floppy: in this order.
+    /// System disks, WHDLoad, CD, hard file, floppy: in this order.
     pub fn all() -> Vec<Box<dyn Recogniser>> {
         vec![
+            Box::new(SystemDiskRecogniser),
             Box::new(WhdloadRecogniser),
             Box::new(CdRecogniser),
             Box::new(HardFileRecogniser),
@@ -229,6 +230,35 @@ impl Listing {
                 .max()
                 .unwrap_or(first.mtime),
         }
+    }
+}
+
+/// The disks of the Amiga's system software, which are no games: Amiga Forever's OS disks
+/// (`amiga-os-310-workbench.adf`, `-extras`, `-fonts`, `-install`, `-locale`, `-storage`,
+/// `af-boot.adf`, `aros-20250422-boot.adf`) and Workbench disks (`workbench-311.hdf`,
+/// `Workbench1.3.adf`). They are claimed and give no game.
+pub struct SystemDiskRecogniser;
+
+impl SystemDiskRecogniser {
+    /// True for the file name of a system disk.
+    pub fn is_system(name: &str) -> bool {
+        const NAMES: [&str; 4] = ["amiga-os-", "af-boot", "aros-", "workbench"];
+        const DISKS: [&str; 6] = ["adf", "adz", "dms", "ipf", "hdf", "hda"];
+        let name = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+        name.rsplit_once('.').is_some_and(|(stem, extension)| {
+            DISKS.contains(&extension) && NAMES.iter().any(|start| stem.starts_with(start))
+        })
+    }
+}
+
+impl Recogniser for SystemDiskRecogniser {
+    fn recognise(&self, listing: &Listing, claimed: &mut Claims) -> Vec<ScannedGame> {
+        for (i, entry) in listing.entries.iter().enumerate() {
+            if SystemDiskRecogniser::is_system(listing.place(&entry.file)) {
+                claimed.claim(i);
+            }
+        }
+        Vec::new()
     }
 }
 
@@ -534,7 +564,7 @@ pub(crate) mod tests {
     use std::io::Cursor;
 
     use arl_model::{CoverKind, DocumentKind, Format, SourceId, Timestamp, Year};
-    use arl_testkit::{AdfBuilder, IsoBuilder, LhaBuilder, SlaveBuilder, ZipBuilder};
+    use arl_testkit::{AdfBuilder, IsoBuilder, LhaBuilder, RomBuilder, SlaveBuilder, ZipBuilder};
 
     use super::*;
     use crate::{Containers, Limits};
@@ -842,6 +872,40 @@ pub(crate) mod tests {
             4,
             "the tracks and the broken cue sheet are no games"
         );
+    }
+
+    #[test]
+    fn amiga_forevers_os_disks_are_no_games() {
+        let rom = RomBuilder::new(46, 12).exec().aros().build();
+        let listing = folder(
+            "Amiga Forever",
+            &[
+                ("adf/amiga-os-130-workbench.adf", &boot()),
+                ("adf/amiga-os-310-extras.adf", &data()),
+                ("adf/amiga-os-310-storage.adf", &data()),
+                ("adf/af-boot.adf", &boot()),
+                ("adf/aros-20250422-boot.adf", &boot()),
+                ("adf/aros-rom.bin", &rom),
+                ("adf/mt32-roms/dir.txt", b"Put your Roland MT-32 ROMs here"),
+                ("adf/Lemmings.adf", &boot()),
+                ("hdf/workbench-311.hdf", &[0; 4096]),
+                ("hdf/ReadMe.txt", b"Hard files with Workbench\n"),
+                ("Workbench1.3.adf", &boot()),
+            ],
+        );
+        let games = listing.games();
+        let titles: Vec<&str> = games.iter().map(|game| game.name.title.as_str()).collect();
+        assert_eq!(titles, ["Lemmings"]);
+
+        let zip = ZipBuilder::new()
+            .add_file("Workbench3.1.adf", &boot())
+            .add_file("amiga-os-310-fonts.adf", &data())
+            .build();
+        assert!(container("Disks.zip", zip).games().is_empty());
+        assert!(!SystemDiskRecogniser::is_system("Aros-Ghost.png"));
+        assert!(SystemDiskRecogniser::is_system(
+            "Extras/AMIGA-OS-310-LOCALE.ADF"
+        ));
     }
 
     #[test]
