@@ -19,9 +19,9 @@ has.
 
 ## What ARL does on a kiosk
 
-ARL is a kiosk when `ARL_KIOSK` is set to anything but `0` (the service sets `1`), or, without that
-variable, when its standard input is a virtual console (`/dev/tty1`, for example after a console
-autologin that starts `arl`). Then, every 1.5 seconds:
+ARL is a kiosk only when `ARL_KIOSK` is set to anything but `0` (the service sets `1`; a console
+autologin that starts `arl` must set it too). A kiosk starts full screen and scans every USB stick.
+Then, every 1.5 seconds:
 
 - Partitions of removable drives (on USB or an SD card, or marked removable by the kernel) that have
   a file system and are not mounted are mounted with `udisksctl mount`, at `/media/<user>/<label>`.

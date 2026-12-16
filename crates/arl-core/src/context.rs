@@ -189,7 +189,12 @@ impl Context {
         let turn = Turn::new();
         let jobs = Jobs::new(&environment);
         Context {
-            settings: Settings::open(&environment.paths, &turn, &jobs),
+            settings: Settings::open(
+                &environment.paths,
+                environment.platform.capabilities().kiosk,
+                &turn,
+                &jobs,
+            ),
             library: Library::new(&turn),
             notices: Notices::new(),
             roms: RomSet::new(),

@@ -16,6 +16,8 @@ Decisions by the user, and defaults that the user has not objected to. Design an
 - **Starting games from ADF is a hard requirement, also on THEA1200** (user, 2026-12-16).
 - **"Started from Amiga Workbench"** (default): a Workbench icon inside the emulated Amiga that quits the emulator and returns to ARL on the host (Amiberry's `host-quit`). ARL itself is a host program, not an Amiga program.
 
+- **Desktop starts as a window; kiosk only on request** (user, 2026-12-16). On a desktop ARL opens a window (1280×720, smaller if the screen is) and goes full screen by the Settings switch (applied at once) or `--fullscreen`. F11 stays unbound: it is Amiberry's quit key. Kiosk behaviour (full screen, mounting and ejecting sticks, shut down and restart, scanning every stick) only with `ARL_KIOSK=1`, as `arl-kiosk@.service` sets it; a console login no longer makes a kiosk. A device profile with `"kiosk": true` starts full screen.
+
 ## Sources
 
 - **archive.org**: only clearly legal collections (rights-holder releases, freeware, public domain), never TOSEC or other unlicensed sets.

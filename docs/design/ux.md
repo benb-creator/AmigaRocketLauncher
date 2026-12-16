@@ -423,7 +423,7 @@ Gamepad first. Buttons are named as on THEGAMEPAD; Xbox-style pads map by positi
 Global rules:
 
 - **Hold A for 700 ms = B.** With D-pad + one button everything is reachable: every panel and Search have a button in the top bar. A acts on release.
-- Keyboard extras: F1 Help · Ctrl+D favourite · F11 or Alt+Enter full screen (desktop) · Ctrl+Q quit (asks).
+- Keyboard extras: F1 Help · Ctrl+D favourite · Ctrl+Q quit (asks). Full screen only in Settings › Screen (desktop): F11 is Amiberry's quit key.
 - Mouse: the pointer appears on movement and hides after 3 s or on any pad or key input. Wheel: one row per notch in grids, one section on Details, lines in the Reader. A click on the scrim closes a panel, or a dialog that has Close or Cancel. Path parts in the top bar can be clicked.
 - Pads with swapped A/B positions: setting "Confirm with" (2.9). Glyphs in the hint bar follow the device used last.
 

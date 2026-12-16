@@ -69,7 +69,15 @@ impl DisplaySession {
         let windowed = driver != "kmsdrm";
         let title = &seed.options.title;
         let window = if windowed {
-            let window = seed.options.window.unwrap_or(WINDOW);
+            // A first window fits on the screen, beside its task bar or dock; a size asked for
+            // (screenshots) is kept.
+            let window = seed.options.window.unwrap_or_else(|| {
+                let usable = video
+                    .get_primary_display()
+                    .and_then(|display| display.get_usable_bounds())
+                    .map_or(WINDOW, |area| (area.width(), area.height()));
+                (WINDOW.0.min(usable.0), WINDOW.1.min(usable.1))
+            });
             let (width, height) = seed.placement.map_or(window, |p| (p.width, p.height));
             let mut builder = video.window(title, width, height);
             builder.resizable().high_pixel_density();

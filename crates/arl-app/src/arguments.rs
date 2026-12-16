@@ -9,6 +9,8 @@ pub struct CommandLine {
     pub home: Option<PathBuf>,
     /// `--verbose`: details in the log, and the log on standard error too.
     pub verbose: bool,
+    /// `--fullscreen`: the launcher starts full screen, whatever the setting says.
+    pub fullscreen: bool,
 }
 
 /// What the program does.
@@ -54,6 +56,7 @@ Commands:
 Options:
   --home <dir>  keep settings, data, cache and log in <dir> (also ARL_HOME)
   --verbose     log details, also to standard error
+  --fullscreen  start full screen (a desktop starts in a window)
   -h, --help    show this text
   -V, --version show the version
 
@@ -66,12 +69,14 @@ ARL_INSTALL names the install folder (in development, the repository).
         home: Option<OsString>,
     ) -> Result<CommandLine, UsageError> {
         let mut home = home.filter(|home| !home.is_empty()).map(PathBuf::from);
-        let (mut verbose, mut help, mut version) = (false, false, false);
+        let (mut verbose, mut fullscreen) = (false, false);
+        let (mut help, mut version) = (false, false);
         let mut words = Vec::new();
         let mut arguments = arguments.into_iter();
         while let Some(argument) = arguments.next() {
             match argument.to_string_lossy().as_ref() {
                 "--verbose" => verbose = true,
+                "--fullscreen" => fullscreen = true,
                 "--home" => {
                     let folder = arguments.next().ok_or(UsageError::MissingValue("--home"))?;
                     home = Some(PathBuf::from(folder));
@@ -102,6 +107,7 @@ ARL_INSTALL names the install folder (in development, the repository).
             command,
             home,
             verbose,
+            fullscreen,
         })
     }
 }
@@ -118,7 +124,8 @@ mod tests {
     fn commands_and_options() {
         let line = parse(&[]).unwrap();
         assert_eq!(line.command, Command::Launcher);
-        assert_eq!((line.home, line.verbose), (None, false));
+        assert_eq!((line.home, line.verbose, line.fullscreen), (None, false, false));
+        assert!(parse(&["--fullscreen"]).unwrap().fullscreen);
 
         let line = parse(&["--verbose", "list", "--home", "/media/stick/ARL"]).unwrap();
         assert_eq!(line.command, Command::List);
@@ -132,6 +139,7 @@ mod tests {
                 command: Command::Play("Turrican II".into()),
                 home: Some(PathBuf::from("/tmp/a b")),
                 verbose: false,
+                fullscreen: false,
             }
         );
     }

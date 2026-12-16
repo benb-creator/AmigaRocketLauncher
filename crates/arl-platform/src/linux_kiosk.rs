@@ -31,8 +31,7 @@ pub(crate) struct Kiosk {
 impl Kiosk {
     /// The kiosk support of this system; whether it is a kiosk is decided now.
     pub(crate) fn native() -> Kiosk {
-        let input = fs::read_link("/proc/self/fd/0").ok();
-        let active = Kiosk::detect(|name| env::var_os(name), input.as_deref());
+        let active = Kiosk::detect(|name| env::var_os(name));
         Kiosk::new(active, Path::new("/"), Path::new(""))
     }
 
@@ -45,16 +44,10 @@ impl Kiosk {
         }
     }
 
-    /// Whether ARL owns the device. `ARL_KIOSK` decides when it is set ("0" is no). Otherwise ARL is
-    /// a kiosk when its standard input (`input`) is a virtual console, as under `arl-kiosk@.service`
-    /// or after a console autologin; a desktop's terminal and SSH give a pseudo terminal.
-    fn detect(var: impl Fn(&str) -> Option<OsString>, input: Option<&Path>) -> bool {
-        if let Some(value) = var("ARL_KIOSK").filter(|value| !value.is_empty()) {
-            return value != "0";
-        }
-        input
-            .and_then(|path| path.as_os_str().as_bytes().strip_prefix(b"/dev/tty"))
-            .is_some_and(|number| !number.is_empty() && number.iter().all(u8::is_ascii_digit))
+    /// Whether ARL owns the device: only when `ARL_KIOSK` is set and not "0", as `arl-kiosk@.service`
+    /// does. A desktop, a console login or SSH never is one.
+    fn detect(var: impl Fn(&str) -> Option<OsString>) -> bool {
+        var("ARL_KIOSK").is_some_and(|value| !value.is_empty() && value != "0")
     }
 
     /// Eject everywhere; power and kiosk only on a kiosk. `LinuxPlatform` adds web addresses.
@@ -550,21 +543,14 @@ mod tests {
     }
 
     #[test]
-    fn kiosk_on_a_virtual_console_or_when_told() {
-        let none = |_: &str| None::<OsString>;
+    fn kiosk_only_when_told() {
         let told =
             |value: &'static str| move |name: &str| (name == "ARL_KIOSK").then(|| value.into());
-        assert!(Kiosk::detect(none, Some(Path::new("/dev/tty1"))));
-        assert!(Kiosk::detect(none, Some(Path::new("/dev/tty12"))));
-        assert!(!Kiosk::detect(none, Some(Path::new("/dev/pts/0"))));
-        assert!(!Kiosk::detect(none, Some(Path::new("/dev/ttyS0"))));
-        assert!(!Kiosk::detect(none, Some(Path::new("/dev/tty"))));
-        assert!(!Kiosk::detect(none, Some(Path::new("/dev/null"))));
-        assert!(!Kiosk::detect(none, None));
-        assert!(Kiosk::detect(told("1"), Some(Path::new("/dev/pts/3"))));
-        assert!(Kiosk::detect(told("yes"), None));
-        assert!(!Kiosk::detect(told("0"), Some(Path::new("/dev/tty1"))));
-        assert!(Kiosk::detect(told(""), Some(Path::new("/dev/tty1"))));
+        assert!(!Kiosk::detect(|_: &str| None::<OsString>));
+        assert!(Kiosk::detect(told("1")));
+        assert!(Kiosk::detect(told("yes")));
+        assert!(!Kiosk::detect(told("0")));
+        assert!(!Kiosk::detect(told("")));
     }
 
     #[test]

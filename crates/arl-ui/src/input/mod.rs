@@ -29,6 +29,7 @@ pub enum Action {
     Last,
     Favourite,
     Help,
+    /// No key gives it (F11 is Amiberry's quit key); Settings › Screen has the switch.
     Fullscreen,
     Quit,
     Text(char),
@@ -439,7 +440,6 @@ impl InputMapper {
             Key::Function(3) => Action::Search,
             Key::Function(4) => Action::View,
             Key::Function(10) => Action::Menu,
-            Key::Function(11) => Action::Fullscreen,
             _ => return None,
         })
     }

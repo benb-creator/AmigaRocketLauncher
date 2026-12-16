@@ -177,7 +177,6 @@ impl HelpScreen {
                 (Word::Menu, "F10".to_string()),
                 (Word::FirstLast, "Home / End".to_string()),
                 (Word::Help, "F1".to_string()),
-                (Word::FullScreen, "F11".to_string()),
                 (
                     Word::QuitGame,
                     texts.fill(Word::QuitKeysHelp, &["F11", "F12"]),

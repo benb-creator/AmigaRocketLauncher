@@ -276,8 +276,8 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The defaults.
-    pub fn new(paths: &AppPaths) -> Settings {
+    /// The defaults; a kiosk (`ARL_KIOSK`) starts full screen, a desktop in a window.
+    pub fn new(paths: &AppPaths, kiosk: bool) -> Settings {
         let on_off = vec![true, false];
         Settings {
             library: LibrarySettings {
@@ -336,7 +336,7 @@ impl Settings {
                 ),
             },
             screen: ScreenSettings {
-                fullscreen: Setting::new("screen.fullscreen", true, on_off.clone()),
+                fullscreen: Setting::new("screen.fullscreen", kiosk, on_off.clone()),
                 fit: Setting::new("screen.fit", 0, (0..=5).collect()),
                 motion: Setting::new(
                     "screen.motion",
@@ -356,13 +356,13 @@ impl Settings {
 
     /// The settings of `<config>/settings.json` over the defaults; each change is saved at the end
     /// of its turn. Values that are not allowed are skipped; unknown keys are kept in the file.
-    pub fn open(paths: &AppPaths, turn: &Rc<Turn>, jobs: &Rc<Jobs>) -> Rc<Settings> {
+    pub fn open(paths: &AppPaths, kiosk: bool, turn: &Rc<Turn>, jobs: &Rc<Jobs>) -> Rc<Settings> {
         let file = DeviceFile::new(paths.config.join(SettingsFile::NAME), turn, jobs);
         let stored = SettingsFile::read(file.path()).unwrap_or_else(|error| {
             log::warn!("{}: {error}; using the defaults", file.path().display());
             SettingsFile::default()
         });
-        let settings = Settings::new(paths);
+        let settings = Settings::new(paths, kiosk);
         let defaults: Rc<[SettingText]> =
             settings.all().iter().map(|setting| setting.get()).collect();
         for setting in settings.all() {
@@ -535,7 +535,7 @@ mod tests {
 
     #[test]
     fn every_setting_has_its_own_key_and_its_values_survive_their_text() {
-        let settings = Settings::new(&AppPaths::portable(Path::new("/home/arl")));
+        let settings = Settings::new(&AppPaths::portable(Path::new("/home/arl")), false);
         let all = settings.all();
         let keys: HashSet<_> = all.iter().map(|setting| setting.key()).collect();
         assert_eq!(keys.len(), all.len());
@@ -573,7 +573,7 @@ mod tests {
 
     #[test]
     fn text_that_is_no_value_or_a_value_not_allowed_is_ignored() {
-        let settings = Settings::new(&AppPaths::portable(Path::new("/home/arl")));
+        let settings = Settings::new(&AppPaths::portable(Path::new("/home/arl")), false);
         let fit: &dyn AnySetting = &settings.screen.fit;
         fit.set(&SettingText::from("3"));
         fit.set(&SettingText::from("9"));
@@ -597,7 +597,7 @@ mod tests {
         )
         .unwrap();
         let (turn, jobs) = (Turn::new(), Jobs::new(&environment));
-        let settings = Settings::open(&environment.paths, &turn, &jobs);
+        let settings = Settings::open(&environment.paths, false, &turn, &jobs);
         assert_eq!(settings.screen.motion.value().get(), Motion::Reduced);
         assert_eq!(settings.screen.fit.value().get(), 0);
         assert!(settings.library.fetch_new.value().get());

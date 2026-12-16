@@ -36,7 +36,7 @@ fn main() -> ExitCode {
     match line.command {
         Command::Help => print!("{}", CommandLine::HELP),
         Command::Version => println!("arl {}", env!("CARGO_PKG_VERSION")),
-        ref command => return Program::start(&line).run(command),
+        ref command => return Program::start(&line).run(command, line.fullscreen),
     }
     ExitCode::SUCCESS
 }
@@ -82,12 +82,13 @@ impl Program {
         }
     }
 
-    fn run(self, command: &Command) -> ExitCode {
+    /// `fullscreen`: the launcher starts full screen.
+    fn run(self, command: &Command, fullscreen: bool) -> ExitCode {
         let (code, ending) = match command {
             Command::Scan => (Cli::new(self.app.clone()).scan(), Ending::Quit),
             Command::List => (Cli::new(self.app.clone()).list(), Ending::Quit),
             Command::Play(game) => (Cli::new(self.app.clone()).play(game), Ending::Quit),
-            _ => match self.launcher() {
+            _ => match self.launcher(fullscreen) {
                 Some(ending) => (ExitCode::SUCCESS, ending),
                 None => (ExitCode::FAILURE, Ending::Quit),
             },
@@ -109,9 +110,9 @@ impl Program {
     }
 
     /// The launcher with its UI: how the user ended it, or none after a failure (logged).
-    fn launcher(&self) -> Option<Ending> {
+    fn launcher(&self, fullscreen: bool) -> Option<Ending> {
         let display = self
-            .open_display()
+            .open_display(fullscreen)
             .inspect_err(|error| log::error!("no display: {error}"))
             .ok()?;
         let mut ui = Ui::new(self.app.clone(), display, &self.environment)
@@ -128,7 +129,7 @@ impl Program {
 
     /// The display backend that the device profile names, SDL3 if it names none; played by the
     /// script of `ARL_SCRIPT` (a run without a person, for development).
-    fn open_display(&self) -> Result<Box<dyn Display>, DisplayError> {
+    fn open_display(&self, fullscreen: bool) -> Result<Box<dyn Display>, DisplayError> {
         let script = env::var_os("ARL_SCRIPT")
             .map(|file| Script::read(Path::new(&file)))
             .transpose()
@@ -139,7 +140,9 @@ impl Program {
             DisplayBackend::Sdl3 => {
                 let options = Sdl3Options {
                     title: "Amiga Rocket Launcher".into(),
-                    fullscreen: device.kiosk || self.app.settings().screen.fullscreen.value().get(),
+                    fullscreen: fullscreen
+                        || device.kiosk
+                        || self.app.settings().screen.fullscreen.value().get(),
                     // The bundled files, then the user's file, whose entries win.
                     mappings: [
                         self.environment.install.gamepad_mappings(),
