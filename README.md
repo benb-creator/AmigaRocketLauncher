@@ -1,7 +1,41 @@
 # Amiga Rocket Launcher
 
-A game launcher for Amiga games and apps, in the style of a movie launcher. It runs on THEA1200, Raspberry Pi and desktop computers, starts games with Amiberry, and finds them on USB sticks and on legal online sources.
+A game launcher for Amiga games and apps in the style of a movie launcher: a grid of covers, categories, details pages, and one button to play. It finds games on USB sticks and on legal online sources, enriches them with metadata, and starts them in the Amiberry emulator.
 
-- Specification: [docs/spec.md](docs/spec.md)
-- Research: [docs/research/](docs/research/)
-- Design: [docs/design/](docs/design/)
+Written in Rust. Licensed under the EUPL 1.2 with additional terms, see [LICENSE](LICENSE).
+
+## Status
+
+| Area | State |
+|---|---|
+| Linux desktop (x86_64) | Works end to end: scan, browse, details, start a game in Amiberry, quit, come back. End-to-end tests with real Amiberry 8.5.0 and real Kickstart ROMs pass. |
+| Raspberry Pi 4/5 | Kiosk mode (boots into ARL, mounts sticks, hands the display to Amiberry) built and tested with stand-ins; not yet run on a real Pi. |
+| Windows, macOS | Packages and CI workflow written; not yet built. USB-stick detection on these systems is still a stub (device folders work). |
+| THEA1200 | ARL prepares USB sticks that the THEA1200's own menu loads (ADF, multi-disk `.m3u`, WHDLoad, CD). ARL itself can't run on the device: host execution is refused there (see [docs/research/thea1200-route.md](docs/research/thea1200-route.md) section 9). |
+| Online sources | Amigaland, archive.org (public-domain collection only), Aminet. |
+| Metadata | AmigaVision, Amiberry's WHDLoad database, Wikidata, Wikipedia, libretro-thumbnails, whdload.de. Fetched once, stored next to the games on the stick. |
+
+## Use
+
+- On a desktop: start `arl`. Games are found on USB sticks and in the folders set in Settings.
+- Command line without UI: `arl scan`, `arl list`, `arl play <game>`, `arl --help`.
+- Needed besides ARL: your Amiga Kickstart ROMs (for example from Amiga Forever) on the stick or the computer. Amiberry is included; WHDLoad is downloaded on first use.
+
+## Build
+
+Rust stable, and SDL3 (system library via pkg-config, or build it with `--features arl-display-sdl3/static`, which needs CMake):
+
+```
+cargo build --release -p arl-app
+cargo test --workspace
+tools/check.sh
+```
+
+Packages for each platform: see [packaging/README.md](packaging/README.md).
+
+## Documents
+
+- [Specification](docs/spec.md) and [decisions](docs/decisions.md)
+- [Research](docs/research/): platforms, Amiberry, online sources, metadata, formats, UX references, THEA1200
+- [UX design](docs/design/ux.md), [icons and covers](docs/design/icons/), [software architecture](docs/design/architecture.md), [stick catalog](docs/design/stick-catalog.md)
+- [Code style](docs/code-style.md)
