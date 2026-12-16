@@ -18,14 +18,19 @@ pub use anim::{Animation, Animator, Curve, Target, Timeline};
 pub use arl_core::DeviceClass;
 pub use arl_media::{Bitmap, Colour, Recipe, ThumbSize};
 pub use arl_model::PadButton;
+pub use bind::{Frames, ListWatch, Watch};
 pub use display::{
     Display, DisplayError, DisplayInfo, DisplaySeed, GamepadInfo, InputEvent, Key, MouseButton,
     PadAxis, PadId, PixelRect, Quad, Sampling, SoundId, TextureId,
 };
 pub use headless::{DrawCall, HeadlessDisplay, HeadlessProbe, HeadlessSeed};
 pub use input::Action;
+pub use input::{InputDevice, InputMapper};
 pub use scene::{ImageNode, NinePatchNode, Node, NodeId, NodeKind, Property, Scene, TextNode};
 pub use screen::{Hint, Overlay, Screen, Transition};
+pub use text::{CrossFade, Label, Picture, Stage};
+pub use texts::{Texts, Word};
+pub use texture::{Budget, DiskCache, MediaPool, Texture, TextureCache};
 pub use texture::{ImageHandle, ImagePriority, ImageRequest, ImageSource, ImageState};
 pub use ui::Ui;
 pub use widget::{Direction, FocusMove, Handled, Widget};
