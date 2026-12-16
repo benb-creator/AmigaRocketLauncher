@@ -26,8 +26,9 @@ Every agent working on this project reads this file first.
 
 ## Rust toolchain
 
-- The project is written in Rust (see `docs/decisions.md`). Before using cargo: `. /workspace/arl-cache/rust/env.sh` (toolchain in `/workspace/arl-cache/rust`, shared target dir `/workspace/arl-cache/target`, 6 jobs).
-- All agents share the target dir, so cargo builds wait for each other. Use `nice -n 10 cargo check` for routine work, `cargo test` for the crate you changed (`-p <crate>`), and full builds only when needed.
+- The project is written in Rust (see `docs/decisions.md`). Before using cargo: `export ARL_TASK=<your task or agent name>; . /workspace/arl-cache/rust/env.sh`. This gives you your own build folder `/workspace/arl-cache/targets/<task>` (worktrees sharing one target dir overwrite each other's artifacts) and shares compiled dependencies through sccache.
+- Use `nice -n 10` for cargo. Use `cargo check -p <crate>` for routine work and `cargo test -p <crate>` for the crate you changed; `cargo check --workspace` once before pushing.
+- When you're done, delete your build folder: `rm -rf /workspace/arl-cache/targets/<task>` (disk space is limited).
 - CMake is installed in `/workspace/arl-cache/cmake/current` (on PATH via env.sh). You may install other established open-source tools or libraries (e.g. SDL) when your task needs them, only into an ARL-specific folder under `/workspace/arl-cache/<tool>/`, from the project's official release with checksum check. Nothing system-wide.
 - Amiberry 8.5.0 (official x86_64 AppImage, extracted) runs via `/workspace/arl-cache/amiberry/amiberry.sh`. Headless: `SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy` (or `offscreen`). Only for occasional end-to-end tests. Prefer pure-Rust crates; keep heavy dependencies out.
 
