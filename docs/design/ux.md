@@ -9,7 +9,9 @@ All sizes are in **units**: 1 unit = 1 px on a 1920×1080 screen. Mockups (stati
 | Question | Decision | Reason |
 |---|---|---|
 | Main screen | One poster grid ("Library") for everything; no separate home page with shelves | The spec asks for a grid in x and y; one browsing model is easier to learn. "Recently played" etc. are categories |
-| Categories | A tree. Sub-categories are tiles in the same grid, before the games. A left panel ("Browse by") only switches the tree | "Going into a category" becomes a visible move; folders and nested genres work the same way |
+| Categories | A tree. Sub-categories are tiles in the same grid, before the games. Tabs in the top bar switch the tree: All games, Recent, Genres, Folders, Favourites, and "More" for the rest | "Going into a category" becomes a visible move; folders and nested genres work the same way. The trees are in view, one click away |
+| Where am I, and back | A line under the tabs: Back button and the path ("Genres › Shooter › Shoot 'em up"), every part clickable. B, Esc, Backspace and right click go to the parent | The mouse needs a visible way up; the path shows the depth in folders and genres |
+| View | One panel for what the wall shows: Browse by (all trees), Sort, Jump to, the switch, Sources, filters. No separate Browse-by panel | Two panels did overlapping things |
 | Tile | Cover only, 4:5, 216×270, 7 columns | Amiga boxes have a median aspect of 0.79; 7 columns keep edge to edge at 6 presses |
 | Title text | Not under the tiles. The focused game's title is in a fixed "marquee" line above the grid. Option: titles under all covers (off) | Minimal wall of posters; a fixed line is easier to read than text that moves with the focus |
 | Focus | Scale 1.10 + white ring + glow in the cover's colour | Unmistakable from 3 m on any cover |
@@ -72,7 +74,7 @@ Bundled files: `Inter-Regular.ttf`, `Inter-SemiBold.ttf`, `BarlowCondensed-SemiB
 | Tile | 216×270 (4:5), radius 6 |
 | Gaps | 36 horizontal, 44 vertical; row pitch 314 |
 | Columns | `floor((width − 192 + 36) / 252)`, max 9: 7 at 16:9, 6 at 16:10, 5 at 4:3. The grid block is centred |
-| Rows | First row at y 250. Two full rows, the third peeks (75 % visible) under a bottom fade |
+| Rows | First row at y 294 in the Library. Two full rows, the third peeks (about 60 % visible) under a bottom fade |
 | Cover fit | Aspect 0.72–0.89: fill the tile, crop the overflow (≤ 5.5 % per side). Anything else (e.g. square CD32 covers): whole cover centred on a blurred, darkened copy of itself |
 | No cover | Fallback chain: box front → other image from the archive → generated cover, laid out like a film poster: the first screenshot or, with no image at all, a drawn motif in the colours of the genre on top, the title below, then year and publisher. Exact layout: `icons/README.md` 5 |
 | Thumbnails | Pre-composed once per image, with the corners and the blurred fill baked in, in three sizes: 160×200, 240×300, 480×600. The grid uses the smallest size that covers a focused tile (720p: 160×200; 1080p: 240×300; above 1350 px height: 480×600); Details and launch use the next size up. One texture per tile |
@@ -84,12 +86,12 @@ Bundled files: `Inter-Regular.ttf`, `Inter-SemiBold.ttf`, `BarlowCondensed-SemiB
 | Element | Focused look |
 |---|---|
 | Tiles (game, category, screenshot thumbnail) | Scale 1.10, drawn above its neighbours; ring: `text`, 4 thick, 4 away from the cover; glow behind all tiles: soft, 48 wide, tinted with the cover's ambient colour, 50 % |
-| Buttons, rows, keys, top-bar items | Fill `text`, label `bg` (inverted); buttons also scale 1.03 |
+| Buttons, rows, keys, top-bar items (tabs too), Back button, path parts | Fill `text`, label `bg` (inverted); buttons also scale 1.03 |
 | Switch and toggle (their fill shows the state) | Ring only (`text`, 4 thick, 8 away); the fill keeps showing the state |
 | Rows with a tick box | Inverted like other rows; the tick box stays amber |
 | Pressed (A down) | 0.97 of the focused scale |
 
-There is always exactly one focused element. Focus never moves without input, except when the focused item disappears (then: nearest neighbour). When focus leaves the grid (top bar, panel), the tile returns to normal size; the grid remembers it.
+There is always exactly one focused element. Focus never moves without input, except when the focused item disappears (then: nearest neighbour). When focus leaves the grid (top bar, location line, panel), the tile returns to normal size; the grid remembers it.
 
 After 20 s without input in the Library, unfocused tiles dim to 55 %; any input restores them.
 
@@ -111,7 +113,11 @@ After 20 s without input in the Library, unfocused tiles dim to 55 %; any input 
 ```
 Start → Splash → [First start, if ROMs or games are missing] → Library
 Library (grid of one category node)
- ├ A on a category tile → Library, one level down        B → one level up
+ ├ A tree tab in the top bar (click; or HOME, Left / Right, A) → that tree, top level
+ │    More → View panel, list of all trees
+ ├ A on a category tile → Library, one level down
+ ├ B, or the Back button → one level up        a part of the path → that level
+ │    B at the top level of a tree → focus on the tabs
  ├ A on a game → Details
  │    ├ Play → Launch → emulator → back on Details
  │    ├ Download and play → download → Launch
@@ -120,8 +126,7 @@ Library (grid of one category node)
  │    ├ Manual, review, description → Reader
  │    ├ Screenshot → Image viewer        Video → Link card (QR code)
  │    └ More → Emulator settings, Refetch info, Change match, Delete download
- ├ HOME, or Left at the first column, or B at the top level → Browse-by panel
- ├ X → View panel → Sort, Jump to, Sources, filter lists
+ ├ X → View panel → Browse by (all trees), Sort, Jump to, switch, Sources, filter lists
  ├ Y → Search → Details
  └ MENU → Menu panel → Activity, Settings, Refetch info, Games to identify, Prepare stick, Eject, Help, Quit
 On top of any screen: toasts, dialogs, the index bar.
@@ -129,60 +134,109 @@ On top of any screen: toasts, dialogs, the index bar.
 
 ### 2.1 Library (browsing grid) – `library.svg`, `category.svg`
 
+```
+x 96                                                                                 1824      y
+  All games  Recent  Genres  Folders  Favourites  More ⌄     ◌  Local | Local + Online  View ②  ⌕  ···      54–118  top bar
+  ←  Genres › Shooter › Shoot 'em up                                              214 games    126–170  location line
+  Nebula Run                                                                                   178–272  marquee
+  1991 · Shooter › Shoot 'em up · publisher
+  ▯  ▯  ▯  ▯  ▯  ▯  ▯                                                                          294–     grid
+```
+
 | Area | y | Content |
 |---|---|---|
-| Top bar | 54–118 | Left: Browse-by button (`browse` icon + path, e.g. "Genres › Shooter"). Right, from the edge inwards: Menu, Search, View (with the number of active filters in an amber disc), switch "Local \| Local + Online", activity indicator (only while something runs). Items are 64 high, no fill until focused |
-| Marquee | 134–228 | Focused item: title (display-l), below it one fact line (label, `text-dim`): `year · genre path · publisher`; for online games it starts with a cloud icon and `Online · source · size`. Right-aligned: number of games in this view. For a category tile: its name and `n games · m sub-categories` |
-| Grid | 250– | Tiles of the current node; tiles are clipped at y 226 so scrolled rows vanish completely above. The glow is not clipped; it lies under the marquee text |
+| Top bar | 54–118 | Left, from x 96: the tree tabs (2.2). Right, from the edge inwards: Menu, Search, View (with the number of active filters in an amber disc), switch "Local \| Local + Online", activity indicator (only while something runs). Items are 64 high, no fill until focused |
+| Location line | 126–170 | Left: Back button (only inside a category), then the path, e.g. "Genres › Shooter › Shoot 'em up" (2.2). Right-aligned: number of games in this view (meta, `text-dim`) |
+| Marquee | 178–272 | Focused item: title (display-l), below it one fact line (label, `text-dim`): `year · genre path · publisher`; for online games it starts with a cloud icon and `Online · source · size`. For a category tile: its name and `n games · m sub-categories` |
+| Grid | 294– | Tiles of the current node; tiles are clipped at y 270 so scrolled rows vanish completely above. The glow is not clipped; it lies under the marquee text |
 | Hint bar | 1002–1034 | Over a fade to `bg` that starts at y 930 |
+
+The location line costs 44: marquee and grid sit 44 lower than before, and the third row peeks about 60 % instead of 75 %. Tiles, gaps, columns and row pitch are unchanged. Search keeps its own grid position.
 
 - **Content of a node:** an "All …" tile (if the node has sub-categories), then sub-category tiles, then the games assigned to this node itself, in one flow.
 - **Category tile:** same size as a cover; upper 176: 2×2 mosaic of four covers from the category (best rated first); lower 94 on `surface`: name (meta size, SemiBold, up to 2 lines) and below it the count (meta, `text-dim`). The "All …" tile shows a 3×3 dot pattern instead of the mosaic.
 - **One tile per game.** Versions of the same game are merged into one tile (2.5). Only the Folders tree shows every copy where it lies; there an archive or ISO that holds several games is a folder.
 - **Scrolling:** by whole rows. The focused row is the first or second visible row.
-- **Edges:** Up from the first row → top bar (nearest item). Left at the first column → Browse-by panel (only on a new press, not while a held D-pad repeats). Right at the last column and Down at the last row → no move, the tile nudges (animation 15).
-- **B:** one level up, focus returns to the tile it came from. At the top level of a tree: opens the Browse-by panel. B never quits the app.
+- **Edges:** Up from the first row → the Back button or the path part straight above the tile, if there is one; else the nearest top-bar item. Left at the first column, Right at the last column and Down at the last row → no move, the tile nudges (animation 15).
+- **B** (Esc, Backspace, right click, the Back button): one level up, focus returns to the tile it came from. At the top level of a tree the tabs are the level above: B moves the focus to the current tree's tab; there Left / Right and A choose another tree, B or Down return to the grid. B never quits the app.
+- **Hints:** A Details (on a category tile: Open) · B Back (only inside a category) · X View · Y Search · L R Jump · HOME Browse by · MENU Menu.
 - **Restored at start:** tree, node, sort, filters, switch state and the focused game of the last session.
 - **Changes while browsing** (scan, download, stick removed): new tiles fade in at their sorted place, the focused game stays focused and stays where it is on screen.
 
-### 2.2 Browse-by panel (category trees) – `browse-panel.svg`
+**Room in the top bar.** Nothing in the top bar overlaps or is cut at any window size:
 
-Left panel, 520 wide, full height, over a 60 % scrim. Rows 56 high. The current tree has an amber bar and amber text.
+| At 16:9 (1920 wide, e.g. 1280×720) | x |
+|---|---|
+| Tabs: All games, Recent, Genres, Folders, Favourites, More | 96–964 |
+| Activity ring | 1014–1078 |
+| Switch | 1086–1476 |
+| View, with the count disc | 1484–1680 |
+| Search, Menu | 1688–1752, 1760–1824 |
 
-| Row | Grid shows | Levels |
-|---|---|---|
-| All games | every game | – |
-| Recently played | games by last start | – |
-| Favourites | games marked with the star | – |
-| Recently added | new on sticks and downloads, newest first | – |
-| Genres | genre tiles (15 main genres, see `metadata.md` 3.3) | genre › sub-genre › third level under large sub-genres. A game is listed under its primary genre only |
-| Folders | one tile per source: your game folders (by folder name, "Your folders" for several), each USB stick, each online source | source › folder › sub-folder … |
-| Years | decade tiles | decade › year |
-| Publishers | publisher tiles, A–Z | – |
-| Players | 1 player, 2 players together, 2 players in turns, 3 and more | – |
-| Amiga model | A500 (OCS/ECS), A1200 (AGA), CD32, CDTV | – |
-| Controls | Joystick, Mouse, Keyboard | – |
-| Languages | one tile per language | – |
-| Apps and demos | tiles Applications, Demos, Disk magazines (these kinds are kept out of "All games") | – |
+- The x values are estimates from a screenshot of the built top bar (items 8 apart) and the letter widths of Inter SemiBold 26. Not verified with the real text widths; the rules below hold whatever they are.
+- The tabs are laid out as if the activity ring and the count disc were shown, so no tab moves when a job starts or a filter is set. At least 24 stay free between the last tab and the ring.
+- If the tabs do not fit (narrower window, longer words in another language), tabs move into More, the last one first. All games and More always stay. With the widths above: five tabs at 16:9, four at 16:10 (Favourites is in More), All games and More at 4:3.
+- The activity indicator shows its words only where they fit between the tabs and the switch (windows wider than 16:9); else the ring alone. The words are in the Activity panel either way.
 
-Trees and nodes without any game under the current switch and filters are hidden. Counts always respect switch and filters.
+### 2.2 Category trees: tabs and location line
 
-### 2.3 View panel: switch, sort, jump, sources, filters – `view-panel.svg`, `view-sources.svg`
+The tabs choose the tree. The location line shows where in the tree the grid is, and leads back up. Both are always on screen in the Library.
 
-Right panel, 600 wide. Changes apply at once; the grid behind updates after 150 ms. No "Apply" button. Sub-lists slide in inside the panel; B goes back one level, then closes.
+| Tree | Chosen with | Grid shows | Levels |
+|---|---|---|---|
+| All games | its tab | every game | – |
+| Recently played | its tab, "Recent" | games by last start | – |
+| Favourites | its tab | games marked with the star | – |
+| Recently added | More | new on sticks and downloads, newest first | – |
+| Genres | its tab | genre tiles (15 main genres, see `metadata.md` 3.3) | genre › sub-genre › third level under large sub-genres. A game is listed under its primary genre only |
+| Folders | its tab | one tile per source: your game folders (by folder name, "Your folders" for several), each USB stick, each online source | source › folder › sub-folder … |
+| Years | More | decade tiles | decade › year |
+| Publishers | More | publisher tiles, A–Z | – |
+| Players | More | 1 player, 2 players together, 2 players in turns, 3 and more | – |
+| Amiga model | More | A500 (OCS/ECS), A1200 (AGA), CD32, CDTV | – |
+| Controls | More | Joystick, Mouse, Keyboard | – |
+| Languages | More | one tile per language | – |
+| Apps and demos | More | tiles Applications, Demos, Disk magazines (these kinds are kept out of "All games") | – |
+
+Counts always respect switch and filters. Nodes without any game under the current switch and filters are hidden, and so are such trees in the Browse by list (2.3). A tab is never hidden for lack of games.
+
+**Tabs**
+
+- In the top bar from x 96, in this order: All games · Recent · Genres · Folders · Favourites · More. This is the order of use; Favourites is last, so it is the first to give way in a narrow window (2.1).
+- Text only (label style), no icon. A tab is a pill 64 high, 20 before and after the label; the tabs touch. More has `chevron-down` (28) 8 after its label.
+- Current tree's tab: label `accent`, and a bar under the label: 4 thick, as wide as the label, `accent`, 8 above the pill's lower edge. Other tabs: `text-dim`. Focused: fill `text`; label and bar `bg`.
+- A or a click on a tab: the grid shows the top level of that tree (animation 9), focus on its first tile. The same on the current tree's tab: back to its top level.
+- A tree without games shows its empty state (2.10); the focus goes to the first button of the empty state, or stays on the tab if there is none.
+- **More** opens the View panel with the list "Browse by" open (2.3). While the current tree has no tab on screen (it is none of the five, or its tab gave way in a narrow window), More is marked like a current tab and stands in for it wherever "the current tree's tab" is meant; the location line names the tree.
+
+**Location line**
+
+- **Back button:** disc 44 at x 96, fill `surface-hi`, `arrow-left` (28). Shown inside a category, at any depth. A or a click: one level up, as B. At the top level of a tree there is no Back button: nothing is above but the tabs.
+- **Path:** label style. First the tree's full name ("Recently played", not "Recent"), then one part per level, "›" in `text-faint` between the parts with 16 on either side. Inside an "All …" tile the last part is "All". The text starts at x 96 at the top level, at x 164 after the Back button.
+- The last part is where the grid is: `text`, not focusable. The parts before it: `text-dim`, focusable; A or a click opens that level, focus on the tile the way down went through. The focus pill is 44 high and reaches 12 beyond the text on both sides.
+- Too long (the path's room ends 48 before the count): the parts between the tree and the last part become one "…", those nearest the tree first, until it fits; then the last part is cut with an ellipsis. "…" opens the last level it hides.
+- Focus after A on the Back button or on a part: it stays there while that item still exists, so A, A, A climbs. When it is gone (top level reached, or the part is now the last one), the focus goes to the grid, to the tile the way down went through.
+- Entering and leaving a category: animations 7 and 8; the Back button fades with them (200 ms).
+
+### 2.3 View panel: browse by, sort, jump, switch, sources, filters – `view-panel.svg`, `view-sources.svg`
+
+Right panel, 600 wide. The one place that sets what the wall shows; the former Browse-by panel is part of it. Arrange: how the wall is grouped and ordered. Show: where games come from. Filter: which games stay. Changes apply at once; the grid behind updates after 150 ms. No "Apply" button. Sub-lists slide in inside the panel; B goes back one level, then closes. The focus starts on the first row.
 
 | Group | Row | Behaviour |
 |---|---|---|
-| Show | Local \| Local + Online | Same switch as in the top bar |
-| Sort | Sort by | Title A–Z (default), Title Z–A, Year oldest first, Year newest first, Best rated, Recently added, Recently played, Most played. Remembered per tree |
+| Arrange | Browse by | Shows the current tree's name. Opens the list of all trees (below) |
+| | Sort by | Title A–Z (default), Title Z–A, Year oldest first, Year newest first, Best rated, Recently added, Recently played, Most played. Remembered per tree |
 | | Jump to… | Opens the index (see below) as a list; the way to jump without L/R |
-| Filter | Sources | Tick list: your game folders (by folder name, "Your folders" for several), each USB stick (by label), then each online source; with counts and state ("scanning…", "offline"). Online sources are greyed while the switch is on Local |
-| | Genre | Tick list, nested like the genre tree; matches primary and secondary genres of a game |
+| Show | Local \| Local + Online | Same switch as in the top bar |
+| | Sources | Tick list: your game folders (by folder name, "Your folders" for several), each USB stick (by label), then each online source; with counts and state ("scanning…", "offline"). Online sources are greyed while the switch is on Local |
+| Filter | Genre | Tick list, nested like the genre tree; matches primary and secondary genres of a game |
 | | Year | Decades as tick rows plus "From" / "To" |
 | | Players, Amiga model, Controls, Rating (3+, 4+ stars) | Tick lists |
 | | More filters | Format (WHDLoad, floppy, CD), Language, Kind (games, applications, demos, disk magazines), Favourites only, Never played, Has manual |
 | | Reset all filters | |
 
+- **Browse by** (sub-list): every tree of 2.2 that has games, in three blocks with a divider between them: All games, Recently played, Favourites, Recently added · Genres, Folders, Years, Publishers, Players, Amiga model, Controls, Languages · Apps and demos. Rows 56 high: icon, name, number of games. The current tree has an amber bar and amber text. A: the grid shows the top level of that tree, the panel closes, focus on the first tile.
+- Focus when the Browse by list opens: the current tree. Opened with the More tab while the current tree has a tab on screen: the first tree without one. Opened with the More tab, the list is the panel's only level: B closes the panel and the focus is on More again.
 - Inside one filter the ticked values are alternatives (or); different filters combine (and). Every value shows how many games would remain.
 - Switch, sources and filters are global: they apply in every tree and survive a restart. The amber number on the View button is always visible. Exception: in the Folders tree every connected source is listed, ticked or not.
 - First time the switch goes to "Local + Online": dialog "Show online games? Free and licensed games from Amigaland, archive.org, Aminet, … are listed. A game is downloaded only when you choose it, and saved to your stick." [Turn on] [Not now].
@@ -338,7 +392,7 @@ Browsing and downloading work without ROMs.
 | Event | UI |
 |---|---|
 | Inserted, not chosen (desktop) | A stick without ARL's marker is not read or written: toast "PHOTO is left untouched" with "Look for games on PHOTO" (a click; also a row in Settings › Library). Chosen once, it gets the marker and is used whenever it comes. Settings › Library › "Look for games on all USB sticks" (on for a kiosk) uses every stick |
-| Inserted | Toast "GAMES-2 connected – scanning". Known games appear at once, new ones as they are found; a 3-high amber line under the top bar shows scan progress; toast at the end "GAMES-2: 412 games, 37 new" |
+| Inserted | Toast "GAMES-2 connected – scanning". Known games appear at once, new ones as they are found; a 3-high amber line under the top bar (y 120–123, above the location line) shows scan progress; toast at the end "GAMES-2: 412 games, 37 new" |
 | Removed | Toast "GAMES-2 removed – 412 games hidden"; its tiles fade out, the grid closes up. On Details of such a game: dialog "The stick with this game was removed" [OK] → Library |
 | Removed while writing or downloading | Dialog "GAMES-2 was removed while saving. The last download may be incomplete." [OK]; the download is marked failed |
 | Eject (Menu) | Toast "GAMES-1 can be removed now", or dialog "GAMES-1 is busy (downloading 1 game)" [Wait] [Cancel download and eject] |
@@ -356,7 +410,7 @@ Wording: what happened, then what to do; no codes in the main text.
 
 **Background activity** never blocks the UI.
 
-- Top-bar indicator: ring (progress or spinning) + the most important job in words ("Scanning GAMES-2 · 62 %", "Fetching game info · 37 of 412", "Downloading 2 games"). It is focusable and opens the Activity panel.
+- Top-bar indicator: ring (progress or spinning) + the most important job in words ("Scanning GAMES-2 · 62 %", "Fetching game info · 37 of 412", "Downloading 2 games"). The words show only where they fit between the tabs and the switch (2.1); at 16:9 it is the ring alone. It is focusable and opens the Activity panel.
 - **Activity panel** (right, 600): running jobs with bar, numbers and [Pause] / [Cancel] where possible; below, the last 20 finished or failed jobs. Waiting states are named: "waiting – offline", "waiting – asking the source slowly".
 - Covers of online games arrive slowly (about one per second per source). Tiles show the generated cover at once and cross-fade to the real one.
 
@@ -393,9 +447,9 @@ All animations are time-based (the display may run at 50 or 60 Hz) and can be re
 | 4 | Marquee text changes | Old text opacity 1→0 (80 ms); new text 0→1 and 8 up → 0 (120 ms) | 200 | `linear` / `enter` |
 | 5 | Backdrop changes | 300 ms after focus rests: cross-fade old → new | 500 | `linear` |
 | 6 | Idle dim | After 20 s: unfocused tiles opacity 1→0.55; on input back to 1 in 150 ms | 1000 | `linear` |
-| 7 | Enter a category | Current grid scale 1→1.08 and opacity 1→0 (200 ms, `exit`); new grid, starting at 120 ms, scale 0.94→1 and opacity 0→1 (250 ms, `enter`); the new path part slides in 16 from the right (200 ms) | 370 | as noted |
-| 8 | Back to the parent | Current grid scale 1→0.94, opacity 1→0 (180 ms, `exit`); parent, starting at 100 ms, scale 1.08→1, opacity 0→1 (220 ms, `enter`) | 320 | as noted |
-| 9 | Switch tree, sort or filter | Old grid opacity 1→0 (150 ms); new grid 0→1 and 24 up → 0 (200 ms, `enter`) | 350 | as noted |
+| 7 | Enter a category | Current grid scale 1→1.08 and opacity 1→0 (200 ms, `exit`); new grid, starting at 120 ms, scale 0.94→1 and opacity 0→1 (250 ms, `enter`); the new path part slides in 16 from the right (200 ms); the Back button fades in when the top level is left | 370 | as noted |
+| 8 | Back to the parent | Current grid scale 1→0.94, opacity 1→0 (180 ms, `exit`); parent, starting at 100 ms, scale 1.08→1, opacity 0→1 (220 ms, `enter`); the last path part fades out (150 ms), and the Back button with it at the top level | 320 | as noted |
+| 9 | Switch tree, sort or filter | Old grid opacity 1→0 (150 ms); new grid 0→1 and 24 up → 0 (200 ms, `enter`). Tree: the amber bar slides to the new tab (200 ms, `standard`), the path cross-fades | 350 | as noted |
 | 10 | Panel opens / closes | Panel slides in from its edge by its width; scrim 0→60 %. Open 250 ms `enter`, close 200 ms `exit`. Sub-list inside a panel: slides in by 48 + fade, 200 ms `enter` | 250 / 200 | as noted |
 | 11 | Open Details | Cover flies and grows from its tile to 96,132 / 336×420 (350 ms, `standard`); grid opacity 1→0 and scale 1→1.04 (200 ms); Details text, screen and buttons, starting at 150 ms, opacity 0→1 and 24 up → 0 (250 ms, `enter`); backdrop as 5. Close: text out 150 ms, cover flies back 300 ms, grid in 200 ms | 400 / 300 | as noted |
 | 12 | Launch | Text, buttons, screen and backdrop opacity → 0, leaving plain `bg` (300 ms, `exit`); cover moves to the centre and grows to 384×480 (400 ms, `standard`); title and hints fade in (200 ms, after 300 ms); stays ≥ 1200 ms; all → black (250 ms, `linear`) | ≈ 1900 | as noted |
@@ -427,11 +481,11 @@ Gamepad first. Buttons are named as on THEGAMEPAD; Xbox-style pads map by positi
 |---|---|---|---|
 | D-pad | D-pad or left stick | Arrow keys | Pointing at an item focuses it |
 | A | A | Enter (Space outside text entry) | Left click |
-| B | B | Esc (Backspace outside text entry) | Right click |
+| B | B | Esc (Backspace outside text entry) | Right click, or the back side button of the mouse; in the Library also the Back button |
 | X | X | F4 | Click on "View" |
 | Y | Y | F3, Ctrl+F, or just type | Click on the search icon |
 | L / R | LB / RB | Page Up / Page Down | Wheel (see below) |
-| HOME | Start (Menu) | Tab | Click on the Browse-by button |
+| HOME | Start (Menu) | Tab | Click on a tab |
 | MENU | Back (View) | F10 or the Menu key | Click on the three dots |
 | – | LT / RT: one screen up / down | Home / End: first / last item | – |
 
@@ -439,19 +493,20 @@ Global rules:
 
 - **Hold A for 700 ms = B.** With D-pad + one button everything is reachable: every panel and Search have a button in the top bar. A acts on release.
 - Keyboard extras: F1 Help · Ctrl+D favourite · Ctrl+Q quit (asks). Full screen only in Settings › Screen (desktop): F11 is Amiberry's quit key.
-- Mouse: the pointer appears on movement and hides after 3 s or on any pad or key input. Wheel: one row per notch in grids, one section on Details, lines in the Reader. A click on the scrim closes a panel, or a dialog that has Close or Cancel. Path parts in the top bar can be clicked.
+- Mouse: the pointer appears on movement and hides after 3 s or on any pad or key input. Wheel: one row per notch in grids, one section on Details, lines in the Reader. A click on the scrim closes a panel, or a dialog that has Close or Cancel. The tabs, the Back button and the path parts of the location line are clicked like any item.
+- Mouse and hints: a hint in the hint bar is a button for the mouse. Pointing at it turns glyph and word to `text`; a click does what the hint says. So every screen has a way back for the mouse (the hint "Back"), also Details and the full screens. Hints do not take the focus and are not reached with the pad or the keys.
 - Pads with swapped A/B positions: setting "Confirm with" (2.9). Glyphs in the hint bar follow the device used last.
 
 Per screen (only what differs or needs saying):
 
 | Screen | D-pad | A | B | X | Y | L / R | HOME | MENU |
 |---|---|---|---|---|---|---|---|---|
-| Library | Move in the grid; edges see 2.1 | Game: Details. Category: enter | Up one level; at the top: Browse-by | View panel | Search | Previous / next index section | Browse-by panel | Menu |
-| Top bar | Left / Right between items, Down to the grid | Activate | To the grid | View | Search | – | Browse-by | Menu |
-| Browse-by panel | Up / Down; Right closes | Choose tree, close | Close | – | – | – | Close | – |
-| View panel, Menu, Activity, Version list, game chooser | Up / Down; Left closes (at the top level) | Change, tick, open sub-list | Back one level, then close | Close (View) | – | First / last row | – | Close (Menu) |
-| Search | Move over keys; Right from the last key column to the results | Type the key; on a result: Details | Close | Delete last letter | Space | Keys ↔ results | Library + Browse-by | – |
-| Details | Left / Right in a row, Up / Down between rows and sections | Activate button or card | Back to the grid | – | Search | Previous / next game | Library + Browse-by | Menu (game rows first) |
+| Library | Move in the grid; edges see 2.1 | Game: Details. Category: enter | Up one level; at the top level: focus to the current tree's tab | View panel | Search | Previous / next index section | Focus to the current tree's tab | Menu |
+| Top bar | Left / Right between items (tabs, More, activity, switch, View, Search, Menu); Down to the grid | Activate. Tab: that tree, focus on its first tile. More: View panel, Browse by | To the grid | View | Search | – | To the current tree's tab; pressed there: to the grid | Menu |
+| Location line | Left / Right between the Back button and the path parts; Up to the current tree's tab; Down to the grid | Back button: up one level. Path part: that level | Up one level | View | Search | – | To the current tree's tab | Menu |
+| View panel, Menu, Activity, Version list, game chooser | Up / Down; Left closes (at the top level) | Change, tick, open sub-list. Tree in Browse by: choose, close | Back one level, then close | Close (View) | – | First / last row | – | Close (Menu) |
+| Search | Move over keys; Right from the last key column to the results | Type the key; on a result: Details | Close | Delete last letter | Space | Keys ↔ results | Library, focus on the current tree's tab | – |
+| Details | Left / Right in a row, Up / Down between rows and sections | Activate button or card | Back to the grid | – | Search | Previous / next game | Library, focus on the current tree's tab | Menu (game rows first) |
 | Reader | Up / Down scroll (hold: continuous) | Toggle page fit (manual pages) | Close | – | – | Previous / next page | – | – |
 | Image viewer | Left / Right flip | Toggle fit / pixel multiples | Close | – | – | Previous / next | – | – |
 | Controls sheet | Left / Right switch device tab | – | Close | – | – | Previous / next tab | – | – |
@@ -478,7 +533,7 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 
 **Category trees**
 - List of trees (2.2) with id, name, icon id, number of games under the current switch, sources and filters.
-- Per node: id, name, path from the root, child nodes (observable, each with its game count), number of games below, up to 4 representative games for the mosaic, whether it has an "All" child.
+- Per node: id, name, path from the root (id and name of every level, so the location line can open any of them), child nodes (observable, each with its game count), number of games below, up to 4 representative games for the mosaic, whether it has an "All" child.
 - Outside the Folders tree a game with several versions is one entry; in the Folders tree every copy is an entry.
 
 **The current view** (what the grid shows)
@@ -541,7 +596,7 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 
 ## 7. Rules for the renderer (Raspberry Pi 4, THEA1200)
 
-- A frame in the Library draws about 40 textured quads: backdrop (2 while cross-fading), up to 28 tiles, glow, ring, text textures, hint bar. Only one full-screen translucent layer (scrim) at a time.
+- A frame in the Library draws about 50 textured quads: backdrop (2 while cross-fading), up to 28 tiles, glow, ring, text textures (tabs, path, marquee), hint bar. Only one full-screen translucent layer (scrim) at a time.
 - Redraw only while an animation runs or data changed.
 - Thumbnails are decoded and composed off the UI thread, at most 2 texture uploads per frame. Keep the visible rows ± 2 rows as textures; cache up to 200 thumbnails (about 58 MB at 240×300; about 26 MB at 160×200 on a 720p device with 512 MB RAM).
 - While the D-pad is held, tiles without a ready thumbnail show a flat plate in `surface-hi`; loading starts when the focus rests.
@@ -559,7 +614,7 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 
 ## 9. Mockups
 
-Static SVG, 1920×1080, in `docs/design/ux/`. Game names and covers are invented placeholders. The mockups are older than the icon set: icons, hint glyphs, the Browse-by icon and generated covers follow `docs/design/icons/` (see `icons/usage.svg`). The files name the real fonts first; without them installed, a system font is used and titles look wider than designed.
+Static SVG, 1920×1080, in `docs/design/ux/`. Game names and covers are invented placeholders. The mockups are older than the icon set: icons, hint glyphs and generated covers follow `docs/design/icons/` (see `icons/usage.svg`). They are also older than the tabs, the location line and the merged View panel: `library.svg`, `category.svg`, `browse-panel.svg` and `view-panel.svg` still show the Browse-by button and panel, no location line, and marquee and grid 44 higher; sections 2.1 to 2.3 apply. The files name the real fonts first; without them installed, a system font is used and titles look wider than designed.
 
 Not verified: the files were checked for layout only with a simplified raster render (flat colours instead of gradients, a substitute font). How gradients, glow and the real fonts look in a browser was not checked.
 
@@ -567,8 +622,8 @@ Not verified: the files were checked for layout only with a simplified raster re
 |---|---|
 | `library.svg` | Library, "All games": top bar with activity and switch, marquee, grid with a focused tile, online badges, a download ring, a generated cover, a square cover, hint bar |
 | `category.svg` | Library inside Genres › Shooter: "All" tile, sub-category tiles (one focused), then games; two filters active |
-| `browse-panel.svg` | Browse-by panel over the Library |
-| `view-panel.svg` | View panel: switch, sort, jump, filters with active values |
+| `browse-panel.svg` | The former Browse-by panel. Its rows are now the list View › Browse by (2.3) |
+| `view-panel.svg` | View panel before the merge: switch, sort, jump, filters with active values; the row Browse by and the new order are missing |
 | `view-sources.svg` | View › Sources: your game folders, USB sticks, online sources |
 | `details.svg` | Details of a local game, first view |
 | `search.svg` | Search with on-screen keyboard, local and online results |

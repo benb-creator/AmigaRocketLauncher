@@ -7,7 +7,7 @@ Graphics for the UI of `docs/design/ux.md`. Sizes are in units (1 unit = 1 px at
 | `ui/*.svg` | 71 UI icons |
 | `glyphs/*.svg` | 27 hint-bar glyphs: gamepad buttons, key caps, mouse buttons |
 | `overview.svg` | All icons and glyphs with their names |
-| `usage.svg` | Icons, glyphs and shapes in place: top bar, tiles with badges and focus, buttons, chips, toasts, menu rows, hint bars |
+| `usage.svg` | Icons, glyphs and shapes in place: top bar (drawn before the tree tabs: it still has the Browse-by button), tiles with badges and focus, buttons, chips, toasts, menu rows, hint bars |
 | `app-icon.svg`, `app-icon-small.svg` | App icon, 48 px and larger / 16 to 32 px |
 | `workbench-icon.txt`, `workbench-icon.svg` | Icon for the Workbench drawer: pixel rows, and a preview |
 | `cover-template.svg`, `cover-template-screenshot.svg`, `cover-examples.svg` | Generated cover: the two forms with the layout in comments, and 16 examples |
@@ -29,16 +29,16 @@ Graphics for the UI of `docs/design/ux.md`. Sizes are in units (1 unit = 1 px at
 
 | Icon | Shows | Used for |
 |---|---|---|
-| `browse` | four tiles | Top bar: Browse-by button, before the path. Replaces the three lines (section 7) |
+| `browse` | four tiles | Not used at present. It was the Browse-by button of the top bar, which the tree tabs replaced (`ux.md` 2.2) |
 | `more` | three dots | Top bar: Menu. Details: More |
 | `search` | magnifier | Top bar: Search; query field; empty state "Nothing found" |
 | `view` | sliders | Top bar: View (with label and amber count); empty state "No games match" |
 | `sort` | arrows up and down | View panel: Sort by |
-| `arrow-left` | arrow | Back button for the mouse on full screens |
+| `arrow-left` | arrow | Back button of the location line in the Library (`ux.md` 2.2) |
 | `arrow-right` | arrow | "Show them" rows, next step |
 | `arrow-up`, `arrow-down` | arrows | Sort direction; `arrow-down` inside the download ring of a tile badge |
 | `chevron-right`, `chevron-left` | angle | Row opens a sub-list; image viewer left / right |
-| `chevron-up`, `chevron-down` | angle | Pickers, more above / below, "Details" in dialogs |
+| `chevron-up`, `chevron-down` | angle | Pickers, more above / below, "Details" in dialogs; `chevron-down` after the label of the More tab |
 | `close` | cross | Cancel download, Clear (on-screen keyboard), dismiss |
 | `check` | tick | Tick boxes, chosen row (amber) |
 | `plus`, `minus` | plus, minus | Steppers (Screen fit, Year from / to) |
@@ -92,7 +92,7 @@ Graphics for the UI of `docs/design/ux.md`. Sizes are in units (1 unit = 1 px at
 | `globe` | globe | Languages |
 | `window` | window | Apps and demos |
 
-Where icons go: every top-bar item, every button of the Details action row, every row of the Browse-by panel, the Menu and the Settings sections (icon, then label), source rows, chips, toasts, empty states. Rows of the View panel have no icon.
+Where icons go: every top-bar item except the tree tabs (text only; More has its chevron), the Back button, every button of the Details action row, every row of the list View › Browse by, of the Menu and of the Settings sections (icon, then label), source rows, chips, toasts, empty states. The other rows of the View panel have no icon.
 
 ## 3. Hint-bar glyphs
 
@@ -174,10 +174,12 @@ For a game without a cover image. One layout: a picture in the upper part (the f
 | Covers, category tiles, screenshot thumbnails, key caps, tick boxes | 6 |
 | Buttons, focused rows, on-screen keys, query field, cards, toasts | 12 |
 | Dialogs, index bubble | 24 |
-| Chips, switch, toggles, top-bar items, count disc, badges, progress bars | half the height |
+| Chips, switch, toggles, top-bar items (tabs too), Back button, focused path parts, count disc, badges, progress bars | half the height |
 | Panels, index bar, compact header | 0 (they touch the screen edge) |
 
 - **Top bar:** items 64 high, pills; icon-only items (Search, Menu) are 64 wide, so focused they are a disc.
+- **Tree tabs** (`ux.md` 2.2): pills 64 high, label only, 20 before and after it; the tabs touch. More: label, 8, `chevron-down` 28, 20. Current tab: a bar under the label, 4 thick, as wide as the label, 8 above the pill's lower edge, square ends.
+- **Location line** (`ux.md` 2.2): Back button a disc 44 in `surface-hi` with `arrow-left` 28; the focus pill of a path part 44 high, 12 beyond the text on both sides.
 - **Buttons:** 64 high; 24 before the icon, 12 between icon and label, 28 after the label; icon-only 64×64.
 - **Rows** (56 high): icon at 40 from the panel edge, label at 92; the focus fill is inset 16 from the panel edges.
 - **Chips:** 44 high; 16 before the icon (28), 8 to the label, 20 after.
@@ -188,7 +190,7 @@ For a game without a cover image. One layout: a picture in the upper part (the f
 
 ## 7. Changes to `ux.md`, and open points
 
-- **Browse-by button: `browse` instead of three lines; the Menu keeps the three dots.** A pad's three-line button does not open the same panel on every pad: MENU of THEGAMEPAD opens the Menu, the three-line button of Xbox-style pads acts as HOME and opens Browse-by. With no three-line icon on screen, no pad has a button that seems to belong to the other panel.
+- **No three-line icon on screen; the Menu keeps the three dots.** A pad's three-line button does not do the same on every pad: MENU of THEGAMEPAD opens the Menu, the three-line button of Xbox-style pads acts as HOME. With no three-line icon on screen, no pad has a button that seems to belong to the wrong item. The Browse-by button that `browse` was drawn for is gone: tree tabs took its place (`ux.md` 2.2), and HOME moves the focus to them.
 - **Icon size 36 instead of 32**, outline icons instead of filled ones (`ux.md` 1.7), for whole pixels at 720p.
 - **Generated cover:** section 5 replaces "title on a plate with a thin frame" and "screenshot in the upper 60 %" (`ux.md` 1.4).
 - Not included: the drawing of the pad for the Controls sheet and Help.
