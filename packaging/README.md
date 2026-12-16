@@ -22,7 +22,8 @@ program's own path (on Linux through the link `/usr/bin/arl`).
 
 ```
 <install>/
-  arl[.exe]        the program; SDL3 compiled in (static, with the video and sound back ends of the build host)
+  arl[.exe]        the program; on Linux with SDL3 compiled in (static, with the video and sound back ends of the
+                   build host); on Windows and macOS with SDL's own release build beside it (below)
   data/            assets/ of the repository:
     fonts/         Inter, Barlow Condensed, with their OFL files
     ui/            gamecontrollerdb.txt (with its Zlib file), gamecontrollerdb-amiberry.txt (Amiberry's pads), sounds/
@@ -71,7 +72,9 @@ is the start script as above. Unpack anywhere and start `amiga-rocket-launcher/a
 
 `AmigaRocketLauncher\` with `arl.exe` and the tree; `emulator\` holds Amiberry's portable zip without
 its marker `amiberry.portable` (with it Amiberry ignores `AMIBERRY_HOME_DIR` and writes beside its own
-program). The C runtime is linked statically (`+crt-static`), so no Visual C++ runtime is needed.
+program). Beside `arl.exe` lies `SDL3.dll`, unchanged from SDL's `SDL3-devel-<v>-VC.zip` (the version
+`sdl3-sys` is made for); it imports only Windows' own DLLs. The C runtime is linked statically (`+crt-static`),
+so no Visual C++ runtime is needed.
 The app icon is linked into `arl.exe`: `tools/package.py` writes a resource file `arl.res` from
 `packaging/icons/app-icon.ico` and gives it to the linker. Unpack anywhere and start `arl.exe`.
 
@@ -82,7 +85,8 @@ The app icon is linked into `arl.exe`: `tools/package.py` writes a resource file
 ```
 Amiga Rocket Launcher.app/Contents/
   Info.plist                     packaging/macos/Info.plist
-  MacOS/arl
+  MacOS/arl                      finds SDL through its run path @executable_path/../Frameworks
+  Frameworks/SDL3.framework      the macOS part of SDL3.xcframework in SDL's disk image SDL3-<v>.dmg
   Resources/                     the tree without the program
     app-icon.icns                packaging/icons/app-icon.icns
     emulator/Amiberry.app        as Amiberry's disk image has it
@@ -90,7 +94,8 @@ Amiga Rocket Launcher.app/Contents/
 
 Signed ad hoc unless `MACOS_SIGN_IDENTITY` names a Developer ID in the keychain (then with the
 hardened runtime); notarised and stapled when `MACOS_NOTARY_PROFILE` names a `notarytool`
-keychain profile. `Amiberry.app` keeps its own signature; only an invalid one is replaced.
+keychain profile. `SDL3.framework` is signed with the app's identity (the hardened runtime loads only
+libraries of the app's team). `Amiberry.app` keeps its own signature; only an invalid one is replaced.
 
 ### Portable folder (USB stick)
 
@@ -128,19 +133,27 @@ made from the designs in `docs/design/icons/` and committed: `tools/app_icon.py`
 [resvg](https://github.com/linebender/resvg); PNGs, `.ico`, `.icns`) and `tools/workbench_icon.py`.
 The window shows the 64 px PNG, compiled into the program.
 
-Each builds `arl-app` with `cargo build --release --locked --features arl-display-sdl3/static` for its
-target (`--program <file>` uses a built one instead), downloads Amiberry (checked against
-`packages.json`), stages the tree in `<cargo target folder>/packages/stage/` and writes the package to
-`--out` (default `<cargo target folder>/packages/`). Python 3.10 or later, standard library only.
+Each builds `arl-app` with `cargo build --release --locked` for its target (`--program <file>` uses a
+built one instead), downloads Amiberry (checked against `packages.json`), stages the tree in
+`<work>/stage/` and writes the package to `--out` (default: the work folder `--work`, by default
+`<cargo target folder>/packages/`). Python 3.10 or later, standard library only. SDL3:
+
+- Linux: `--features arl-display-sdl3/static`, SDL built from source and linked statically.
+- Windows: no features; `SDL3.lib` and `SDL3.dll` of SDL's `SDL3-devel-<v>-VC.zip` (`-L native=…`;
+  `SDL3_NO_PKG_CONFIG` and `SDL3_NO_VCPKG` keep other SDL3 installs out).
+- macOS: `--features arl-display-sdl3/framework`; `SDL3.framework` of SDL's `SDL3-<v>.dmg`
+  (`-L framework=…`, run path `@executable_path/../Frameworks`).
+- SDL's downloads are pinned in `packages.json` (`sdl3`) with the version `sdl3-sys` is made for
+  (`cargo pkgid sdl3-sys`: `…+SDL-<v>`); the build stops if the two differ.
 
 | Package | Build host | Needs |
 |---|---|---|
 | `deb` | Debian of the same release and architecture (its glibc is the package's floor) | Rust, CMake, a C compiler, `dpkg-deb`, SDL's build dependencies (in the workflow); KMSDRM needs `libdrm-dev libgbm-dev libegl-dev libgles-dev` |
 | `tar` | the same architecture with glibc 2.35 (Ubuntu 22.04); the AppImage unpacks itself by running | as `deb` |
-| `zip` | Windows x64 with Visual Studio (MSVC) and CMake | – |
-| `mac` | macOS on Apple silicon with Xcode and CMake | `hdiutil`, `ditto`, `codesign` |
+| `zip` | Windows x64 with Visual Studio (MSVC) | – |
+| `mac` | macOS on Apple silicon with Xcode | `hdiutil`, `ditto`, `codesign` |
 
-SDL3 is compiled from source with the back ends whose headers CMake finds; check the line
+On Linux SDL3 is compiled from source with the back ends whose headers CMake finds; check the line
 `Video drivers:` of `cargo build -vv` for `kmsdrm offscreen wayland x11` (notes in
 `crates/arl-display-sdl3/src/lib.rs`). On a host without desktop headers (like the shared
 development machine) `CMAKE_TOOLCHAIN_FILE` must turn X11 and Wayland off; such a package has only
@@ -163,9 +176,18 @@ unpacked on its own architecture.
 | macOS arm64 | `macos-15` | `.dmg` | mounted: `arl --version`, `arl list` |
 | Release (tags) | `ubuntu-24.04` | GitHub release with all packages, the source archives and `SHA256SUMS` | – |
 
+Each build job caches its compiled crates with `Swatinem/rust-cache` (Cargo's registry and `target/`;
+on Linux also SDL, which `sdl3-sys` builds inside its build output), keyed by the job (Linux: container
+image and architecture), the Rust version and `Cargo.lock`. Only runs on `main` save a cache; runs on tags
+and pull requests restore `main`'s (GitHub lets a run read caches of its own ref and of the default
+branch). So after a Rust release or a change of `Cargo.lock`, run the workflow on `main` by hand once
+before tagging. The packages' work folder is `$RUNNER_TEMP/packages`, outside the cache.
+
 ## Pinned downloads (`packages.json`)
 
-Every download has its address and SHA-256; a mismatch stops the build. To move to a new Amiberry:
+Every download has its address and SHA-256; a mismatch stops the build. When `sdl3-sys` moves to a new
+SDL: `sdl3` gets that version, the release and the addresses and SHA-256 of `SDL3-devel-<v>-VC.zip` and
+`SDL3-<v>.dmg` (the `digest` of `gh api repos/libsdl-org/SDL/releases/tags/release-<v>`). To move to a new Amiberry:
 the version, `release`, `source` and `commit` of the tag (`gh api repos/BlitterStudio/amiberry/git/ref/tags/<tag>`,
 then the tag object's commit), each file's address and SHA-256 (the release's `SHA256SUMS`, or the
 `digest` of `gh api repos/BlitterStudio/amiberry/releases/tags/<tag>`), and the source archive's
@@ -184,7 +206,7 @@ The data snapshots live in the repository (`assets/db/`). Before a release,
 | Amiberry 8.5.0 | GPL-3.0 | A separate program, unchanged (on Windows without its marker file, in the tar package unpacked from its AppImage). `GPL-3.0.txt`; `SOURCE.txt` names the release, tag, commit, source archive and the archive of the sources of the libraries its release includes; the release job attaches both archives to every ARL release |
 | Amiberry's gamepad mappings (3 lines) | GPL-3.0 | Unchanged in `data/ui/gamecontrollerdb-amiberry.txt`, whose header names Amiberry and `GPL-3.0.txt`; Amiberry's source as above |
 | host-quit (Host-Tools 2.10) | GPL-3.0-or-later | Unchanged in `data/amiga/C/`; its source archive in `licences/`, named in `SOURCE.txt` |
-| SDL 3.4 (compiled in), SDL_GameControllerDB | Zlib | `Zlib-SDL.txt`, `Zlib-gamecontrollerdb.txt` |
+| SDL 3.4 (compiled in on Linux; Windows `SDL3.dll`, macOS `SDL3.framework`, SDL's release builds, unchanged), SDL_GameControllerDB | Zlib | `Zlib-SDL.txt` (SDL's `LICENSE.txt` of that build), `Zlib-gamecontrollerdb.txt`; `THIRD-PARTY.txt` names SDL's version and place |
 | Inter, Barlow Condensed | OFL-1.1 | `OFL-1.1-*.txt` (also beside the fonts) |
 | AmigaVision `titles.csv` | MIT | `MIT-AmigaVision.txt` |
 | Wikidata snapshot | CC0-1.0 | `CC0-Wikidata.txt` |
@@ -203,9 +225,11 @@ names their authors and repository with the MIT text.
 Built and started here: the Linux x86_64 tar (`arl --version`, `--help`, `list` on a new home;
 `emulator/amiberry --dump-paths`; ARL's end-to-end test started and quit a game in the packaged
 Amiberry) and the Debian amd64 bookworm package (built and inspected, not installed). Not run here:
-the workflow, the arm64, trixie, Windows and macOS builds, installing a `.deb`, the kiosk on a Pi,
-the signature of the macOS app with `Amiberry.app` inside `Contents/Resources` (notarisation may want
-it in `Contents/Helpers`), whether Amiberry's disk image attaches without a licence prompt, and the
-static C runtime of the Windows build together with SDL's CMake build. The icon resources were
+the workflow and its caches, the arm64, trixie, Windows and macOS builds, installing a `.deb`, the
+kiosk on a Pi, the signature of the macOS app with `Amiberry.app` inside `Contents/Resources`
+(notarisation may want it in `Contents/Helpers`), whether Amiberry's disk image attaches without a
+licence prompt, and linking SDL's release builds on Windows and macOS (their files were checked
+here: `SDL3.dll` imports only Windows' own DLLs, the framework's install name is
+`@rpath/SDL3.framework/Versions/A/SDL3`). The icon resources were
 linked into a resource-only DLL with lld-link and read back; link.exe and how Windows and macOS show
 the `.ico` and `.icns` were not tried.

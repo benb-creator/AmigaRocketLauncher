@@ -80,20 +80,27 @@ def download(pin: dict, folder: Path) -> Path:
 class Cargo:
     """The repository's Cargo workspace: version and build folder of the program, and building it."""
 
-    # Packages link SDL3 built from source with the back ends whose headers the build host has
-    # (crates/arl-display-sdl3/src/lib.rs).
-    FEATURES = ["--features", "arl-display-sdl3/static"]
-
     def __init__(self):
         metadata = json.loads(self.output(["metadata", "--format-version", "1", "--no-deps", "--locked"]))
         self.version = next(package["version"] for package in metadata["packages"] if package["name"] == "arl-app")
         self.target_folder = Path(metadata["target_directory"])
 
+    @staticmethod
+    def features(target: str) -> list:
+        """How the program gets SDL3 (crates/arl-display-sdl3/src/lib.rs). Linux: built from source and linked
+        statically, with the back ends whose headers the build host has. Windows and macOS: SDL's own release build
+        (`SdlRelease`), shipped beside the program."""
+        if "windows" in target:
+            return []
+        if "apple" in target:
+            return ["--features", "arl-display-sdl3/framework"]
+        return ["--features", "arl-display-sdl3/static"]
+
     def output(self, arguments) -> str:
         return run(["cargo", *arguments], cwd=REPOSITORY, capture_output=True, text=True).stdout
 
     def build(self, target: str, environment: dict) -> Path:
-        run(["cargo", "build", "--release", "--locked", "-p", "arl-app", "--target", target, *Cargo.FEATURES],
+        run(["cargo", "build", "--release", "--locked", "-p", "arl-app", "--target", target, *Cargo.features(target)],
             cwd=REPOSITORY, env={**os.environ, **environment})
         return self.target_folder / target / "release" / ("arl.exe" if "windows" in target else "arl")
 
@@ -126,7 +133,7 @@ class ThirdParty:
 
     def __init__(self, cargo: Cargo, target: str):
         def tree(edges: str) -> set:
-            lines = cargo.output(["tree", "--locked", "-p", "arl-app", "--target", target, *Cargo.FEATURES,
+            lines = cargo.output(["tree", "--locked", "-p", "arl-app", "--target", target, *Cargo.features(target),
                                   "-e", edges, "--prefix", "none", "--format", "{p}"]).splitlines()
             return {tuple(line.split()[:2]) for line in lines if line.strip() and not line.startswith("[")}
 
@@ -134,7 +141,7 @@ class ThirdParty:
         linked = tree("normal,no-proc-macro") | {
             crate for crate in tree("normal,build,no-proc-macro") if crate[0].endswith("-src")}
         metadata = json.loads(cargo.output(["metadata", "--format-version", "1", "--locked",
-                                            "--filter-platform", target, *Cargo.FEATURES]))
+                                            "--filter-platform", target, *Cargo.features(target)]))
         self.crates = sorted(
             (package for package in metadata["packages"]
              if package["source"] and (package["name"], "v" + package["version"]) in linked),
@@ -214,12 +221,28 @@ class ThirdParty:
         return "\n".join(lines) + "\n"
 
 
+class SdlRelease:
+    """SDL's own release build (packages.json `sdl3`) of the version sdl3-sys is made for, for the packages that ship
+    SDL beside the program instead of compiling it in."""
+
+    def __init__(self, package: "Package", kind: str):
+        pin = package.pins["sdl3"]
+        made_for = package.cargo.output(["pkgid", "--locked", "sdl3-sys"]).strip().rsplit("+SDL-", 1)[-1]
+        if pin["version"] != made_for:
+            sys.exit(f"packaging/packages.json has SDL {pin['version']}, sdl3-sys is made for SDL {made_for}")
+        self.version = pin["version"]
+        self.archive = download(pin[kind], package.downloads)
+        self.folder = fresh(package.work / f"sdl3-{kind}")
+
+
 class Package:
     """One kind of package: builds the program, stages the install tree of architecture.md 7.4 below
     `stage` (`root` is the install root, `program` the place of `arl`) and archives it."""
 
     target = ""
     environment = {}
+    # SDL's version, licence file and place in the package when it ships beside the program; else it is compiled in.
+    sdl = None
 
     def __init__(self, arguments, pins: dict, cargo: Cargo, name: str):
         self.arguments = arguments
@@ -246,11 +269,15 @@ class Package:
         self.program.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(built, self.program)
         self.program.chmod(0o755)
+        self.add_sdl()
         self.add_data(self.root / "data")
         description = self.add_emulator(self.root / "emulator")
         self.add_licences(self.root / "licences", description)
         self.out.mkdir(parents=True, exist_ok=True)
         return self.archive()
+
+    def add_sdl(self):
+        """Puts SDL's library beside the program, where it is not compiled in."""
 
     def add_data(self, data: Path):
         """`assets/` of the repository, with the data snapshots in `db/`."""
@@ -275,10 +302,13 @@ class Package:
         amiberry = self.pins["amiberry"]
         tools = self.pins["host-tools"]
         third_party = ThirdParty(self.cargo, self.target)
+        sdl_version, sdl_licence, sdl_place = self.sdl or (
+            third_party.version("sdl3-src"), third_party.folder("sdl3-src") / "SDL" / "LICENSE.txt",
+            "compiled into the program")
         shutil.copy2(REPOSITORY / "LICENSE", licences / "LICENSE.txt")
         for note in sorted((PACKAGING / "licences").iterdir()):
             shutil.copy2(note, licences / note.name)
-        shutil.copy2(third_party.folder("sdl3-src") / "SDL" / "LICENSE.txt", licences / "Zlib-SDL.txt")
+        shutil.copy2(sdl_licence, licences / "Zlib-SDL.txt")
         shutil.copy2(data / "ui" / "gamecontrollerdb-Zlib.txt", licences / "Zlib-gamecontrollerdb.txt")
         shutil.copy2(data / "db" / "amigavision-MIT.txt", licences / "MIT-AmigaVision.txt")
         shutil.copy2(data / "db" / "wikidata-CC0.txt", licences / "CC0-Wikidata.txt")
@@ -311,7 +341,7 @@ class Package:
             (f"Amiberry {amiberry['version']}", "emulator/", "GPL-3.0", "GPL-3.0.txt, SOURCE.txt"),
             (f"host-quit (Host-Tools {tools['version']})", "data/amiga/C/", "GPL-3.0-or-later",
              f"GPL-3.0.txt, SOURCE.txt, {Path(tools_source).name}"),
-            (f"SDL {third_party.version('sdl3-src')}", "compiled into the program", "Zlib", "Zlib-SDL.txt")]
+            (f"SDL {sdl_version}", sdl_place, "Zlib", "Zlib-SDL.txt")]
         components += [(f"Font {font}", "data/fonts/", "OFL-1.1", f"OFL-1.1-{font}.txt") for font in fonts]
         components += [
             ("SDL_GameControllerDB", "data/ui/gamecontrollerdb.txt", "Zlib", "Zlib-gamecontrollerdb.txt"),
@@ -488,14 +518,25 @@ class ZipPackage(Package):
         self.program = self.root / "arl.exe"
 
     def build(self) -> list:
-        # The C runtime linked in (SDL's too, through CMake), so that no Visual C++ runtime needs installing; and the
-        # program's icon: link.exe takes a .res file as an input. Encoded flags, as the path may hold spaces.
+        # SDL3.dll of SDL's own build (it needs no C runtime), linked through its import library SDL3.lib; neither
+        # pkg-config nor vcpkg may offer another SDL3.
+        sdl = SdlRelease(self, "windows-x64")
+        top = f"SDL3-{sdl.version}"
+        with zipfile.ZipFile(sdl.archive) as files:
+            for name in ("lib/x64/SDL3.dll", "lib/x64/SDL3.lib", "LICENSE.txt"):
+                files.extract(f"{top}/{name}", sdl.folder)
+        self.sdl_library = sdl.folder / top / "lib" / "x64"
+        self.sdl = (sdl.version, sdl.folder / top / "LICENSE.txt", "SDL3.dll")
+        # The C runtime linked in, so that no Visual C++ runtime needs installing; and the program's icon: link.exe
+        # takes a .res file as an input. Encoded flags, as the paths may hold spaces.
         resources = self.work / "arl.res"
-        resources.parent.mkdir(parents=True, exist_ok=True)
         resources.write_bytes(ZipPackage.resources(ICONS / "app-icon.ico"))
-        self.environment = {"CARGO_ENCODED_RUSTFLAGS": "\x1f".join(
-            ["-C", "target-feature=+crt-static", "-C", f"link-arg={resources}"])}
+        self.environment = {"SDL3_NO_PKG_CONFIG": "1", "SDL3_NO_VCPKG": "1", "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(
+            ["-C", "target-feature=+crt-static", "-C", f"link-arg={resources}", "-L", f"native={self.sdl_library}"])}
         return super().build()
+
+    def add_sdl(self):
+        shutil.copy2(self.sdl_library / "SDL3.dll", self.root / "SDL3.dll")
 
     @staticmethod
     def resources(ico: Path) -> bytes:
@@ -549,7 +590,6 @@ class MacPackage(Package):
     notarytool keychain profile MACOS_NOTARY_PROFILE when given."""
 
     target = "aarch64-apple-darwin"
-    environment = {"MACOSX_DEPLOYMENT_TARGET": "11.0"}
 
     def __init__(self, arguments, pins, cargo, arch):
         super().__init__(arguments, pins, cargo, "mac-arm64")
@@ -561,6 +601,31 @@ class MacPackage(Package):
     def sign(self, bundle: Path):
         hardened = ["--options", "runtime", "--timestamp"] if self.identity != "-" else []
         run(["codesign", "--force", "--sign", self.identity, *hardened, bundle])
+
+    def build(self) -> list:
+        # SDL3.framework of SDL's disk image (the macOS part of its SDL3.xcframework), found by the program in
+        # Contents/Frameworks through its run path.
+        sdl = SdlRelease(self, "macos")
+        mount = fresh(self.work / "sdl3-dmg")
+        run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mount, sdl.archive])
+        try:
+            run(["ditto", mount / "SDL3.xcframework" / "macos-arm64_x86_64" / "SDL3.framework",
+                 sdl.folder / "SDL3.framework"])
+            shutil.copy2(mount / "LICENSE.txt", sdl.folder / "LICENSE.txt")
+        finally:
+            run(["hdiutil", "detach", mount])
+        self.sdl_framework = sdl.folder / "SDL3.framework"
+        self.sdl = (sdl.version, sdl.folder / "LICENSE.txt", "Contents/Frameworks/SDL3.framework")
+        self.environment = {"MACOSX_DEPLOYMENT_TARGET": "11.0", "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(
+            ["-L", f"framework={sdl.folder}", "-C", "link-arg=-Wl,-rpath,@executable_path/../Frameworks"])}
+        return super().build()
+
+    def add_sdl(self):
+        # Signed as part of this app (with a Developer ID, the hardened runtime loads only libraries of its team).
+        framework = self.app / "Contents" / "Frameworks" / "SDL3.framework"
+        framework.parent.mkdir(parents=True)
+        run(["ditto", self.sdl_framework, framework])
+        self.sign(framework)
 
     def add_emulator(self, emulator: Path) -> str:
         image = download(self.pins["amiberry"]["macos"], self.downloads)

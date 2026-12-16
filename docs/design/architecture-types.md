@@ -1708,6 +1708,7 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | Other Linux | AppImage and its `.home` | The AppImage unpacked (links as copies) with the start script | Needs no FUSE (no `libfuse2` on Ubuntu 22.04 and later); the tree also unpacks onto exFAT sticks; ARL sets Amiberry's folders itself |
 | Windows | Amiberry's portable zip | Without its marker `amiberry.portable` | With it Amiberry ignores `AMIBERRY_HOME_DIR` |
 | Licences | `GPL-3.0.txt`, `SOURCE.txt` | Also the source archive of Host-Tools 2.10 in `licences/`; the release attaches Amiberry's source and third-party source archives | GPL-3 section 6 |
+| SDL3 on Windows and macOS | 7.4 (static SDL3, `arl` alone in the tree) | SDL's own release build of the version `sdl3-sys` is made for (pinned in `packages.json`): `SDL3.dll` beside `arl.exe`; `SDL3.framework` in `Contents/Frameworks` (feature `framework` of `arl-display-sdl3`). Linux keeps the static build | Building SDL from source took minutes of every CI run; SDL publishes no Linux libraries |
 | Portable | `arl.portable` | `-portable` archives of the tar and zip packages | The user's `data/` (K.3: `<home>/data`) is the install's `data/`: an update must keep `library.sqlite`, `user-data.json`, `amiberry/`, `games/`. A separate folder name in `AppPaths::portable` (T05) would make an update a plain replacement |
 
 ### K.51 WHDLoad starts with the user's Kickstarts

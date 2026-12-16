@@ -8,8 +8,12 @@
 //! - Without features (development): the SDL3 that `pkg-config` finds is linked, as that build provides it: a
 //!   distribution's `libsdl3-dev`, or a build whose `lib/pkgconfig` is in `PKG_CONFIG_PATH`. Its video drivers are
 //!   those of that build.
-//! - Feature `static` (packages): `sdl3-sys` builds SDL 3.4.22 from source with CMake and links it statically. Its
-//!   video drivers are those whose development files CMake finds on the build host.
+//! - Feature `static` (Linux packages): `sdl3-sys` builds SDL 3.4.22 from source with CMake and links it statically.
+//!   Its video drivers are those whose development files CMake finds on the build host.
+//! - Windows and macOS packages link SDL's own release build of the same version, shipped beside the program
+//!   (`tools/package.py`): on Windows without features (`SDL3.lib` through `-L native=<folder>`, `SDL3.dll` beside
+//!   `arl.exe`), on macOS with the feature `framework` (`SDL3.framework` through `-L framework=<folder>`, in the app's
+//!   `Contents/Frameworks`).
 //!
 //! The static build loads its back ends at run time (SDL's `SDL_DEPS_SHARED`, on by default), so the binary links
 //! none of libdrm, gbm, EGL, X11, Wayland, ALSA, PulseAudio or PipeWire, but CMake needs their headers:

@@ -53,6 +53,18 @@
       "sha256": "939ff8413c4b79375cb480dce7e38d8f0713d0451291339d85f395a0146aee14"
     }
   },
+  "sdl3": {
+    "version": "3.4.22",
+    "release": "https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22",
+    "windows-x64": {
+      "url": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-devel-3.4.22-VC.zip",
+      "sha256": "8e2abf2c6a0d91593b1cc9af6da5368f916da7fc8defae1bb1921247ba30954b"
+    },
+    "macos": {
+      "url": "https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.dmg",
+      "sha256": "9f5e89a9280b25ed82fc74f647d56fc75e5aac10da3e79851db43c9725365231"
+    }
+  },
   "host-tools": {
     "version": "2.10",
     "release": "https://github.com/BlitterStudio/host-tools/releases/tag/v2.10",

@@ -8,8 +8,10 @@ license.workspace = true
 
 [features]
 # Without features the SDL3 that pkg-config finds is linked (a system package, or a build in PKG_CONFIG_PATH).
-# `static` builds SDL3 from source with CMake and links it statically (packages; see lib.rs).
+# `static` builds SDL3 from source with CMake and links it statically (Linux packages; see lib.rs).
 static = ["sdl3/build-from-source-static"]
+# `framework` links SDL3.framework (macOS package: SDL's own build, found through `-L framework=<folder>`).
+framework = ["sdl3/link-framework"]
 
 [dependencies]
 arl-ui.workspace = true
