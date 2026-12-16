@@ -1973,3 +1973,9 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `SlaveBuilder` (testkit) | – | `quit_key(code)`, `memory(base, expansion)`, `kickstarts(size, &[(name, crc)])` (a table) | Tests with built slaves |
 | `RomImage` (T05) | K.60 | Adds `crc16`: WHDLoad's CRC16 of the decoded image, CRC-16/ARC (checked against the user's 1.3 and 3.1 ROMs: $F9E3, $9FF5, the values slaves name) | How WHDLoad and the kit tell Kickstart images |
 | `WhdloadKit` (`arl-core`) | – | `new(whdboot, roms: &[PathBuf], stick)` (`whdboot` = `<data>/amiberry/whdboot`, Amiberry's fetch: `WHDLoad`, `save-data/Kickstarts/*.RTB`); `version() -> Option<(u16, u16)>` (`$VER`); `kickstart(&Slave) -> Result<Option<KickstartFile>, KickstartMissing>` (`NotFound`, `Shadowed`, `NoRelocation`); `write(&[KickstartFile]) -> Result<(), KitError>` (`WhdloadMissing`, `Store`): `ARL/WHDLoad` and `ARL/devs/Kickstarts/` (ROM, `.RTB`, `rom.key`), unchanged files not written again, others removed, `ARL/devs` gone when empty. `KickstartFile { name, size }` gives the launch record's Kickstart and size. Encoded ROMs whose `rom.key` differs from the first one, or from one in `THEA1200/Kickstarts/`, are left out | `thea1200-frontend.md` 3.3, 4; never bundled |
+
+### K.71 fix-download-ui: a missing file is named
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `LaunchCheck` (T24) | F | New `FileMissing(PathBuf)`: a file of the chosen copy is not where the library has it, with its path; `FilesUnreachable` stays for a copy that is online or on a drive that is not connected | The launch dialog names the missing file instead of asking to connect a stick that is there |

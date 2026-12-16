@@ -600,7 +600,11 @@ fn check_cases() {
     // The file is gone; then the stick.
     let gone = fixture.game(whdload(fixture.put("Games/Gone.lha", b"lha")));
     fixture.stick.remove("Games/Gone.lha");
-    assert_eq!(fixture.launcher.check(&gone), LaunchCheck::FilesUnreachable);
+    let missing = fixture.stick.root().join("Games/Gone.lha");
+    assert_eq!(
+        fixture.launcher.check(&gone),
+        LaunchCheck::FileMissing(missing)
+    );
     fixture.source.set_state(SourceState::Offline);
     assert_eq!(
         fixture.launcher.check(&loose),

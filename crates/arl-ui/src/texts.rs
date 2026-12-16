@@ -290,6 +290,7 @@ words! {
     WhdloadNeeded => "It is needed once, for hard-drive games. Check the internet connection.",
     FilesMissing => "The files of {} can't be found",
     ConnectStick => "Connect the stick with the game, then try again.",
+    FileMissing => "{} is missing.",
     NoSpace => "Not enough space to start {}",
     /// Megabytes needed and free.
     SpaceNeeded => "Unpacking needs {} MB; {} MB are free.",

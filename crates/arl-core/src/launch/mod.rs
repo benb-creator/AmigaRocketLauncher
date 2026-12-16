@@ -132,9 +132,9 @@ impl Launcher {
                     LaunchCheck::NoSpace { needed, free } => {
                         StartFailure::NotLaunched(format!("{needed} bytes needed, {free} free"))
                     }
-                    LaunchCheck::Ok | LaunchCheck::FilesUnreachable => {
-                        StartFailure::MediaUnreadable
-                    }
+                    LaunchCheck::Ok
+                    | LaunchCheck::FilesUnreachable
+                    | LaunchCheck::FileMissing(_) => StartFailure::MediaUnreadable,
                 };
                 let outcome = LaunchOutcome::DidNotStart {
                     reason,
@@ -260,11 +260,11 @@ impl Launcher {
         let root = source.root().ok_or(LaunchCheck::FilesUnreachable)?;
         let media = variant.media();
         let files = media.files();
-        if files
-            .iter()
-            .any(|file| fs::metadata(root.join(file.path.as_str())).is_err())
-        {
-            return Err(LaunchCheck::FilesUnreachable);
+        let missing = (files.iter())
+            .map(|file| root.join(file.path.as_str()))
+            .find(|path| fs::metadata(path).is_err());
+        if let Some(path) = missing {
+            return Err(LaunchCheck::FileMissing(path));
         }
 
         // Amiberry opens disk images inside one ZIP, 7z or LHA by member path; the rows of
@@ -804,7 +804,10 @@ pub enum LaunchCheck {
         needed: Vec<Kickstart>,
         found: Vec<Kickstart>,
     },
+    /// The chosen copy is not on a drive here: it is online, or its drive is not connected.
     FilesUnreachable,
+    /// A file of the chosen copy is not where the library has it.
+    FileMissing(PathBuf),
     NoSpace {
         needed: u64,
         free: u64,

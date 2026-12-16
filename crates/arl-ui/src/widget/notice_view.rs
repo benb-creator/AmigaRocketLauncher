@@ -179,6 +179,10 @@ impl NoticeView {
                 texts.fill(Word::FilesMissing, &[&title]),
                 texts.get(Word::ConnectStick).to_owned(),
             ),
+            LaunchCheck::FileMissing(path) => (
+                texts.fill(Word::FilesMissing, &[&title]),
+                texts.fill(Word::FileMissing, &[&Texts::path(path)]),
+            ),
             LaunchCheck::NoSpace { needed, free } => (
                 texts.fill(Word::NoSpace, &[&title]),
                 texts.fill(Word::SpaceNeeded, &[&megabytes(needed), &megabytes(free)]),

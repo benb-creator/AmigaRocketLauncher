@@ -1619,7 +1619,9 @@ impl<U: DetailsHost + 'static> Screen<U> for DetailsScreen {
             download.update(ui);
             let local = !download.is_shown();
             let scene = ui.scene();
-            for node in [nodes.play.root(), nodes.source_row]
+            // The header's Play too: it starts only a game on a drive here.
+            let header = nodes.header.play.root();
+            for node in [nodes.play.root(), nodes.source_row, header]
                 .into_iter()
                 .chain(nodes.extras.iter().map(|(_, _, button)| button.root()))
             {
@@ -1679,10 +1681,15 @@ impl<U: DetailsHost + 'static> Screen<U> for DetailsScreen {
             Action::Click => {
                 let on_header = self.scroll > 0.0
                     && self.nodes.as_ref().is_some_and(|nodes| {
-                        let [x, y, width, height] =
-                            canvas_area(ui.scene(), nodes.header.play.root());
+                        let scene = ui.scene();
+                        let play = nodes.header.play.root();
+                        let [x, y, width, height] = canvas_area(scene, play);
                         let (px, py) = self.pointer;
-                        px >= x && px < x + width && py >= y && py < y + height
+                        scene.get(play).is_some_and(|play| play.visible)
+                            && px >= x
+                            && px < x + width
+                            && py >= y
+                            && py < y + height
                     });
                 if on_header {
                     self.play(ui)
@@ -2191,8 +2198,10 @@ pub(crate) mod tests {
         assert_eq!(accept.unwrap().label, "Download and play");
         let nodes = screen.nodes.as_ref().unwrap();
         let (play, source) = (nodes.play.root(), nodes.source_row);
+        let header = nodes.header.play.root();
         assert!(!player.scene().get(play).unwrap().visible);
         assert!(!player.scene().get(source).unwrap().visible);
+        assert!(!player.scene().get(header).unwrap().visible, "no Play");
         // Once the texts are made and the fades are over, no words lie over others or an icon.
         let drawn = |screen: &mut DetailsScreen, player: &mut TestPlayer| {
             for _ in 0..2 {
@@ -2212,6 +2221,7 @@ pub(crate) mod tests {
             app.pump(Duration::ZERO);
             assert_eq!(drawn(&mut screen, &mut player), [], "{phase:?}");
         }
+        assert!(!player.scene().get(header).unwrap().visible, "no Play");
         // The scan of the download adds a local copy: Play is back and pressed by itself.
         let local = copy_row(
             901,
@@ -2223,6 +2233,7 @@ pub(crate) mod tests {
         Screen::<TestPlayer>::update(&mut screen, &mut player);
         assert!(player.scene().get(play).unwrap().visible);
         assert!(player.scene().get(source).unwrap().visible);
+        assert!(player.scene().get(header).unwrap().visible);
         assert_eq!(drawn(&mut screen, &mut player), []);
         let started = Screen::<TestPlayer>::next(&mut screen, &mut player);
         assert!(
