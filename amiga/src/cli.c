@@ -1,7 +1,9 @@
 #include "cli.h"
 
-#include "logic/catalog.h"
+#include "base/clock.h"
+#include "logic/launcher.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 /* "tile 3", or "no tile" for NONE32. */
@@ -207,6 +209,63 @@ static int cli_list(const char *folder, FILE *out)
     return 0;
 }
 
+/* What arl play hears from the launcher: the time from WHDLoad's return to being back. */
+static void cli_back(void *observer, int what, uint32_t game)
+{
+    Launcher *launcher = observer;
+    (void)game;
+    if (what == LAUNCH_TAKE_BACK)
+        log_add(launcher->log, "back %lu ms after WHDLoad returned", (unsigned long)(clock_ms() - launcher->returned));
+}
+
+int cli_play(const char *id, const char *stick, Listener screen, FILE *out)
+{
+    char folder[256];
+    Mem mem;
+    mem_init(&mem, UINT32_MAX);
+    Catalog catalog;
+    CatalogFault fault;
+    if (!file_join(folder, sizeof folder, stick, "ARL/catalog") || catalog_open(&catalog, &mem, folder, &fault)) {
+        fprintf(out, "No game list on %s.\n", stick);
+        return 10;
+    }
+    uint32_t wanted = (uint32_t)strtoul(id, NULL, 10), game = 0;
+    while (game < catalog.game_count && catalog.games[game].id != wanted)
+        game++;
+    State state;
+    file_join(folder, sizeof folder, stick, "ARL/state");
+    state_open(&state, &mem, folder, catalog.created);
+    Library library;
+    bool opened = game < catalog.game_count && library_open(&library, &catalog, &state, &mem);
+    int code = 10;
+    if (opened) {
+        library_restore(&library);
+        Runner runner = {0};
+        Log log;
+        log_init(&log);
+        Launcher launcher;
+        launcher_open(&launcher, &catalog, &library, &state, &runner, &log, stick, "DEVS:Kickstarts");
+        if (screen.call)
+            listeners_add(&launcher.listeners, screen);
+        listeners_add(&launcher.listeners, (Listener){cli_back, &launcher});
+        LaunchResult result = launcher_play(&launcher, game, clock_ms());
+        if (result == LAUNCH_STARTED) {
+            log_add(&log, "the launch screen would stand %ld ms now", (long)(int32_t)(launcher.until - clock_ms()));
+            launcher_tick(&launcher, launcher.until);
+            result = launcher.result;
+        }
+        fwrite(log.text, 1, log.used, out);
+        fprintf(out, "%s: result %d, WHDLoad's code %ld\n", catalog.games[game].title, result, (long)launcher.code);
+        code = result == LAUNCH_FINE ? 0 : 10;
+        library_close(&library);
+    } else {
+        fprintf(out, "No game with id %s.\n", id);
+    }
+    state_close(&state);
+    catalog_close(&catalog);
+    return code;
+}
+
 int cli_run(int argc, char **argv, FILE *out)
 {
     const char *command = argc > 1 ? argv[1] : "version";
@@ -216,7 +275,12 @@ int cli_run(int argc, char **argv, FILE *out)
     }
     if (strcmp(command, "list") == 0)
         return cli_list(argc > 2 ? argv[2] : "PROGDIR:catalog", out);
+    if (strcmp(command, "play") == 0 && argc > 2) {
+        int code = clock_open() ? cli_play(argv[2], argc > 3 ? argv[3] : "PROGDIR:/", (Listener){NULL, NULL}, out) : 20;
+        clock_close();
+        return code;
+    }
     fprintf(out, "Unknown command \"%s\". Commands: version, list [folder of the catalog], "
-        "bench [p96|cgx|chunky8]\n", command);
+        "play <game id> [stick], bench [p96|cgx|chunky8]\n", command);
     return 10;
 }

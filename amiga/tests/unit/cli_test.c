@@ -1,8 +1,12 @@
+#define _POSIX_C_SOURCE 200809L
+
 #include "check.h"
 
 #include "cli.h"
 
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 /* What the command printed, and its return code in *code. */
 static const char *run(int argc, char **argv, int *code)
@@ -57,4 +61,38 @@ void test_cli_list_without_a_catalog(void)
     int code;
     CHECK(strstr(run(3, argv, &code), "No game list") != NULL);
     CHECK(code == 10);
+}
+
+void test_cli_plays_a_game(void)
+{
+    /* A stick with the sample catalog, WHDLoad and Agony's install; the fake runner answers 0. */
+    char stick[512], path[1024], cwd[512];
+    snprintf(stick, sizeof stick, "%s", test_path("cli-stick"));
+    const char *folders[] = {"", "/ARL", "/ARL/state", "/Games", "/Games/A", "/Games/A/Agony"};
+    for (size_t i = 0; i < sizeof folders / sizeof folders[0]; i++) {
+        snprintf(path, sizeof path, "%s%s", stick, folders[i]);
+        mkdir(path, 0755);
+    }
+    snprintf(path, sizeof path, "%s/ARL/catalog", stick);
+    CHECK(getcwd(cwd, sizeof cwd) != NULL);
+    char target[600];
+    snprintf(target, sizeof target, "%s/tests/fixtures/catalog", cwd);
+    CHECK(symlink(target, path) == 0);
+    snprintf(path, sizeof path, "%s/ARL/WHDLoad", stick);
+    fclose(fopen(path, "wb"));
+    snprintf(path, sizeof path, "%s/Games/A/Agony/Agony.slave", stick);
+    FILE *slave = fopen(path, "wb");
+    fwrite("\0\0\3\xF3\x70\xFF\x4E\x75WHDLOADS\0\x11", 1, 18, slave);
+    fclose(slave);
+    snprintf(path, sizeof path, "%s/", stick);
+    char *argv[] = {"arl", "play", "101", path};
+    int code;
+    const char *text = run(4, argv, &code);
+    CHECK(code == 0);
+    CHECK(strstr(text, "Agony, start 1: \"Agony.slave\" Preload") != NULL);
+    CHECK(strstr(text, "start 1 returned 0") != NULL && strstr(text, "after WHDLoad returned") != NULL);
+    snprintf(path, sizeof path, "%s/ARL/state/state.dat", stick);
+    CHECK(access(path, F_OK) == 0);
+    char *unknown[] = {"arl", "play", "999", stick};
+    CHECK(strstr(run(4, unknown, &code), "No game with id 999") != NULL && code == 10);
 }

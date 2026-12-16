@@ -18,8 +18,11 @@
 # Steps:
 #   --until PATH     wait until PATH exists in the stick folder
 #   --sleep SECONDS  wait
-#   --key CODE       press and release an Amiga raw key (hex without 0x, e.g. 59 for F10)
+#   --key CODE       press and release an Amiga raw key (hex without 0x, e.g. 59 for F10); keys
+#                    joined by + are a chord, released in reverse (66+34: Left Amiga + V)
 #   --shot FILE      save a screenshot as PNG
+#   --until-screen rtg|native  wait until the display shows the RTG board's screen (1280 wide, the
+#                    Workbench's) or the native chipset's (e.g. a game under WHDLoad)
 # Options:
 #   --timeout SECONDS  for the whole run, default 300; a run that times out fails
 #   --conf LINE        a line for the machine's configuration (not the preparation's), e.g.
@@ -40,7 +43,7 @@ while [ $# -gt 0 ]; do
         --prep) prep=$(realpath "$2"); shift 2 ;;
         --timeout) timeout=$2; shift 2 ;;
         --conf) conf+=("$2"); shift 2 ;;
-        --until | --sleep | --key | --shot) steps+=("${1#--}" "$2"); shift 2 ;;
+        --until | --sleep | --key | --shot | --until-screen) steps+=("${1#--}" "$2"); shift 2 ;;
         *) echo "amiga-run: unknown argument $1" >&2; exit 2 ;;
     esac
 done
@@ -168,10 +171,24 @@ while [ $# -gt 0 ]; do
         until) wait_for "$stick/$2" || fail "$2 did not appear in the stick folder" ;;
         sleep) sleep "$2" ;;
         key)
-            [ "$(ipc SEND_KEY "$((16#$2))" 1 | cut -f1)" = OK ] || fail "key $2 not sent"
+            IFS=+ read -ra codes <<<"$2"
+            for code in "${codes[@]}"; do
+                [ "$(ipc SEND_KEY "$((16#$code))" 1 | cut -f1)" = OK ] || fail "key $code not sent"
+            done
             sleep 0.2
-            ipc SEND_KEY "$((16#$2))" 0 >/dev/null ;;
+            for ((i = ${#codes[@]} - 1; i >= 0; i--)); do ipc SEND_KEY "$((16#${codes[i]}))" 0 >/dev/null; done ;;
         shot) [ "$(ipc SCREENSHOT "$(realpath "$2")" | cut -f1)" = OK ] || fail "no screenshot $2" ;;
+        until-screen)
+            while :; do
+                rm -f "$run/screen.png"
+                ipc SCREENSHOT "$run/screen.png" >/dev/null
+                width=$(python3 -I -c 'import sys; print(int.from_bytes(open(sys.argv[1], "rb").read(20)[16:20], "big"))' \
+                    "$run/screen.png" 2>/dev/null || echo 0)
+                [ "$2" = rtg ] && [ "$width" = 1280 ] && break
+                [ "$2" = native ] && [ "$width" != 0 ] && [ "$width" != 1280 ] && break
+                [ $SECONDS -lt $end ] && kill -0 "$pid" 2>/dev/null || fail "the display did not show the $2 screen"
+                sleep 1
+            done ;;
     esac
     shift 2
 done
