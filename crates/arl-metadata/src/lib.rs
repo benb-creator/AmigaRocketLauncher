@@ -13,3 +13,7 @@ pub use matcher::Matcher;
 pub use merge::{MergePolicy, MergedMetadata, Merger, MetadataField};
 pub use provider::{Clues, KnownGame, Provider, ProviderError, Providers};
 pub use provider::{amigavision::AmigaVision, whdload_db::WhdloadDb};
+pub use provider::{
+    catalog::OnlineCatalog,
+    local::{LocalCopy, LocalFiles, PegasusBlock},
+};
