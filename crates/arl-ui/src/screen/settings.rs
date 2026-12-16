@@ -951,6 +951,8 @@ pub(crate) mod tests {
             let folder = Folder::new(name);
             let environment = Environment::for_tests(&folder.0);
             let app = App::new(environment.clone());
+            // The tests add the online sources they need.
+            app.online().set_clients(Vec::new());
             let display = HeadlessDisplay::new(1920, 1080);
             let probe = display.probe();
             let ui = Ui::new(app.clone(), Box::new(display), &environment).unwrap();
