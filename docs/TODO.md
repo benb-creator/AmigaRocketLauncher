@@ -127,5 +127,5 @@ See `docs/design/thea1200-frontend.md` and `docs/research/thea1200-route-b.md`.
 - T56/T57: USB-stick detection on Windows and macOS. Until then, sticks can only be prepared on Linux.
 - T63: LaunchBox, TheGamesDB and OpenRetro data once their owners give permission. An email draft for OpenRetro is in `docs/research/api-registration.md` §12.3.
 - T62: online clients for Dream17 and itch.io.
-- Navigation leftovers: the tab bar's slide animation, a count on every row of the "Browse by" list, and the Help page's mouse line.
+- Navigation leftovers: done (2026-12-17): every row of the "Browse by" list has its number of games, the trees of categories too (`ux.md` 2.3); the Help page's mouse line for Back names right click, the mouse's back button and the arrow at the top left. Left out on purpose: the tab bar's slide animation.
 - THEA1200 leftovers: done (2026-12-17): `arl bench` writes `bench.txt`, so `log.txt` stays; no tiles are read while a slide runs, and its frames are paced at 20 ms including the drawing (whether slides now stay slides on the device is not measured); a key without a role hides the pointer.

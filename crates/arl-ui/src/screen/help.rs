@@ -190,7 +190,7 @@ impl HelpScreen {
             InputDevice::Mouse => vec![
                 (Word::Move, word(Word::Pointing)),
                 (Word::Select, word(Word::LeftButton)),
-                (Word::Back, word(Word::RightMouseButton)),
+                (Word::Back, word(Word::MouseBack)),
                 (Word::ViewPanel, top_bar(Word::View)),
                 (Word::Search, top_bar(Word::Search)),
                 (Word::PreviousNextSection, word(Word::Wheel)),
@@ -311,11 +311,9 @@ mod tests {
         help.act(&Action::Right, &mut bench.ui);
         help.act(&Action::Right, &mut bench.ui);
         assert_eq!(help.device(), InputDevice::Mouse, "stays at the last");
-        assert!(
-            texts(&help)
-                .iter()
-                .any(|line| line.contains("in the top bar"))
-        );
+        let mouse = texts(&help);
+        assert!(mouse.iter().any(|line| line.contains("in the top bar")));
+        assert!(mouse.iter().any(|line| line.contains("back button")));
         help.act(&Action::Left, &mut bench.ui);
         assert_eq!(help.device(), InputDevice::Keyboard);
         assert!(texts(&help).iter().any(|line| line.contains("F1")));
