@@ -6,9 +6,9 @@
 # StingRay, under /workspace/arl-cache/fixtures/, never in the repository), it stands in for
 # Agony's install: Down and Return play it through the launch screen and WHDLoad, F10 ends it, and
 # ARL is back on Details with the focus on Play; log.txt has "Details complete n ms after WHDLoad
-# returned", checked against the budget of 1.5 (1 s). Then Ctrl+Q quits. With the JIT, as on the
-# device. The catalog is make shots' (the sample with covers of their real size and a long
-# description for Agony).
+# returned", checked against the budget of 1.5 (1 s). Then Zool, whose game does not return, shows
+# its note on Details, and Ctrl+Q quits. With the JIT, as on the device. The catalog is make shots'
+# (the sample with covers of their real size and a long description for Agony).
 # Usage: tests/e2e/details.sh [folder for the screenshots]. Needs ARL's ui files in $ARL_UI
 # (default build/ui, which make build/ui writes). The screenshots show only ARL's screen.
 set -euo pipefail
@@ -61,15 +61,19 @@ head = b"ARLS" + struct.pack(">HHII", 1, 0, 16 + len(body), sum(body) & 0xFFFFFF
 open(sys.argv[2], "wb").write(head + body)
 ' "$stick/ARL/catalog/catalog.hdr" "$stick/ARL/state/state.dat"
 
-steps=(--until ARL/state/log.txt --sleep 3 --shot "$out/e2e-details.png"
+# The pointer hides 3 s after start by the Amiga's clock, which runs behind on a busy machine.
+steps=(--until ARL/state/log.txt --sleep 8 --shot "$out/e2e-details.png"
     --key 4C --sleep 1 --shot "$out/e2e-description.png"
     --key 44 --sleep 1 --shot "$out/e2e-reader.png"
     --key 45 --sleep 1 --shot "$out/e2e-back.png")
 # Play: the launch screen, then WHDLoad (its splash on the Workbench screen) and the game on the
-# native chipset; F10 ends it and ARL's screen comes back.
-[ $play = 0 ] || steps+=(--key 4D --key 44 --until-screen native --sleep 5 --key 59
-    --until-screen rtg --sleep 3 --shot "$out/e2e-returned.png")
-steps+=(--key 63+10 --sleep 1 --key 4F --key 44 --until e2e/ended)
+# native chipset; F10 ends it and ARL's screen comes back. While ARL's screen closes the display
+# can show the native chipset for a moment: the game is the native screen still there 5 s later.
+[ $play = 0 ] || steps+=(--key 4D --key 44 --sleep 0.3 --shot "$out/e2e-launch.png" --sleep 3 --until-screen native
+    --sleep 5 --until-screen native --key 59 --until-screen rtg --sleep 3 --shot "$out/e2e-returned.png")
+# Back to the Library (All games), Z jumps to Zool, whose launch record does not return: its note.
+steps+=(--key 45 --sleep 2 --key 31 --sleep 1 --key 44 --sleep 2 --shot "$out/e2e-does-not-return.png"
+    --key 63+10 --sleep 1 --key 4F --key 44 --until e2e/ended)
 "$amiga/../tools/amiga-run.sh" --stick "$stick" --prep "$stick/e2e/prep" --timeout 600 --conf cachesize=16384 \
     --conf cycle_exact=false --conf cpu_cycle_exact=false --conf cpu_memory_cycle_exact=false \
     "${steps[@]}" | tee "$stick/run.txt"
@@ -90,14 +94,14 @@ if [ $play = 1 ]; then
     check "WHDLoad ran Agony's record and returned fine" 'grep -Eq "start 1 returned (0|5) " "$log"'
     check "back on Details, focus on Play" 'cmp -s "$out/e2e-details.png" "$out/e2e-returned.png"'
     check "quit key -> Details complete within the budget" '[ -n "$back" ] && [ "$back" -le 1000 ]'
-    check "state.dat has the start and the session on Details" 'python3 -I -c "
+    check "state.dat has the start, and the session on Details of Zool" 'python3 -I -c "
 import struct, sys
 d = open(sys.argv[1], \"rb\").read()
 assert d[:4] == b\"ARLS\" and struct.unpack(\">I\", d[20:24])[0] == 1
 games = [d[48 + 16 * i:64 + 16 * i] for i in range(struct.unpack(\">I\", d[28:32])[0])]
 agony = [g for g in games if struct.unpack(\">I\", g[:4])[0] == 101][0]
 assert struct.unpack(\">H\", agony[8:10])[0] == 1 and agony[11] == 0
-assert d[37] == 1 and struct.unpack(\">I\", d[40:44])[0] == 101
+assert d[37] == 1 and struct.unpack(\">I\", d[40:44])[0] == 106
 " "$stick/ARL/state/state.dat"'
 fi
 check "Ctrl+Q and Quit to Workbench ended ARL" '[ -f "$stick/e2e/ended" ]'
