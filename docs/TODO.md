@@ -22,7 +22,7 @@ A command the user can run in a terminal, e.g. `arl prepare-stick [--stick <moun
 - The front end's method 2 (unpacking to `RAM:`, `SavePath`): done (2026-12-17). It unpacks the `.lha` with the Workbench's `C:LhA` into `RAM:ARL-Game` while the launch screen shows "Unpacking 0.6 of 1.2 MB" with a bar, checks the memory first (reason below Play when it won't fit), runs WHDLoad there with `SavePath` on the stick and deletes the folder afterwards (`thea1200-frontend.md` A, method 2). The device must show the unpacking time on its 68020 and that LhA, the script and the asynchronous start work as their docs say.
 - WHDLoad installs the user has as LZX archives, or as drawers inside other archives, can't go on the stick (the Carousel loads only `.lha`); they are listed as left out. Drawers on the PC go as `.lha` (R08, below).
 - Not verified: whether the Carousel ignores or lists the `ARL/` folder at the stick's root.
-- The summary of `ux.md` 2.16 (target as its first row, reasons grouped) is not built yet; the Menu still has the "Prepare it for" page, now with the three targets.
+- Done: the summary of `ux.md` 2.16 in the window, with the target as its first row and the reasons grouped (item 2).
 
 **Only games that can start (user decision, 2026-12-17).** Done on the PC side (2026-12-17): the catalog holds only games ARL can start; the plan's `cannot_start` lists the others with their reasons (with Both they are on the stick for the Carousel only, "Carousel only (n)" in the summary), `impossible` the games that stay off the stick. No "Can't start" tree or reasons are written any more; the front end's badge and tree are unused (C side). Games that failed on the device (a WHDLoad error, or an early return the front end records as failed) are left out at the next preparation.
 
@@ -56,6 +56,22 @@ Also from the user (2026-12-17). These apply to both the GUI and the terminal to
 - **Show what a stick is prepared for.** For each stick, wherever sticks are listed (Prepare-stick flow, Settings › Game folders, the source lists), show whether it is (a) prepared for ARL on the THEA1200, (b) prepared for the THEA1200 Carousel, or (c) not prepared. Rename the target label "the device's own menu" to "THEA1200 Carousel" (the user wrote "Karoussel"; Carousel is the device's own name for its menu).
 - **Show whether the games were scanned.** For each game folder and stick: never scanned, scanning, or scanned (when, how many games).
 - **Real progress while scanning and preparing.** Today only "Prepare for …" and "Looking at the games …" show for a long time while the stick's light flashes. Show a percentage, what is being done (e.g. "Copying 37 of 212 games", "Drawing covers"), the time elapsed and an estimate of the time left. This applies to the scan of game folders and sticks and to stick preparation.
+
+**Done in the window (2026-12-17),** as `ux.md` 2.8–2.16 decided (`architecture-types.md` K.78):
+- The Menu row "Prepare stick for THEA1200…" always shows: enabled with any writable stick, in use or not; else faint with "Plug in a USB stick to prepare it for the THEA1200", the read-only variant or "Sticks can be prepared with ARL on Linux or a Raspberry Pi for now" (a new platform capability), and A only nudges it. While a preparation runs it shows its percentage, afterwards `done` or `failed` until the result was seen.
+- The flow: every plugged-in stick with its free space and what it is prepared for; choosing one selects it for this preparation only, it stays out of the library. The look with its progress block, then the summary: "Prepare it for" first (Both by default, each target with its line), the games for the stick, per target, "Carousel only" and "Left out" as lists of reasons with counts that open their games, the space and the notes. Preparing: the block, "Leave the stick in", Stop (asks first); Back goes to the Menu and the Activity row leads back. The result: what the stick got, the same lists, only what is left on the THEA1200 (from `PrepResult::hook`), the Boot mode line, Eject and Close; a failure with its reason and Try again; a dialog when the stick is pulled; a toast when it ends with the panel closed.
+- Settings › Library › Game folders: a state line under each folder and stick (scan state; for a stick also what it is prepared for, or "Not plugged in"), and the group "USB sticks plugged in, not used" with "Look for games on <stick>" per stick; the toast stays.
+- State words also in View › Sources (short scan state in the place of the count, a stick's preparation on a second line) and in the Folders tree (the tile's count line, the marquee's fact line).
+- Progress blocks in the Activity panel (finished jobs say how long they took), the prepare flow and the first start's Game folders card ("· 2 more to scan"); the location line says a scan or preparation that has run 2 s and gives way to the path in a narrow window; a click opens the Activity panel.
+- `docs/thea1200-first-run.md` follows the new flow.
+
+Left:
+- The summary can't say before Start that one step will be left on the THEA1200 ("This stick has no THEA1200 Workbench yet…", "ARL can't add itself…"): the plan does not foresee the start hook; the result page does say it.
+- Times such as "today 14:32" are in UTC: the UI has no time zone offset yet (nor the terminal tool, as far as seen).
+- "Not plugged in" shows without when the stick was scanned and its games, which are not kept for a stick that is out.
+- The first start lists no "Look for games on <stick>" rows for unused sticks yet (2.10).
+- Finished Activity rows lack a scan's numbers ("412 games, 37 new"): a job's end does not carry them. Pause and Cancel stay a sub-list of the job's row rather than buttons at its title.
+- Tried with headless UI tests only, not in a real window; no screenshot.
 
 ## 3. THEA1200: after the first run on the real device
 
