@@ -264,7 +264,6 @@ ARL/install           adds the hook to S:User-Startup
 ARL/uninstall         takes it out again
 ARL/README            what this folder is; licences of the fonts and of the texts
 ARL/WHDLoad           WHDLoad, as ARL on the PC fetched it from whdload.de
-ARL/devs/Kickstarts/  Kickstart files for WHDLoad that THEA1200/Kickstarts/ does not have
 ARL/ui/               fonts, icons, shapes
 ARL/catalog/          the catalog
 ARL/state/            state.dat, log.txt; written on the THEA1200
@@ -282,9 +281,6 @@ The targets "ARL on the THEA1200 only" (the startable games alone, in the same l
 ; Amiga Rocket Launcher: run by S:User-Startup on the THEA1200
 If EXISTS DH2:THEA1200/Kickstarts
   Assign DEVS: DH2:THEA1200 ADD      ; WHDLoad looks for Kickstarts in DEVS:Kickstarts/
-EndIf
-If EXISTS DH2:ARL/devs/Kickstarts
-  Assign DEVS: DH2:ARL/devs ADD
 EndIf
 Stack 32000
 DH2:ARL/arl
@@ -647,3 +643,4 @@ What the tasks of section 7 did differently from this design, or added to it.
 | Failed starts | WHDLoad's output goes to `T:arl-whdload.txt` instead of `NIL:`; after each run the launcher keeps its last line (`said`, sanitized) and the number after a `#` in it as the AmigaDOS error ("DOS-Error #219 (seek failure)", B §2), logs both and stores the error in state.dat (bytes 13–14). Whether WHDLoad writes anything there without `NoReq` is not verified: its requesters write nothing. `NoReq` stays off (B §2's endless loop) | Das Boot's "DOS error" number was not known after the device run |
 | Failed starts | Details shows the failure directly below Play and Favourite, then the key line or the note of a game that does not return, then the source line; before, the failure came last. Reasons by code: 100 + WHDLoad's `TDREASON` (`whdload.i` of the developer package: 101 a file could not be read, 102 written, 106 a folder, 107 a disk image, 110 Kickstart emulation, 111 68020, 112 AGA, 113 NTSC, 114 PAL, 127 delete, 143 the install's own message), 10 "WHDLoad stopped before the game ran", 20 memory, 109 version; with the AmigaDOS error and its meaning when known ("(AmigaDOS error 205: not found)") | User, 2026-12-17: start information directly below the [Play] button |
 | Failed starts | `Runner` gives how long the run took (`took`) and writes the program's output to a file; the fake runner takes scripted times (default a minute) and output | The rule above needs the time; tests need both |
+| Kickstarts | The front end uses only the THEA1200's own Kickstarts: `ARL/start` adds `DH2:THEA1200` to `DEVS:` (WHDLoad looks in `DEVS:Kickstarts/`; verified locally through the multi-assign, B §2) and no longer `DH2:ARL/devs`. A missing Kickstart has its own reason below Play: no `THEA1200/Kickstarts` on the stick at all (`LAUNCH_NO_KICKSTARTS`), the file not there, there with another size (`LAUNCH_OTHER_KICKSTART`), or no `.RTB` beside it (`LAUNCH_NO_RTB`); the log names whether `THEA1200/Kickstarts` was found | Amiga Forever's licence does not allow its ROMs on the THEA1200 (Cloanto KB 13-122, `docs/research/thea1200-empty-stick.md`); the device fills `THEA1200/Kickstarts` itself |

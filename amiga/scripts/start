@@ -1,10 +1,8 @@
 ; Amiga Rocket Launcher: run by S:User-Startup on the THEA1200
 FailAt 21
+; WHDLoad finds the THEA1200's own Kickstarts as DEVS:Kickstarts; ARL brings none.
 If EXISTS DH2:THEA1200/Kickstarts
   Assign DEVS: DH2:THEA1200 ADD
-EndIf
-If EXISTS DH2:ARL/devs/Kickstarts
-  Assign DEVS: DH2:ARL/devs ADD
 EndIf
 Stack 32000
 DH2:ARL/arl

@@ -83,9 +83,9 @@ static void stick_open(Stick *stick, const char *name)
 {
     memset(stick, 0, sizeof *stick);
     snprintf(stick->stick, sizeof stick->stick, "%s", test_path(name));
-    snprintf(stick->kick, sizeof stick->kick, "%s/Kickstarts", stick->stick);
+    snprintf(stick->kick, sizeof stick->kick, "%s/THEA1200/Kickstarts", stick->stick);
     mkdir(stick->stick, 0755);
-    mkdir(stick->kick, 0755);
+    put(stick->stick, "THEA1200/Kickstarts/.keep", "", 0, 0);
     put(stick->stick, "ARL/WHDLoad", "", 0, 16);
     put(stick->stick, "ARL/state/.keep", "", 0, 0);
     put_slave(stick, "Games/A/Agony/Agony.slave", 17);
@@ -274,10 +274,10 @@ void test_launcher_checks_each_record(void)
     CHECK(strcmp(l->missing->kickstart, "kick34005.A500") == 0);
     put_kickstart(&s, "kick34005.A500", 1000);
     put_kickstart(&s, "kick34005.A500.RTB", 10);
-    CHECK(launcher_play(l, 1, 0) == LAUNCH_NO_KICKSTART);
+    CHECK(launcher_play(l, 1, 0) == LAUNCH_OTHER_KICKSTART);
     put_kickstart(&s, "kick34005.A500", 262144);
     remove_file(s.kick, "kick34005.A500.RTB");
-    CHECK(launcher_play(l, 1, 0) == LAUNCH_NO_KICKSTART);
+    CHECK(launcher_play(l, 1, 0) == LAUNCH_NO_RTB);
     CHECK(s.state.last_start == 0 && s.heard[LAUNCH_SHOW] == 0);
     put_kickstart(&s, "kick34005.A500.RTB", 10);
     CHECK(launcher_play(l, 1, 0) == LAUNCH_STARTED && l->record == 0);
@@ -308,6 +308,16 @@ void test_launcher_checks_each_record(void)
     /* A method this front end does not know: as no record. */
     agony->method = 7;
     CHECK(launcher_play(l, 0, 0) == LAUNCH_CANT_START);
+    stick_close(&s);
+
+    /* No THEA1200/Kickstarts at all: the device has not filled it, ARL brings none. */
+    stick_open(&s, "launch-no-kickstarts");
+    put_slave(&s, "Games/B/B\xF6rje's Quest/BorjesQuest.slave", 17);
+    remove_file(s.kick, ".keep");
+    rmdir(s.kick);
+    launcher_open(&s.launcher, &s.catalog, &s.library, &s.state, &s.runner, &s.log, s.stick, s.kick);
+    CHECK(!s.launcher.device_kickstarts && launcher_play(&s.launcher, 1, 0) == LAUNCH_NO_KICKSTARTS);
+    CHECK(s.state.last_start == 0 && s.runner.runs == 0);
     stick_close(&s);
 
     /* No WHDLoad on the stick: nothing is counted. */

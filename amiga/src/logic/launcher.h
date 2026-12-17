@@ -32,8 +32,11 @@ typedef enum {
     LAUNCH_NOT_RUN,       /* WHDLoad could not be started */
     LAUNCH_NO_WHDLOAD,    /* WHDLoad is not on the stick */
     LAUNCH_CANT_START,    /* no launch record of a method this front end knows: the catalog's reason */
-    LAUNCH_NO_KICKSTART,  /* every record failed its checks; the first had no Kickstart file
-                             launcher->missing->kickstart (or one of another size, or no .RTB) */
+    LAUNCH_NO_KICKSTARTS, /* every record failed its checks; the first needs a Kickstart
+                             (launcher->missing->kickstart) and the stick has no THEA1200/Kickstarts */
+    LAUNCH_NO_KICKSTART,  /* ... the first's Kickstart file is not in the THEA1200's Kickstarts */
+    LAUNCH_OTHER_KICKSTART, /* ... the file there has another size than the install needs */
+    LAUNCH_NO_RTB,        /* ... the .RTB file WHDLoad needs beside it is not there */
     LAUNCH_NO_FILES,      /* every record failed its checks; the first had no drawer or slave */
     LAUNCH_BAD_RECORD,    /* every record failed its checks; the first has characters the Shell
                              would read as commands */
@@ -60,6 +63,7 @@ typedef struct {
     Listeners listeners;
     char stick[256];      /* the stick's root, which the catalog's paths are relative to */
     char kickstarts[128]; /* where WHDLoad looks for Kickstart files: DEVS:Kickstarts */
+    bool device_kickstarts; /* the stick has THEA1200/Kickstarts, which ARL/start adds to DEVS: */
     char whdload[256];    /* the WHDLoad found when the launcher opened; "" for none */
     /* The start under way */
     bool due;             /* the launch screen shows until until; launcher_tick starts the game then */
@@ -79,7 +83,9 @@ typedef struct {
 } Launcher;
 
 /* stick is the stick's root ("PROGDIR:/" on the THEA1200), kickstarts the folder of the
-   Kickstart files. Looks for WHDLoad once: ARL/WHDLoad, THEA1200/whdboot/WHDLoad, C:WHDLoad. */
+   Kickstart files. Looks for WHDLoad once: ARL/WHDLoad, THEA1200/whdboot/WHDLoad, C:WHDLoad.
+   Kickstarts are only the THEA1200's own, in the stick's THEA1200/Kickstarts (the device fills
+   it; Amiga Forever's licence does not allow its ROMs there, thea1200-empty-stick.md). */
 void launcher_open(Launcher *launcher, Catalog *catalog, Library *library, State *state, Runner *runner, Log *log,
     const char *stick, const char *kickstarts);
 /* Play: the game's records in the order to try, the one that worked last time first; the first

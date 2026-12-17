@@ -493,8 +493,21 @@ void details_set_result(DetailsScreen *details, App *app, LaunchResult result, i
     case LAUNCH_CANT_START:
         snprintf(failure, size, "%sit needs a newer ARL on the stick", prefix);
         break;
+    case LAUNCH_NO_KICKSTARTS:
+        snprintf(failure, size, "%sit needs the THEA1200's Kickstart %s; this stick has no THEA1200/Kickstarts",
+            prefix, missing->kickstart);
+        break;
     case LAUNCH_NO_KICKSTART:
-        snprintf(failure, size, "%sthe Kickstart file %s is not on this stick", prefix, missing->kickstart);
+        snprintf(failure, size, "%sit needs the Kickstart %s, which is not in THEA1200/Kickstarts on this stick", prefix,
+            missing->kickstart);
+        break;
+    case LAUNCH_OTHER_KICKSTART:
+        snprintf(failure, size, "%sTHEA1200/Kickstarts/%s is not the Kickstart its install needs", prefix,
+            missing->kickstart);
+        break;
+    case LAUNCH_NO_RTB:
+        snprintf(failure, size, "%sTHEA1200/Kickstarts has no %s.RTB, which WHDLoad needs beside the Kickstart", prefix,
+            missing->kickstart);
         break;
     case LAUNCH_NO_FILES:
         snprintf(failure, size, "%sits slave %s/%s is not on this stick", prefix, missing->drawer, missing->slave);

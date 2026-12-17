@@ -46,17 +46,18 @@ static LaunchResult whdload_prepare(Launcher *launcher, const Launch *launch)
         return LAUNCH_NO_FILES;
 
     if (launch->kickstart[0]) {
-        bool found = file_join(path, sizeof path, launcher->kickstarts, launch->kickstart) && file_open(&file, path);
-        if (found) {
-            found = launch->kickstart_size == 0 || file.size == launch->kickstart_size;
-            file_close(&file);
-        }
+        if (!file_join(path, sizeof path, launcher->kickstarts, launch->kickstart) || !file_open(&file, path))
+            return launcher->device_kickstarts ? LAUNCH_NO_KICKSTART : LAUNCH_NO_KICKSTARTS;
+        bool fits = launch->kickstart_size == 0 || file.size == launch->kickstart_size;
+        file_close(&file);
+        if (!fits)
+            return LAUNCH_OTHER_KICKSTART;
         size_t length = strlen(path);
-        if (!found || length + 5 > sizeof path)
+        if (length + 5 > sizeof path)
             return LAUNCH_NO_KICKSTART;
         memcpy(path + length, ".RTB", 5);
         if (!file_exists(path))
-            return LAUNCH_NO_KICKSTART;
+            return LAUNCH_NO_RTB;
     }
 
     /* Every game ends with the same key: a QuitKey of the catalog's options ("QuitKey=69" or
@@ -125,8 +126,9 @@ static const LaunchMethod *launcher_method(uint8_t code)
 static LaunchResult launcher_next(Launcher *launcher)
 {
     static const char *const results[] = {[LAUNCH_NO_WHDLOAD] = "no WHDLoad",
-        [LAUNCH_NO_KICKSTART] = "no Kickstart file", [LAUNCH_NO_FILES] = "no drawer or slave",
-        [LAUNCH_BAD_RECORD] = "characters for the Shell"};
+        [LAUNCH_NO_KICKSTARTS] = "no THEA1200/Kickstarts on the stick", [LAUNCH_NO_KICKSTART] = "no Kickstart file",
+        [LAUNCH_OTHER_KICKSTART] = "a Kickstart file of another size", [LAUNCH_NO_RTB] = "no .RTB beside the Kickstart",
+        [LAUNCH_NO_FILES] = "no drawer or slave", [LAUNCH_BAD_RECORD] = "characters for the Shell"};
     const Game *game = &launcher->catalog->games[launcher->game];
     LaunchResult first = LAUNCH_CANT_START;
     while (launcher->next < launcher->records) {
@@ -167,7 +169,10 @@ void launcher_open(Launcher *launcher, Catalog *catalog, Library *library, State
     }
     if (!launcher->whdload[0] && file_exists("C:WHDLoad"))
         strcpy(launcher->whdload, "C:WHDLoad");
-    log_add(log, "WHDLoad: %s", launcher->whdload[0] ? launcher->whdload : "none");
+    char folder[256];
+    launcher->device_kickstarts = file_join(folder, sizeof folder, stick, "THEA1200/Kickstarts") && file_exists(folder);
+    log_add(log, "WHDLoad: %s; THEA1200/Kickstarts %s", launcher->whdload[0] ? launcher->whdload : "none",
+        launcher->device_kickstarts ? "found" : "missing");
 }
 
 LaunchResult launcher_play(Launcher *launcher, uint32_t game, uint32_t now)
