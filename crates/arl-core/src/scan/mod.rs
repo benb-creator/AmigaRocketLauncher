@@ -150,20 +150,24 @@ impl Scanner {
         if !gone.is_empty() {
             ctx.send(ScanUpdate::Gone(gone));
         }
-        let total = parts.len() as u64;
+        // Progress counts the files read; a folder read again for a vanished disk counts as one.
+        let files = |prints: &[Fingerprint]| prints.len().max(1) as u64;
+        let total: u64 = parts.iter().map(|(_, prints)| files(prints)).sum();
         let mut batch = Batch {
             ctx,
             found: Vec::new(),
             prints: Vec::new(),
             roms: Vec::new(),
         };
-        for (done, (part, prints)) in (0..).zip(parts) {
+        let mut done = 0;
+        for (part, prints) in parts {
             ctx.checkpoint()?;
             ctx.set_stage(Stage::Reading {
-                done: done as u32,
+                done: done as u32 + 1,
                 total: total as u32,
             });
             ctx.progress(done, Some(total));
+            done += files(&prints);
             let games = match part {
                 Part::Loose(folder) => self.read_loose(folder, &mut batch, ctx)?,
                 Part::Archive(folder, file) => match self.entry(file, true) {

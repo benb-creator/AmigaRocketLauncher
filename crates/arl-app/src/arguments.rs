@@ -22,6 +22,8 @@ pub enum Command {
     List,
     /// A game by id or title.
     Play(String),
+    /// Prepares a stick for the THEA1200: the one at this mount point, else one the user picks.
+    PrepareStick(Option<PathBuf>),
     Help,
     Version,
 }
@@ -39,6 +41,8 @@ pub enum UsageError {
     MissingGame,
     #[error("unexpected argument {0}")]
     Unexpected(String),
+    #[error("--stick goes with prepare-stick")]
+    StickWithoutPrepare,
 }
 
 impl CommandLine {
@@ -52,6 +56,9 @@ Commands:
   scan          scan the sticks and your game folders, then list the sources
   list          list the games: id, title, year
   play <game>   start a game by id or title, without the launcher's screen
+  prepare-stick [--stick <mount point>]
+                prepare a USB stick for the THEA1200: the one at <mount point>,
+                else one you pick from the sticks plugged in
 
 Options:
   --home <dir>  keep settings, data, cache and log in <dir> (also ARL_HOME)
@@ -71,6 +78,7 @@ ARL_INSTALL names the install folder (in development, the repository).
         let mut home = home.filter(|home| !home.is_empty()).map(PathBuf::from);
         let (mut verbose, mut fullscreen) = (false, false);
         let (mut help, mut version) = (false, false);
+        let mut stick = None;
         let mut words = Vec::new();
         let mut arguments = arguments.into_iter();
         while let Some(argument) = arguments.next() {
@@ -80,6 +88,12 @@ ARL_INSTALL names the install folder (in development, the repository).
                 "--home" => {
                     let folder = arguments.next().ok_or(UsageError::MissingValue("--home"))?;
                     home = Some(PathBuf::from(folder));
+                }
+                "--stick" => {
+                    let mount = arguments
+                        .next()
+                        .ok_or(UsageError::MissingValue("--stick"))?;
+                    stick = Some(PathBuf::from(mount));
                 }
                 "-h" | "--help" => help = true,
                 "-V" | "--version" => version = true,
@@ -98,11 +112,15 @@ ARL_INSTALL names the install folder (in development, the repository).
             ["list"] => Command::List,
             ["play", game] => Command::Play(game.to_string()),
             ["play"] => return Err(UsageError::MissingGame),
-            ["scan" | "list" | "play", .., extra] => {
+            ["prepare-stick"] => Command::PrepareStick(stick.take()),
+            ["scan" | "list" | "play" | "prepare-stick", .., extra] => {
                 return Err(UsageError::Unexpected(extra.to_string()));
             }
             [other, ..] => return Err(UsageError::UnknownCommand(other.to_string())),
         };
+        if stick.is_some() && !matches!(command, Command::Help | Command::Version) {
+            return Err(UsageError::StickWithoutPrepare);
+        }
         Ok(CommandLine {
             command,
             home,
@@ -145,6 +163,33 @@ mod tests {
                 fullscreen: false,
             }
         );
+    }
+
+    #[test]
+    fn prepare_stick_with_or_without_its_mount_point() {
+        assert_eq!(
+            parse(&["prepare-stick"]).unwrap().command,
+            Command::PrepareStick(None)
+        );
+        assert_eq!(
+            parse(&["prepare-stick", "--stick", "/media/ben/GAMES-1"])
+                .unwrap()
+                .command,
+            Command::PrepareStick(Some(PathBuf::from("/media/ben/GAMES-1")))
+        );
+        assert_eq!(
+            parse(&["prepare-stick", "--stick"]),
+            Err(UsageError::MissingValue("--stick"))
+        );
+        assert_eq!(
+            parse(&["list", "--stick", "/media/x"]),
+            Err(UsageError::StickWithoutPrepare)
+        );
+        assert_eq!(
+            parse(&["prepare-stick", "GAMES-1"]),
+            Err(UsageError::Unexpected("GAMES-1".into()))
+        );
+        assert!(CommandLine::HELP.contains("prepare-stick [--stick <mount point>]"));
     }
 
     #[test]

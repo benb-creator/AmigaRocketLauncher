@@ -1,9 +1,11 @@
-//! `arl`: the launcher with its UI, and the subcommands `scan`, `list`, `play` without UI.
+//! `arl`: the launcher with its UI, and the subcommands `scan`, `list`, `play`, `prepare-stick`
+//! without UI.
 
 mod arguments;
 mod cli;
 mod device;
 mod logger;
+mod prepare;
 mod script;
 
 use std::env;
@@ -81,6 +83,13 @@ impl Program {
             Command::Scan => (Cli::new(self.app.clone()).scan(), Ending::Quit),
             Command::List => (Cli::new(self.app.clone()).list(), Ending::Quit),
             Command::Play(game) => (Cli::new(self.app.clone()).play(game), Ending::Quit),
+            Command::PrepareStick(stick) => {
+                let cli = Cli::quiet(self.app.clone());
+                (
+                    cli.prepare_stick(stick.as_deref(), &self.environment),
+                    Ending::Quit,
+                )
+            }
             _ => match self.launcher(fullscreen) {
                 Some(ending) => (ExitCode::SUCCESS, ending),
                 None => (ExitCode::FAILURE, Ending::Quit),

@@ -719,7 +719,7 @@ fn a_scan_lists_the_files_then_reads_what_is_new() {
         .position(|stage| matches!(stage, Stage::Listing { .. }));
     let reading = stages
         .iter()
-        .position(|stage| matches!(stage, Stage::Reading { total: 1, .. }));
+        .position(|stage| matches!(stage, Stage::Reading { total: 2, .. }));
     assert!(listing.unwrap() < reading.unwrap(), "{stages:?}");
     let progress = job.progress();
     assert_eq!(progress.total, Some(progress.done));

@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -80,6 +81,45 @@ impl Sources {
     /// nothing on them is read or written. They are not in the library.
     pub fn offered(&self) -> &Rc<ObservableVec<Rc<Source>>> {
         &self.offered
+    }
+
+    /// The plugged-in USB sticks, in use and offered, by their mount points (`ux.md` 2.16).
+    pub fn plugged_in(&self) -> Vec<Rc<Source>> {
+        let mut sticks: Vec<Rc<Source>> = (self.list().snapshot().into_iter())
+            .filter(|source| *source.kind() == SourceKind::Stick)
+            .chain(self.offered.snapshot())
+            .collect();
+        sticks.sort_by_key(|stick| stick.root());
+        sticks
+    }
+
+    /// The stick whose root is `mount`, to prepare it: one in use or offered, else any mounted
+    /// volume there (a card reader, a stick the system does not report as USB), which the user
+    /// named; it is not put among the sources. None when no volume has its root there.
+    pub fn stick_for(&self, mount: &Path) -> Option<Rc<Source>> {
+        let mount = fs::canonicalize(mount).unwrap_or_else(|_| mount.to_path_buf());
+        let same =
+            |root: &Path| fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf()) == mount;
+        if let Some(stick) = (self.plugged_in().into_iter())
+            .find(|stick| stick.root().is_some_and(|root| same(&root)))
+        {
+            return Some(stick);
+        }
+        let volumes = self.ctx.environment.platform.volumes();
+        let volume = volumes.into_iter().find(|volume| same(&volume.mount))?;
+        // Its id as a desktop gives it: derived, nothing is read or written on the volume.
+        let mut sticks = MountedSticks::new();
+        sticks.set_markers(false);
+        let stick = StickVolume {
+            mount: volume.mount,
+            label: volume.label,
+            serial: volume.serial,
+            capacity: volume.capacity,
+            read_only: volume.read_only,
+        };
+        let now = Timestamp(self.ctx.environment.clock.now());
+        let mounted = sticks.add(stick, now).ok()?;
+        Some(Self::stick_source(&mounted.stick, Some(volume.free)))
     }
 
     /// Scans an offered stick, now and whenever it comes again (`chosen_sticks`).
@@ -1688,6 +1728,46 @@ mod tests {
             app.sources().scan_state(&device),
             ScanState::Scanned { games: 2, .. }
         ));
+        app.shutdown();
+    }
+
+    #[test]
+    fn sticks_to_prepare_are_the_plugged_in_ones_or_any_volume_named() {
+        let world = World::new("sources-plugged-in");
+        let card = world.home.path().join("card");
+        fs::create_dir_all(&card).unwrap();
+        let fixed = VolumeInfo {
+            removable: false,
+            ..FakePlatform::stick(&card, "CARD")
+        };
+        let (app, _) = world.desktop(vec![world.volume(), fixed], Script::default());
+        pump_until(&app, || app.startup().get() == Startup::Ready);
+        // The stick is offered, not used; the card reader is no stick.
+        let plugged: Vec<_> = (app.sources().plugged_in().iter())
+            .map(|stick| stick.name().to_string())
+            .collect();
+        assert_eq!(plugged, ["GAMES"]);
+        assert!(
+            app.library()
+                .sources()
+                .snapshot()
+                .iter()
+                .all(|source| *source.kind() != SourceKind::Stick)
+        );
+
+        let offered = app.sources().offered().get(0).unwrap();
+        let named = app.sources().stick_for(&world.stick.join(".")).unwrap();
+        assert!(Rc::ptr_eq(&named, &offered));
+        // Named by the user, the card reader can be prepared too, and stays no source.
+        let card = app.sources().stick_for(&card).unwrap();
+        assert_eq!(&*card.name(), "CARD");
+        assert!(matches!(card.id(), SourceId::Stick(_)));
+        assert_eq!(app.sources().plugged_in().len(), 1);
+        assert!(
+            app.sources()
+                .stick_for(&world.stick.join("Games"))
+                .is_none()
+        );
         app.shutdown();
     }
 }

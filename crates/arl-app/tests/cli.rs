@@ -15,14 +15,18 @@ impl Home {
     }
 
     fn arl(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_arl"))
+        self.command(arguments).output().expect("arl runs")
+    }
+
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_arl"));
+        command
             .arg("--home")
             .arg(&self.0)
             .args(arguments)
             .env_remove("ARL_HOME")
-            .env_remove("ARL_INSTALL")
-            .output()
-            .expect("arl runs")
+            .env_remove("ARL_INSTALL");
+        command
     }
 }
 
@@ -84,4 +88,46 @@ fn a_wrong_command_line_is_a_usage_error() {
     let output = Home::new("usage").arl(&["launch"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(text(&output.stderr).contains("launch"));
+}
+
+#[test]
+fn prepare_stick_without_a_stick_or_with_a_wrong_folder_says_so() {
+    // The folders in ARL_VOLUMES are the plugged-in sticks: none here.
+    let home = Home::new("prepare");
+    let volumes = home.0.join("volumes");
+    fs::create_dir_all(&volumes).unwrap();
+    let output = (home.command(&["prepare-stick"]))
+        .env("ARL_VOLUMES", &volumes)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3), "{}", text(&output.stderr));
+    assert!(text(&output.stderr).contains("--stick <mount point>"));
+
+    let output = (home.command(&["prepare-stick", "--stick", "/nowhere/GAMES-1"]))
+        .env("ARL_VOLUMES", &volumes)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    assert!(text(&output.stderr).contains("/nowhere/GAMES-1"));
+
+    // A stick, but no game folder: nothing to prepare, and no question with --stick.
+    let stick = volumes.join("GAMES-1");
+    fs::create_dir_all(&stick).unwrap();
+    let output = (home.command(&["prepare-stick", "--stick", stick.to_str().unwrap()]))
+        .env("ARL_VOLUMES", &volumes)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(5), "{}", text(&output.stderr));
+    assert!(text(&output.stderr).contains("No game folder"));
+    // Without a terminal to ask, the list is shown and the tool asks for --stick.
+    let output = (home.command(&["prepare-stick"]))
+        .env("ARL_VOLUMES", &volumes)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+    assert!(text(&output.stdout).contains("GAMES-1"));
+    assert!(
+        fs::read_dir(&stick).unwrap().next().is_none(),
+        "nothing written"
+    );
 }

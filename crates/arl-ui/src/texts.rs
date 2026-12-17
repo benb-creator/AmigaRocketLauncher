@@ -887,6 +887,8 @@ words! {
     ReasonTooMany => "Past the 16,000 games a stick holds",
     // The terminal tool `arl prepare-stick` (`ux.md` 2.17).
     UsbSticks => "USB sticks",
+    /// Free space of a stick.
+    SizeFree => "{} free",
     GameFolders => "Game folders",
     WhichStick => "Prepare which stick? Type its number and press Enter (Enter alone quits):",
     TypeNumber => "Type a number from 1 to {}.",

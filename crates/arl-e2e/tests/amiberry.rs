@@ -19,8 +19,7 @@ use arl_core::{
     App, DatabasePlace, Environment, Launch, LaunchCheck, LaunchOutcome, LaunchPhase, Startup,
 };
 use arl_emulator::{
-    Amiberry, Emulator, GameScreen, LaunchMedia, LaunchPlan, RunOutcome, SaveFolders,
-    StartFailure,
+    Amiberry, Emulator, GameScreen, LaunchMedia, LaunchPlan, RunOutcome, SaveFolders, StartFailure,
 };
 use arl_model::{
     AmigaModel, Game, GameId, KickstartVersion, MachineProfile, SourceKind, SourceState, VariantId,
