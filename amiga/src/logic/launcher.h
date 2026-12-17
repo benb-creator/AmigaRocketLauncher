@@ -1,7 +1,8 @@
 /* Starting a game and coming back (thea1200-frontend.md 3.3, 3.4): the game's launch records in
    the order to try, their checks, the command, what a return code means, the next record.
-   LaunchMethod is the table of methods by code: WHDLoad from a drawer on the stick, and WHDLoad
-   from an LhA archive on the stick, which C:LhA unpacks into RAM: first (stick-catalog.md 5).
+   LaunchMethod is the table of methods by code: WHDLoad from a drawer on the stick, WHDLoad from
+   an LhA archive on the stick, which C:LhA unpacks into RAM: first, and ARL's generic slave with
+   the disk images where they are on the stick as WHDLoad's data folder (stick-catalog.md 5).
 
    The UI takes part through the listeners (what: LAUNCH_SHOW, LAUNCH_PROGRESS, LAUNCH_GIVE_BACK,
    LAUNCH_TAKE_BACK; index: the game) and one call per pass of its main loop:

@@ -517,3 +517,34 @@ void test_launcher_shows_how_far_the_archive_is_unpacked(void)
     CHECK(!l->due && l->result == LAUNCH_FINE && s.runner.runs == 3);
     stick_close(&s);
 }
+
+/* ARL's generic slave from ARL/ with the game's disk images where they are (method 3): their
+   folder is WHDLoad's data folder; nothing is unpacked. */
+void test_launcher_starts_disk_images_with_the_generic_slave(void)
+{
+    Stick s;
+    stick_open(&s, "launch-disks");
+    Launcher *l = &s.launcher;
+    Launch *quest = &s.catalog.launches[s.catalog.games[1].launch];
+    quest->method = METHOD_DISKS;
+    quest->drawer = "ARL";
+    quest->slave = "ARLDisk13.slave";
+    quest->options = "NoWriteInfo SplashDelay=0 Custom=\"Quest.m3u\"";
+    quest->archive = "Games/B";
+    put_slave(&s, "ARL/ARLDisk13.slave", 16);
+    put_kickstart(&s, "kick34005.A500", 262144);
+    put_kickstart(&s, "kick34005.A500.RTB", 10);
+    /* Without the folder of the disk images the record is passed over. */
+    CHECK(launcher_play(l, 1, 0) == LAUNCH_NO_FILES);
+    put(s.stick, "Games/B/Quest.m3u", "Quest/Quest (Disk 1 of 2).adf\n", 30, 30);
+    CHECK(stick_play(&s, 1) == LAUNCH_STARTED && l->record == 0);
+    CHECK(s.runner.runs == 1 && !l->unpacking && ends_with(s.script.drawers[0], "/ARL"));
+    const char *arguments = s.script.arguments[0];
+    CHECK(strstr(arguments, "\"ARLDisk13.slave\" NoWriteInfo SplashDelay=0 Custom=\"Quest.m3u\" QuitKey=89 Data=\"")
+        == arguments);
+    CHECK(ends_with(arguments, "/Games/B\""));
+    CHECK(l->result == LAUNCH_FINE);
+    quest->archive = "Games/B;Format";
+    CHECK(launcher_play(l, 1, 0) == LAUNCH_BAD_RECORD);
+    stick_close(&s);
+}

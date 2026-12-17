@@ -65,7 +65,7 @@ static LaunchResult launcher_check_kickstart(const Launcher *launcher, const Lau
 }
 
 /* WHDLoad's arguments: the slave, the catalog's options, then the one quit key and what follows
-   (SavePath for an archive). A QuitKey of the options ("QuitKey=69" or "QuitKey 69") makes room for
+   (SavePath for an archive, Data for disk images). A QuitKey of the options ("QuitKey=69" or "QuitKey 69") makes room for
    it: WHDLoad writes the option over the slave's ws_keyexit and checks the key itself on each
    interrupt (whdload.doc, ws_keyexit). */
 static LaunchResult launcher_set_arguments(Launcher *launcher, const Launch *launch, const char *more)
@@ -103,7 +103,8 @@ static LaunchResult launcher_set_arguments(Launcher *launcher, const Launch *lau
     return LAUNCH_STARTED;
 }
 
-static LaunchResult whdload_prepare(Launcher *launcher, const Launch *launch)
+/* A drawer on the stick; more: what follows the quit key. */
+static LaunchResult whdload_start(Launcher *launcher, const Launch *launch, const char *more)
 {
     if (!launcher->whdload[0])
         return LAUNCH_NO_WHDLOAD;
@@ -114,7 +115,28 @@ static LaunchResult whdload_prepare(Launcher *launcher, const Launch *launch)
         || !file_join(path, sizeof path, launcher->drawer, launch->slave) || !launcher_slave(path))
         return LAUNCH_NO_FILES;
     LaunchResult kickstart = launcher_check_kickstart(launcher, launch);
-    return kickstart == LAUNCH_STARTED ? launcher_set_arguments(launcher, launch, "") : kickstart;
+    return kickstart == LAUNCH_STARTED ? launcher_set_arguments(launcher, launch, more) : kickstart;
+}
+
+static LaunchResult whdload_prepare(Launcher *launcher, const Launch *launch)
+{
+    return whdload_start(launcher, launch, "");
+}
+
+/* ARL's generic slave in its drawer on the stick, with the game's disk images where they are: the
+   record's folder of them is WHDLoad's data folder (stick-catalog.md 5, method 3). */
+static LaunchResult disks_prepare(Launcher *launcher, const Launch *launch)
+{
+    if (!launcher->whdload[0])
+        return LAUNCH_NO_WHDLOAD;
+    if (!launcher_shell_safe(launch->archive, "\"*`;<>|"))
+        return LAUNCH_BAD_RECORD;
+    char path[256], data[256], more[300];
+    if (!launch->archive[0] || !file_join(path, sizeof path, launcher->stick, launch->archive) || !file_exists(path)
+        || !file_join(data, sizeof data, launcher->root, launch->archive))
+        return LAUNCH_NO_FILES;
+    snprintf(more, sizeof more, " Data=\"%s\"", data);
+    return whdload_start(launcher, launch, more);
 }
 
 /* An archive: the same checks where they can be made before unpacking (the slave is checked
@@ -168,6 +190,7 @@ static LaunchResult whdload_meaning(int32_t code)
 static const LaunchMethod methods[] = {
     {METHOD_WHDLOAD, whdload_prepare, whdload_meaning},
     {METHOD_ARCHIVE, archive_prepare, whdload_meaning},
+    {METHOD_DISKS, disks_prepare, whdload_meaning},
 };
 
 /* The method of code; NULL for one this front end does not know, whose records are skipped. */
