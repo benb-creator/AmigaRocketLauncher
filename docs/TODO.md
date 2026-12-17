@@ -12,6 +12,12 @@ A command the user can run in a terminal, e.g. `arl prepare-stick [--stick <moun
 - It uses the library, game folders and ROM folder the user chose in ARL's settings.
 - It shows the same stick state, scan state and real progress as the GUI (see item 2: percentage, current step, time elapsed and time left).
 
+**One stick for both (user's question, 2026-12-17).** Prepare a stick for ARL on the THEA1200 and for the THEA1200 Carousel at the same time, by default, in the GUI and the terminal tool. Workbench mode then starts ARL; Carousel mode shows the same games in the device's own menu, including ADF games that ARL can't start yet. To check first:
+
+- Layout: the Carousel reads `Games/`, `Programs/` and `Demos/` (older firmware only these) and loads WHDLoad games only as `.lha`. ARL's unpacked WHDLoad drawers must not land there; move them under `ARL/` (e.g. `ARL/Games/`). Whether the Carousel ignores or lists the extra `ARL/` folder at the stick's root is not verified.
+- Space: a WHDLoad game would be on the stick twice (`.lha` for the Carousel, a drawer for ARL). Alternative: ARL starts from the `.lha` by unpacking it to RAM: first; measure whether that stays within the 1 s start budget on a 68020.
+- Both write their own catalog; a second preparation must update both without touching saves.
+
 ## 2. Preparing a stick for the THEA1200 must be easy to find in the UI
 
 The user could not find how to prepare a stick. "Prepare stick for THEA1200…" shows in the Menu only after the stick was picked as a game source. On a desktop, the only way to pick it is a short-lived toast ("<stick> is left untouched · Look for games on <stick>"), which works with the mouse only (`crates/arl-ui/src/screen/panels/menu.rs`, the `Word::PrepareStick` row).
