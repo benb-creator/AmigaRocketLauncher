@@ -277,3 +277,89 @@ fn an_install_is_filled_with_disk_images_or_their_files() {
         Err(FillObstacle::RawDic)
     ));
 }
+
+/// Fetches into `folder` on a job, as the look at a stick does; gives the number of installs.
+fn fetch(ctx: &crate::Context, folder: &Path, now: i64) -> usize {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::time::{Duration, Instant};
+
+    use crate::{JobEnd, JobSpec, Lane, Task};
+
+    struct Fetch(PathBuf, i64);
+    impl Task for Fetch {
+        type Update = ();
+        type Done = usize;
+        fn run(self: Box<Self>, ctx: &TaskContext<()>) -> usize {
+            WhdInstalls::fetch(&self.0, ctx, self.1).installs.len()
+        }
+    }
+    let found = Rc::new(Cell::new(None));
+    let spec = JobSpec::internal(Lane::Net("archive.whdload.de".into()));
+    ctx.jobs
+        .start(spec, Fetch(folder.to_path_buf(), now), |()| {}, {
+            let found = found.clone();
+            move |end| {
+                if let JobEnd::Done(count) = end {
+                    found.set(Some(count));
+                }
+            }
+        });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while found.get().is_none() {
+        assert!(Instant::now() < deadline, "timed out");
+        ctx.jobs.wait(Some(Duration::from_millis(10)));
+        ctx.jobs.pump(Duration::from_secs(1));
+    }
+    found.get().unwrap()
+}
+
+#[test]
+fn the_archives_are_fetched_at_most_weekly_and_only_when_changed() {
+    const DAY: i64 = 86_400;
+    let home = TestHome::new("whd-installs-fetch");
+    let ctx = crate::Context::new(crate::Environment::for_tests(home.path()));
+    // The recorded site: refs.txt and one bulk archive, the others missing.
+    let source = home.path().join("source");
+    add_bulk(&source);
+    let http = home.path().join("http");
+    fs::create_dir_all(&http).unwrap();
+    let record = |name: &str, etag: &str, body: &[u8]| {
+        let mut answer = format!("HTTP/1.1 200 OK\nETag: \"{etag}\"\n\n").into_bytes();
+        answer.extend_from_slice(body);
+        fs::write(http.join(name), answer).unwrap();
+    };
+    let bulk = fs::read(source.join("WHDIGamesG-I.lzh")).unwrap();
+    record("bulk", "v1", &bulk);
+    record("refs", "r1", &fs::read(source.join("refs.txt")).unwrap());
+    let answers = "https://www.whdload.de/db/refs.txt refs\n\
+        http://archive.whdload.de/WHDIGamesG-I.lzh bulk\n";
+    fs::write(http.join("answers.txt"), answers).unwrap();
+
+    let folder = WhdInstalls::cache_folder(&ctx.environment.paths.cache);
+    let now = 1_800_000_000;
+    assert_eq!(fetch(&ctx, &folder, now), 4);
+    assert_eq!(fs::read(folder.join("WHDIGamesG-I.lzh")).unwrap(), bulk);
+    let state = fs::read_to_string(folder.join("fetched.txt")).unwrap();
+    assert!(state.contains(&format!("WHDIGamesG-I.lzh\t{now}\t\"v1\"")));
+
+    // Within a week nothing is asked for, also without the network.
+    fs::write(http.join("answers.txt"), "").unwrap();
+    assert_eq!(fetch(&ctx, &folder, now + 6 * DAY), 4);
+
+    // After a week: unchanged on the site (304), so only the time of the check moves.
+    fs::write(http.join("answers.txt"), answers).unwrap();
+    let later = now + 8 * DAY;
+    assert_eq!(fetch(&ctx, &folder, later), 4);
+    let state = fs::read_to_string(folder.join("fetched.txt")).unwrap();
+    assert!(state.contains(&format!("WHDIGamesG-I.lzh\t{later}\t\"v1\"")));
+
+    // Changed on the site: fetched again, and indexed again.
+    let changed = LhaBuilder::new()
+        .add_file("Gods.lha", b"not an install")
+        .build();
+    record("bulk", "v2", &changed);
+    let latest = later + 8 * DAY;
+    assert_eq!(fetch(&ctx, &folder, latest), 1);
+    assert_eq!(fs::read(folder.join("WHDIGamesG-I.lzh")).unwrap(), changed);
+}
