@@ -3,6 +3,7 @@
 
 pub mod adf;
 pub mod adz;
+pub mod amiga_disk;
 pub mod bytes;
 pub mod container;
 pub mod cue;

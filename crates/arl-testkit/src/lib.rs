@@ -2,6 +2,7 @@
 
 pub mod adf;
 pub mod dms;
+pub mod hard_disk;
 pub mod iso;
 pub mod lha;
 pub mod rom;
@@ -16,6 +17,7 @@ mod util;
 
 pub use adf::AdfBuilder;
 pub use dms::DmsBuilder;
+pub use hard_disk::{HardDiskBuilder, RdbPart};
 pub use iso::IsoBuilder;
 pub use lha::{Lh5Sample, LhaBuilder};
 pub use rom::{RomBuilder, RomKey};
