@@ -1,7 +1,8 @@
 /* The page of one game (thea1200-frontend.md 1.1, 1.2, 3.5; ux.md 2.5): the Back button and the
    path it leads to, cover, title, fact line, chips, description with its credit, Play and
-   Favourite, the key line or the note of a game that does not return, the source line, and why
-   the last start failed. App pushes it over the Library (app_show_details); Back pops it. */
+   Favourite; directly below them why the last start failed, then the key line or the note of a
+   game that does not return, and the source line. App pushes it over the Library
+   (app_show_details); Back pops it. */
 #ifndef ARL_UI_SCREEN_DETAILS_H
 #define ARL_UI_SCREEN_DETAILS_H
 
@@ -27,7 +28,7 @@ typedef struct {
     char chips[DETAILS_CHIPS][24];
     uint8_t chip_count;
     bool stays;      /* its game does not return: the note of stick-catalog.md 5 takes the key line's place */
-    int16_t facts_y, chips_y, credit_y, keys_y, source_y, failure_y;
+    int16_t facts_y, chips_y, credit_y, below_y; /* below_y: the first line under the buttons */
 } DetailsScreen;
 
 struct App;
@@ -40,8 +41,9 @@ void details_show(DetailsScreen *details, struct App *app, uint32_t game);
 void details_give_back(DetailsScreen *details, Mem *mem);
 /* After a game: the cover again, the start's result, the focus on Play (3.3 step 7). */
 void details_take_back(DetailsScreen *details, struct App *app);
-/* What a start that did not happen or failed gives, for the failure line. */
-void details_set_result(DetailsScreen *details, struct App *app, LaunchResult result, int32_t code);
+/* What a start that did not happen or failed gives, for the failure line: WHDLoad's code and the
+   AmigaDOS error its message named (0 for none). */
+void details_set_result(DetailsScreen *details, struct App *app, LaunchResult result, int32_t code, uint16_t error);
 void details_close(DetailsScreen *details, Mem *mem);
 
 #endif

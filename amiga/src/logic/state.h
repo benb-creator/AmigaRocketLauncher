@@ -9,6 +9,9 @@
 enum { SCREEN_LIBRARY, SCREEN_DETAILS };
 enum { STATE_FAVOURITE_CHANGED = 1, STATE_FAVOURITE = 2 };
 enum { STATE_NO_LAUNCH = 255 };
+/* The result of a start that WHDLoad ended with code 0 too early to have run the game
+   (stick-catalog.md 8); WHDLoad itself never returns 1. */
+enum { STATE_AT_ONCE = 1 };
 
 /* Where the user was. */
 typedef struct {
@@ -26,8 +29,9 @@ typedef struct {
     uint32_t last_start; /* number of its last start, 0 when never started here */
     uint16_t starts;
     uint8_t flags;       /* STATE_FAVOURITE_CHANGED, STATE_FAVOURITE */
-    uint8_t result;      /* of the last start: 0 fine, else WHDLoad's return code, 255 for more */
+    uint8_t result;      /* of the last start: 0 fine, STATE_AT_ONCE, else WHDLoad's return code, 255 for more */
     uint8_t launch;      /* its launch record that started last, from 0; STATE_NO_LAUNCH for none */
+    uint16_t error;      /* the AmigaDOS error WHDLoad named for the last start, 0 for none (state 1.1) */
 } StateGame;
 
 typedef struct {
@@ -54,8 +58,9 @@ StateGame state_game(const State *state, uint32_t id);
 bool state_set_favourite(State *state, uint32_t id, bool favourite);
 /* Counts a start of launch record launch: the next start number, result fine until set. */
 bool state_add_start(State *state, uint32_t id, uint8_t launch);
-/* The result of the last start, which ran launch record launch: WHDLoad's return code. */
-bool state_set_result(State *state, uint32_t id, uint8_t launch, int32_t code);
+/* The result of the last start, which ran launch record launch: WHDLoad's return code or
+   STATE_AT_ONCE, and the AmigaDOS error its message named (0 for none). */
+bool state_set_result(State *state, uint32_t id, uint8_t launch, int32_t code, uint16_t error);
 void state_set_session(State *state, const Session *session);
 
 #endif

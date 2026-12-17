@@ -8,7 +8,9 @@ enum { RUN_NOTED = 4, RUN_FAILS = -1 };
 
 struct RunScript {
     int32_t codes[RUN_NOTED]; /* of runs 1 to 4, in turn; RUN_FAILS: it could not run; 0 after */
-    char drawers[RUN_NOTED][256], programs[RUN_NOTED][256], arguments[RUN_NOTED][512];
+    uint32_t took[RUN_NOTED]; /* how long each ran in ms; 0: a minute, as a game that was played */
+    const char *said[RUN_NOTED]; /* what each wrote to its output file; NULL: nothing, and no file */
+    char drawers[RUN_NOTED][256], programs[RUN_NOTED][256], arguments[RUN_NOTED][512], outputs[RUN_NOTED][256];
 };
 
 #endif

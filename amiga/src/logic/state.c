@@ -73,7 +73,7 @@ static bool state_parse(State *state, const uint8_t *data, uint32_t size)
         const uint8_t *r = data + games_at + i * game_size;
         /* Id 0 is "no game" in the session; such a record could never be found. */
         if (be32(r) != 0)
-            games[kept++] = (StateGame){be32(r), be32(r + 4), be16(r + 8), r[10] & 3, r[11], r[12]};
+            games[kept++] = (StateGame){be32(r), be32(r + 4), be16(r + 8), r[10] & 3, r[11], r[12], be16(r + 13)};
     }
     qsort(games, kept, sizeof *games, state_game_order);
     state->count = 0;
@@ -133,6 +133,7 @@ bool state_save(State *state)
         memset(data, 0, size);
         memcpy(data, "ARLS", 4);
         set_be16(data + 4, 1);
+        set_be16(data + 6, 1);
         set_be32(data + 8, size);
         set_be32(data + 16, state->created);
         set_be32(data + 20, state->last_start);
@@ -156,6 +157,7 @@ bool state_save(State *state)
             r[10] = game->flags;
             r[11] = game->result;
             r[12] = game->launch;
+            set_be16(r + 13, game->error);
         }
         uint32_t sum = 0;
         for (uint32_t i = 16; i < size; i++)
@@ -193,15 +195,17 @@ bool state_add_start(State *state, uint32_t id, uint8_t launch)
     if (game->starts < UINT16_MAX)
         game->starts++;
     game->result = 0;
+    game->error = 0;
     game->launch = launch;
     return true;
 }
 
-bool state_set_result(State *state, uint32_t id, uint8_t launch, int32_t code)
+bool state_set_result(State *state, uint32_t id, uint8_t launch, int32_t code, uint16_t error)
 {
     StateGame *game = state_record(state, id);
     if (game) {
         game->result = code >= 0 && code < 255 ? (uint8_t)code : 255;
+        game->error = error;
         game->launch = launch;
     }
     return game != NULL;

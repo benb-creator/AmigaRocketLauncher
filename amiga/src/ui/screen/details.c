@@ -190,11 +190,9 @@ static void details_layout(DetailsScreen *details, const Fonts *fonts, const Gam
     y += 6 * fonts->body.line + 4 + fonts->meta.line + 16;
     buttons_place(&details->buttons, COLUMN_X, y);
     y += BUTTON_HEIGHT + 12;
-    details->keys_y = (int16_t)y;
+    details->below_y = (int16_t)y;
     text_set(&details->note, &fonts->meta, game->reason, rect_make(COLUMN_X, y, COLUMN_W, 2 * fonts->meta.line),
         details->note_lines, 2);
-    details->source_y = (int16_t)(y + fonts->meta.line);
-    details->failure_y = (int16_t)(details->source_y + fonts->meta.line + 8);
 }
 
 /* The description with the ring of its focus around it. */
@@ -228,7 +226,7 @@ static void details_choose(DetailsScreen *details, App *app, int button)
     }
     LaunchResult result = launcher_play(&app->launcher, details->game, app->input.now);
     if (result != LAUNCH_STARTED)
-        details_set_result(details, app, result, 0);
+        details_set_result(details, app, result, 0, 0);
 }
 
 static void details_read(DetailsScreen *details, App *app)
@@ -349,23 +347,24 @@ static void details_draw(Screen *screen, Ui *ui)
         canvas_mask(canvas, &fonts->icons19, ICON_STAR_FILL, r.x + 21, icon_y, COLOUR_ACCENT, 0);
     }
 
-    int icon_x = COLUMN_X + fonts->icons19.glyphs[ICON_WARNING].advance + 8;
+    /* Directly below Play what the user must know before starting it (user, 2026-12-17): why the
+       last start failed, then the way out of the game or the note that there is none. */
+    int icon_x = COLUMN_X + fonts->icons19.glyphs[ICON_WARNING].advance + 8, y = details->below_y;
+    if (details->failure[0]) {
+        canvas_mask(canvas, &fonts->icons19, ICON_ERROR, COLUMN_X, y + (fonts->label.line - fonts->icons19.line) / 2,
+            COLOUR_ERROR, 0);
+        canvas_text_fit(canvas, &fonts->label, icon_x, y, details->failure, COLUMN_X + COLUMN_W - icon_x, COLOUR_ERROR);
+        y += fonts->label.line + 4;
+    }
     if (game->launches == 0)
         text_draw(&details->note, ui, COLOUR_TEXT_DIM);
     else if (details->stays) {
-        canvas_mask(canvas, &fonts->icons19, ICON_WARNING, COLUMN_X, details->keys_y + (fonts->meta.line - fonts->icons19.line) / 2,
+        canvas_mask(canvas, &fonts->icons19, ICON_WARNING, COLUMN_X, y + (fonts->meta.line - fonts->icons19.line) / 2,
             COLOUR_ACCENT, 0);
-        canvas_text_fit(canvas, &fonts->meta, icon_x, details->keys_y, LAUNCH_NOTE, COLUMN_X + COLUMN_W - icon_x,
-            COLOUR_TEXT);
+        canvas_text_fit(canvas, &fonts->meta, icon_x, y, LAUNCH_NOTE, COLUMN_X + COLUMN_W - icon_x, COLOUR_TEXT);
     } else
-        canvas_text_fit(canvas, &fonts->meta, COLUMN_X, details->keys_y, details->keys, COLUMN_W, COLOUR_TEXT_DIM);
-    canvas_text_fit(canvas, &fonts->meta, COLUMN_X, details->source_y, details->source, COLUMN_W, COLOUR_TEXT_DIM);
-    if (details->failure[0]) {
-        canvas_mask(canvas, &fonts->icons19, ICON_ERROR, COLUMN_X,
-            details->failure_y + (fonts->label.line - fonts->icons19.line) / 2, COLOUR_ERROR, 0);
-        canvas_text_fit(canvas, &fonts->label, icon_x, details->failure_y, details->failure,
-            COLUMN_X + COLUMN_W - icon_x, COLOUR_ERROR);
-    }
+        canvas_text_fit(canvas, &fonts->meta, COLUMN_X, y, details->keys, COLUMN_W, COLOUR_TEXT_DIM);
+    canvas_text_fit(canvas, &fonts->meta, COLUMN_X, y + fonts->meta.line, details->source, COLUMN_W, COLOUR_TEXT_DIM);
 }
 
 static uint32_t details_hints(Screen *screen, Hint *hints)
@@ -420,8 +419,8 @@ void details_show(DetailsScreen *details, App *app, uint32_t game)
     details->buttons.focus = record->launches ? BUTTON_PLAY : BUTTON_FAVOURITE;
     details->buttons.active = true;
     details->focus = FOCUS_BUTTONS;
-    details_set_result(details, app, launcher_last_result(&app->launcher, game),
-        state_game(&app->state, record->id).result);
+    StateGame last = state_game(&app->state, record->id);
+    details_set_result(details, app, launcher_last_result(&app->launcher, game), last.result, last.error);
 }
 
 void details_give_back(DetailsScreen *details, Mem *mem)
@@ -436,13 +435,30 @@ void details_take_back(DetailsScreen *details, App *app)
     details_set_record(details, app);
     details->buttons.focus = BUTTON_PLAY;
     details_set_focus(details, app_ui(app), FOCUS_BUTTONS);
-    details_set_result(details, app, app->launcher.result, app->launcher.code);
+    details_set_result(details, app, app->launcher.result, app->launcher.code, app->launcher.error);
 }
 
-void details_set_result(DetailsScreen *details, App *app, LaunchResult result, int32_t code)
+void details_set_result(DetailsScreen *details, App *app, LaunchResult result, int32_t code, uint16_t error)
 {
     static const DialogText no_whdload = {"WHDLoad is not on this stick",
         "Prepare the stick again with ARL on a PC that is online.", NULL, {"OK"}, 1, 0, 0};
+    /* WHDLoad's codes above 100: 100 + the reason its install stopped with (TDREASON_ in whdload.i
+       of WHDLoad's developer package; https://www.whdload.de/docs/en/opt.html). */
+    static const char *const reasons[] = {[1] = "a file of the game could not be read",
+        [2] = "a file of the game could not be written", [5] = "its install stopped it on an error",
+        [6] = "a folder of the game could not be read", [7] = "a disk image of the game could not be read",
+        [8] = "a disk of the game could not be read", [10] = "the Kickstart emulation of its install failed",
+        [11] = "it needs a 68020", [12] = "it needs the AGA chip set", [13] = "it needs an NTSC screen",
+        [14] = "it needs a PAL screen", [15] = "its install needs a registered WHDLoad",
+        [27] = "a file of the game could not be deleted", [43] = "its install stopped it with a message of its own"};
+    /* AmigaDOS errors a game's files may meet (dos/dos.h). */
+    static const struct {
+        uint16_t error;
+        const char *text;
+    } errors[] = {{103, "not enough memory"}, {202, "in use"}, {203, "already exists"}, {204, "folder not found"},
+        {205, "not found"}, {210, "invalid name"}, {218, "not mounted"}, {219, "seek error"}, {221, "disk full"},
+        {222, "protected from deletion"}, {223, "write-protected"}, {224, "read-protected"}, {225, "not a DOS disk"},
+        {226, "no disk"}};
     static const char prefix[] = "Did not start: ";
     const Launch *missing = app->launcher.missing;
     char *failure = details->failure;
@@ -455,9 +471,25 @@ void details_set_result(DetailsScreen *details, App *app, LaunchResult result, i
     case LAUNCH_NO_MEMORY:
         snprintf(failure, size, "%snot enough memory", prefix);
         break;
-    case LAUNCH_ERROR:
-        snprintf(failure, size, "%sWHDLoad reported error %ld", prefix, (long)code);
+    case LAUNCH_AT_ONCE:
+        snprintf(failure, size, "%sWHDLoad came back at once, without an error", prefix);
         break;
+    case LAUNCH_ERROR: {
+        uint32_t reason = code > 100 ? (uint32_t)code - 100 : 0;
+        if (reason < sizeof reasons / sizeof reasons[0] && reasons[reason])
+            snprintf(failure, size, "%s%s", prefix, reasons[reason]);
+        else if (code == 10)
+            snprintf(failure, size, "%sWHDLoad stopped before the game ran", prefix);
+        else
+            snprintf(failure, size, "%sWHDLoad reported error %ld", prefix, (long)code);
+        if (!error)
+            break;
+        const char *text = "";
+        for (size_t i = 0; i < sizeof errors / sizeof errors[0]; i++)
+            text = errors[i].error == error ? errors[i].text : text;
+        add(failure, size, " (AmigaDOS error %u%s%s)", error, text[0] ? ": " : "", text);
+        break;
+    }
     case LAUNCH_CANT_START:
         snprintf(failure, size, "%sit needs a newer ARL on the stick", prefix);
         break;
@@ -487,8 +519,10 @@ void details_set_result(DetailsScreen *details, App *app, LaunchResult result, i
     case LAUNCH_FINE:
         break;
     }
+    /* The lines below the buttons move with the failure line. */
     Ui *ui = app_ui(app);
-    canvas_change(ui->canvas, rect_make(COLUMN_X, details->failure_y, COLUMN_W, ui->fonts->label.line));
+    canvas_change(ui->canvas, rect_make(COLUMN_X, details->below_y, COLUMN_W, ui->fonts->label.line + 4
+        + 2 * ui->fonts->meta.line));
 }
 
 void details_close(DetailsScreen *details, Mem *mem)

@@ -295,7 +295,7 @@ The front end writes the whole file as `state.new`, deletes `state.dat` and rena
 |---|---|---|
 | 0 | 4 | magic `ARLS` |
 | 4 | 2 | major version = 1 |
-| 6 | 2 | minor version = 0 |
+| 6 | 2 | minor version = 1 (0 before 2026-12-17) |
 | 8 | 4 | size of the file |
 | 12 | 4 | checksum: sum of all bytes from offset 16, modulo 2³² |
 | 16 | 4 | `created` of the catalog it was written with |
@@ -324,9 +324,10 @@ Game records, one per game the user started or changed, in any order:
 | 4 | 4 | number of its last start, 0 when never started here |
 | 8 | 2 | times started here |
 | 10 | 1 | flags: bit 0 favourite changed here, bit 1 favourite |
-| 11 | 1 | result of the last start: 0 fine, else WHDLoad's return code (255 for more) |
+| 11 | 1 | result of the last start: 0 fine, else WHDLoad's return code (255 for more). 1 (minor 1): WHDLoad returned 0 within 1.5 s of its start, too early for the game to have run, so a start that failed; WHDLoad itself never returns 1 |
 | 12 | 1 | which of its launch records started last, counted from 0; 255 for none |
-| 13 | 3 | reserved, 0 |
+| 13 | 2 | the AmigaDOS error WHDLoad's message named for the last start, e.g. 205; 0 for none or not known (minor 1) |
+| 15 | 1 | reserved, 0 |
 
 Starts are counted, not dated: the device's clock is not known to be right.
 

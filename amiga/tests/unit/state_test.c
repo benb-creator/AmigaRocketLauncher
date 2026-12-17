@@ -98,8 +98,8 @@ void test_state_round_trip(void)
         CHECK(state_add_start(&state, (i * 7919) % 1000 + 1, (uint8_t)(i % 3)));
     CHECK(state_set_favourite(&state, 5000, true));
     CHECK(state_set_favourite(&state, 8, false));
-    CHECK(state_set_result(&state, 8, 1, 109));
-    CHECK(state_set_result(&state, 9, 0, 300));
+    CHECK(state_set_result(&state, 8, 1, 101, 205));
+    CHECK(state_set_result(&state, 9, 0, 300, 0));
     Session session = {6, 12, NONE16, 103, 1, SCREEN_DETAILS};
     state_set_session(&state, &session);
     CHECK(state_save(&state));
@@ -116,7 +116,7 @@ void test_state_round_trip(void)
     CHECK(state.session.screen == SCREEN_DETAILS && state.session.focused_game == 103);
     CHECK(state_game(&state, 5000).flags == (STATE_FAVOURITE_CHANGED | STATE_FAVOURITE));
     StateGame eight = state_game(&state, 8);
-    CHECK(eight.flags == STATE_FAVOURITE_CHANGED && eight.result == 109 && eight.launch == 1);
+    CHECK(eight.flags == STATE_FAVOURITE_CHANGED && eight.result == 101 && eight.launch == 1 && eight.error == 205);
     CHECK(state_game(&state, 9).result == 255);
     StateGame first = state_game(&state, 1);
     CHECK(first.last_start == 1 && first.starts == 1 && first.launch == 0);

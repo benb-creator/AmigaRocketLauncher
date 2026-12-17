@@ -10,11 +10,14 @@ struct RunScript;
 typedef struct {
     uint32_t runs;
     int32_t error;             /* why the last run could not run: AmigaDOS's IoErr */
+    uint32_t took;             /* milliseconds the last run took */
     struct RunScript *script;  /* host/run_fake.c only: what it answers and notes; NULL: every run returns 0 */
 } Runner;
 
-/* Runs program with arguments, with drawer as current directory and input and output to NIL:,
-   and waits; false when it could not be run, else its return code is in code. */
-bool runner_run(Runner *runner, const char *drawer, const char *program, const char *arguments, int32_t *code);
+/* Runs program with arguments, with drawer as current directory, input from NIL: and output into
+   a new file output (NIL: when that can't be made), and waits; false when it could not be run,
+   else its return code is in code. */
+bool runner_run(Runner *runner, const char *drawer, const char *program, const char *arguments, const char *output,
+    int32_t *code);
 
 #endif

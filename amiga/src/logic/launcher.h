@@ -27,6 +27,8 @@ typedef enum {
     LAUNCH_WRONG_VERSION, /* not a release its WHDLoad install supports, and no further record */
     LAUNCH_NO_MEMORY,     /* WHDLoad found too little memory; no further record is tried */
     LAUNCH_ERROR,         /* WHDLoad reported error launcher->code, and no further record */
+    LAUNCH_AT_ONCE,       /* WHDLoad ended with code 0 within LAUNCH_AT_ONCE_MS, too early for the game to
+                             have run, and no further record */
     LAUNCH_NOT_RUN,       /* WHDLoad could not be started */
     LAUNCH_NO_WHDLOAD,    /* WHDLoad is not on the stick */
     LAUNCH_CANT_START,    /* no launch record of a method this front end knows: the catalog's reason */
@@ -41,6 +43,10 @@ typedef enum {
    to every start in place of the slave's own key, and its name on Details and the launch screen. */
 enum { LAUNCH_QUIT_KEY = 0x59 };
 #define LAUNCH_QUIT_NAME "F10"
+
+/* A return with code 0 sooner than this after WHDLoad started is a start that failed (user,
+   2026-12-17: Cannon Soccer and Chrome came back after 795 and 697 ms on the device). */
+enum { LAUNCH_AT_ONCE_MS = 1500 };
 
 /* The listeners' what. */
 enum { LAUNCH_SHOW, LAUNCH_GIVE_BACK, LAUNCH_TAKE_BACK };
@@ -65,6 +71,9 @@ typedef struct {
     char drawer[256], arguments[512];
     LaunchResult result;  /* of the last start, when LAUNCH_TAKE_BACK is heard */
     int32_t code;         /* WHDLoad's return code */
+    char output[128];     /* the file WHDLoad's output goes to: T:arl-whdload.txt */
+    char said[120];       /* the last line WHDLoad wrote there, "" for none */
+    uint16_t error;       /* the AmigaDOS error that line names ("DOS-Error #219"), 0 for none */
     const Launch *missing; /* LAUNCH_NO_KICKSTART: the record without its Kickstart file */
     uint32_t played, started, returned; /* clock_ms at Play, at WHDLoad's start, at its return */
 } Launcher;

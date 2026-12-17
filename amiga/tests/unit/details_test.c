@@ -296,6 +296,35 @@ void test_details_failed_starts(void)
     run_close(&run);
 }
 
+void test_details_say_why_whdload_came_back(void)
+{
+    Run run;
+    stick_make(&run, "details-why", true);
+    run_open(&run);
+    App *app = run.app;
+    snprintf(app->launcher.output, sizeof app->launcher.output, "%.100s/whdload.txt", run.stick);
+    /* Das Boot on the device: 101, a file that could not be read; the error number when WHDLoad wrote it. */
+    run.runs.codes[0] = 101;
+    run.runs.said[0] = "DOS-Error #205 (object not found)\n";
+    run.runs.took[1] = 700;
+    app_show_details(app, 0);
+    press(&run, RETURN, 0, 0);
+    run_for(&run, 600);
+    const char *failure = app->details.failure;
+    CHECK(strstr(failure, "could not be read") != NULL && strstr(failure, "205") != NULL);
+    /* Directly below Play, the key line under it. */
+    CHECK(app->details.below_y > app->details.buttons.bounds[0].y);
+    /* From the state when Details opens again. */
+    press(&run, ESC, 0, 0);
+    app_show_details(app, 0);
+    CHECK(strstr(failure, "could not be read") != NULL && strstr(failure, "205") != NULL);
+    /* Cannon Soccer and Chrome on the device: back with 0 at once. */
+    press(&run, RETURN, 0, 0);
+    run_for(&run, 600);
+    CHECK(strstr(app->details.failure, "at once") != NULL);
+    run_close(&run);
+}
+
 void test_details_without_whdload(void)
 {
     Run run;

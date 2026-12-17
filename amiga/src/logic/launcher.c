@@ -1,6 +1,5 @@
 #include "logic/launcher.h"
 
-#include "base/be.h"
 #include "base/clock.h"
 #include "base/file.h"
 
@@ -158,6 +157,7 @@ void launcher_open(Launcher *launcher, Catalog *catalog, Library *library, State
     launcher->log = log;
     snprintf(launcher->stick, sizeof launcher->stick, "%s", stick);
     snprintf(launcher->kickstarts, sizeof launcher->kickstarts, "%s", kickstarts);
+    strcpy(launcher->output, "T:arl-whdload.txt");
     /* ARL's own copy, else that of RGL's package, else the system's (3.3). */
     static const char *const places[] = {"ARL/WHDLoad", "THEA1200/whdboot/WHDLoad"};
     for (size_t i = 0; i < sizeof places / sizeof places[0]; i++) {
@@ -223,22 +223,57 @@ void launcher_tick(Launcher *launcher, uint32_t now)
     log_add(launcher->log, "WHDLoad starts %lu ms after Play", (unsigned long)(launcher->started - launcher->played));
     for (;;) {
         const Launch *launch = launcher_launch(launcher);
-        uint32_t start = clock_ms();
-        if (!runner_run(launcher->runner, launcher->drawer, launcher->program, launcher->arguments, &launcher->code)) {
+        Runner *runner = launcher->runner;
+        if (!runner_run(runner, launcher->drawer, launcher->program, launcher->arguments, launcher->output,
+                &launcher->code)) {
             launcher->result = LAUNCH_NOT_RUN;
-            log_add(launcher->log, "WHDLoad could not be started: error %ld", (long)launcher->runner->error);
+            log_add(launcher->log, "WHDLoad could not be started: error %ld", (long)runner->error);
             break;
         }
         launcher->result = launcher_method(launch->method)->meaning(launcher->code);
-        state_set_result(launcher->state, game->id, launcher->record, launcher->code);
-        log_add(launcher->log, "start %d returned %ld after %lu ms", launcher->record + 1, (long)launcher->code,
-            (unsigned long)(clock_ms() - start));
-        if (launcher->result != LAUNCH_WRONG_VERSION && launcher->result != LAUNCH_ERROR)
+        bool early = launcher->code == 0 && runner->took < LAUNCH_AT_ONCE_MS;
+        if (early)
+            launcher->result = LAUNCH_AT_ONCE;
+        /* WHDLoad's message, when it wrote one: its last line, and the AmigaDOS error it names, as
+           in "DOS-Error #219 (seek failure)" (thea1200-route-b.md 2). Its requesters write nothing. */
+        char *said = launcher->said;
+        said[0] = 0;
+        launcher->error = 0;
+        File file;
+        if (file_open(&file, launcher->output)) {
+            char text[256];
+            uint32_t size = file.size < sizeof text ? file.size : sizeof text;
+            if (!file_read(&file, file.size - size, text, size))
+                size = 0;
+            file_close(&file);
+            while (size > 0 && (uint8_t)text[size - 1] <= ' ')
+                size--;
+            uint32_t start = size;
+            while (start > 0 && text[start - 1] != '\n')
+                start--;
+            uint32_t length = 0;
+            for (uint32_t i = start; i < size && length + 1 < sizeof launcher->said; i++) {
+                uint8_t c = (uint8_t)text[i];
+                said[length++] = (c >= 32 && c < 127) || c >= 160 ? (char)c : ' ';
+            }
+            said[length] = 0;
+            const char *hash = strchr(said, '#');
+            for (const char *digit = hash ? hash + 1 : ""; isdigit((unsigned char)*digit) && launcher->error < 6553;
+                 digit++)
+                launcher->error = (uint16_t)(launcher->error * 10 + (*digit - '0'));
+        }
+        state_set_result(launcher->state, game->id, launcher->record, early ? STATE_AT_ONCE : launcher->code,
+            launcher->error);
+        log_add(launcher->log, "start %d returned %ld after %lu ms%s%s%s", launcher->record + 1, (long)launcher->code,
+            (unsigned long)runner->took, early ? ", too early: it did not start" : "", said[0] ? "; WHDLoad: " : "",
+            said);
+        if (launcher->result != LAUNCH_WRONG_VERSION && launcher->result != LAUNCH_ERROR
+            && launcher->result != LAUNCH_AT_ONCE)
             break;
         /* On to the next record at once (3.4); the state names the one that runs. */
         if (launcher_next(launcher) != LAUNCH_STARTED)
             break;
-        state_set_result(launcher->state, game->id, launcher->record, 0);
+        state_set_result(launcher->state, game->id, launcher->record, 0, 0);
         state_save(launcher->state);
         log_add(launcher->log, "start %d: %s in %s", launcher->record + 1, launcher->arguments, launcher->drawer);
     }
@@ -253,6 +288,8 @@ LaunchResult launcher_last_result(const Launcher *launcher, uint32_t game)
     StateGame last = state_game(launcher->state, record->id);
     if (last.result == 0)
         return LAUNCH_FINE;
+    if (last.result == STATE_AT_ONCE)
+        return LAUNCH_AT_ONCE;
     const LaunchMethod *method =
         last.launch < record->launches ? launcher_method(launcher->catalog->launches[record->launch + last.launch].method)
                                        : NULL;

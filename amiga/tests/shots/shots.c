@@ -349,14 +349,19 @@ int main(int argc, char **argv)
     app_show_details(app, 3);
     shot("details-cannot-start");
     press(ROLE_B);
-    /* Cannon Fodder's last start here ended with WHDLoad's "not enough memory". */
+    /* Cannon Fodder's last start here: a file could not be read, WHDLoad named the AmigaDOS error. */
     library_add_start(&app->library, 2, 0);
-    state_set_result(&app->state, app->catalog.games[2].id, 0, 20);
+    state_set_result(&app->state, app->catalog.games[2].id, 0, 101, 205);
     app_show_details(app, 2);
     shot("details-failed");
     press(ROLE_B);
     app_show_details(app, 5);
     shot("details-does-not-return");
+    press(ROLE_B);
+    library_add_start(&app->library, 5, 0);
+    state_set_result(&app->state, app->catalog.games[5].id, 0, STATE_AT_ONCE, 0);
+    app_show_details(app, 5);
+    shot("details-failed-does-not-return");
     app->launcher.game = 5;
     launch_init(&app->launch, app, app->details.cover);
     app_push(app, &app->launch.screen);

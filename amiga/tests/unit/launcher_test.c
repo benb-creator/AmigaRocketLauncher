@@ -106,6 +106,7 @@ static void stick_open(Stick *stick, const char *name)
     launcher_open(&stick->launcher, &stick->catalog, &stick->library, &stick->state, &stick->runner, &stick->log,
         root, stick->kick);
     listeners_add(&stick->launcher.listeners, (Listener){stick_heard, stick});
+    snprintf(stick->launcher.output, sizeof stick->launcher.output, "%.100s/whdload.txt", stick->stick);
 }
 
 static void stick_close(Stick *stick)
@@ -212,7 +213,7 @@ void test_launcher_order_of_records(void)
     /* One that failed is not first again. */
     stick_open(&s, "launch-order-failed");
     l = &s.launcher;
-    state_set_result(&s.state, 103, 1, 10);
+    state_set_result(&s.state, 103, 1, 10, 0);
     CHECK(stick_play(&s, 2) == LAUNCH_STARTED);
     CHECK(ends_with(s.script.drawers[0], "/Cannon Fodder") && s.runner.runs == 1);
     stick_close(&s);
@@ -332,5 +333,54 @@ void test_launcher_note_of_a_game_that_does_not_return(void)
     CHECK(s.runner.runs == 0);
     launcher_tick(&s.launcher, 2100);
     CHECK(s.runner.runs == 1 && ends_with(s.script.drawers[0], "/Games/Zool"));
+    stick_close(&s);
+}
+
+void test_launcher_a_return_at_once_is_a_start_that_failed(void)
+{
+    Stick s;
+    stick_open(&s, "launch-at-once");
+    Launcher *l = &s.launcher;
+    /* Code 0 after 0.8 s: the next record runs, as after an error. */
+    s.script.took[0] = 795;
+    s.script.took[1] = 697;
+    CHECK(stick_play(&s, 2) == LAUNCH_STARTED);
+    CHECK(s.runner.runs == 2 && l->result == LAUNCH_AT_ONCE && l->code == 0);
+    StateGame fodder = state_game(&s.state, 103);
+    CHECK(fodder.result == STATE_AT_ONCE && fodder.launch == 1);
+    CHECK(launcher_last_result(l, 2) == LAUNCH_AT_ONCE);
+    CHECK(strstr(s.log.text, "too early") != NULL);
+    /* The record that came back at once is not first next time; played for a while, it is fine. */
+    CHECK(stick_play(&s, 2) == LAUNCH_STARTED);
+    CHECK(ends_with(s.script.drawers[2], "/Cannon Fodder") && l->result == LAUNCH_FINE);
+    stick_close(&s);
+
+    /* Esc in WHDLoad's splash window (5) is the user's choice, however soon. */
+    stick_open(&s, "launch-at-once-esc");
+    s.script.codes[0] = 5;
+    s.script.took[0] = 300;
+    CHECK(stick_play(&s, 0) == LAUNCH_STARTED);
+    CHECK(s.launcher.result == LAUNCH_FINE && s.runner.runs == 1);
+    stick_close(&s);
+}
+
+void test_launcher_keeps_what_whdload_said(void)
+{
+    Stick s;
+    stick_open(&s, "launch-said");
+    Launcher *l = &s.launcher;
+    s.script.codes[0] = 101;
+    s.script.said[0] = "WHDLoad 20.1\n\x9B" "1mDOS-Error #205 (object not found)\x9B" "0m on reading \"data\"\n\n";
+    CHECK(stick_play(&s, 0) == LAUNCH_STARTED);
+    CHECK(strcmp(s.script.outputs[0], l->output) == 0);
+    CHECK(l->result == LAUNCH_ERROR && l->code == 101 && l->error == 205);
+    CHECK(strstr(l->said, "DOS-Error #205") != NULL && strchr(l->said, '\x9B') == NULL);
+    CHECK(strstr(l->said, "WHDLoad 20.1") == NULL);
+    StateGame agony = state_game(&s.state, 101);
+    CHECK(agony.result == 101 && agony.error == 205);
+    CHECK(strstr(s.log.text, "#205") != NULL);
+    /* Nothing written: nothing kept from before. */
+    CHECK(stick_play(&s, 0) == LAUNCH_STARTED);
+    CHECK(l->said[0] == 0 && l->error == 0 && state_game(&s.state, 101).error == 0);
     stick_close(&s);
 }
