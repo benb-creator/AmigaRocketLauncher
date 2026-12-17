@@ -12,7 +12,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use arl_formats::{Adf, Container, Containers, FileType, LhaAttributes, LhaWriter, Limits, Slave};
+use arl_formats::{
+    Adf, Container, ContainerEntry, Containers, FileType, LhaAttributes, LhaWriter, Limits, Slave,
+};
 use arl_model::{Timestamp, TitleKey};
 use arl_net::{Proceed, Request, WorkContext};
 
@@ -45,6 +47,8 @@ pub(crate) struct WhdInstall {
     pub(crate) method: InstallMethod,
     /// The folder of the game's data in the drawer (`#sub-dir`), "" for the drawer itself.
     data: String,
+    /// The path of its slave in its archive: `EddTheDuck_Install/EddTheDuck.slave`; "" for none.
+    pub(crate) slave: String,
 }
 
 /// How an install makes the game's data from the original disks: `(set #version N)` of its
@@ -244,7 +248,8 @@ impl WhdInstalls {
             let seconds = (found.modified().ok())
                 .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
                 .map_or(0, |since| since.as_secs());
-            let stamp = format!("{}\t{seconds}", found.len());
+            // The form of the index, the archive's size and time.
+            let stamp = format!("2\t{}\t{seconds}", found.len());
             let index = folder.join(format!("{archive}.idx"));
             let text = fs::read_to_string(&index).unwrap_or_default();
             let mut lines = text.lines();
@@ -340,8 +345,10 @@ impl WhdInstall {
             let Some(name) = member.name.strip_suffix(".lha") else {
                 continue;
             };
-            let script = (bulk.open_container(member, FileType::Lha).ok())
-                .and_then(|mut inner| WhdInstall::script(&mut *inner));
+            let (script, slave) = match bulk.open_container(member, FileType::Lha) {
+                Ok(mut package) => WhdInstall::package(name, &mut *package),
+                Err(_) => (None, String::new()),
+            };
             let (method, data) = match script {
                 Some(script) => WhdInstall::method(&script),
                 None => (InstallMethod::Other, String::new()),
@@ -351,27 +358,41 @@ impl WhdInstall {
                 archive: archive.to_string(),
                 method,
                 data,
+                slave,
             });
         }
         installs
     }
 
-    /// The text of the install's Installer script: a file whose name begins with `Install`, not
-    /// an icon, that copies files.
-    fn script(container: &mut dyn Container) -> Option<String> {
+    /// The text of the Installer script of the install `name` and the path of its slave. The
+    /// script is a file whose name begins with `Install`, not an icon, that copies files; the
+    /// slave the one named as the install, else the first.
+    fn package(name: &str, package: &mut dyn Container) -> (Option<String>, String) {
         const LIMIT: usize = 1 << 20;
-        let entries = container.entries().ok()?;
-        entries
-            .iter()
+        let entries = package.entries().unwrap_or_default();
+        fn file(entry: &ContainerEntry) -> &str {
+            entry.name.rsplit('/').next().unwrap_or_default()
+        }
+        let script = (entries.iter())
             .filter(|entry| {
-                let name = entry.name.rsplit('/').next().unwrap_or_default();
-                !entry.is_folder && name.starts_with("Install") && !name.ends_with(".info")
+                let file = file(entry);
+                !entry.is_folder && file.starts_with("Install") && !file.ends_with(".info")
             })
             .find_map(|entry| {
-                let bytes = container.read(entry, LIMIT).ok()?;
+                let bytes = package.read(entry, LIMIT).ok()?;
                 let text = String::from_utf8_lossy(&bytes).replace('\r', "\n");
                 text.contains("(copyfiles").then_some(text)
+            });
+        let slaves: Vec<&ContainerEntry> = (entries.iter())
+            .filter(|entry| {
+                !entry.is_folder && file(entry).to_ascii_lowercase().ends_with(".slave")
             })
+            .collect();
+        let slave = (slaves.iter())
+            .find(|entry| file(entry).eq_ignore_ascii_case(&format!("{name}.slave")))
+            .or(slaves.first())
+            .map_or(String::new(), |entry| entry.name.clone());
+        (script, slave)
     }
 
     /// The method of an install script and the folder of its data, from what its procedure
@@ -467,7 +488,10 @@ impl WhdInstall {
             InstallMethod::RawDic => ("rawdic", 0),
             InstallMethod::Other => ("other", 0),
         };
-        format!("{}\t{method}\t{disks}\t{}", self.name, self.data)
+        format!(
+            "{}\t{method}\t{disks}\t{}\t{}",
+            self.name, self.data, self.slave
+        )
     }
 
     fn parse(line: &str, archive: &str) -> Option<WhdInstall> {
@@ -483,7 +507,8 @@ impl WhdInstall {
             name,
             archive: archive.to_string(),
             method,
-            data: fields.next().unwrap_or_default().to_string(),
+            data: fields.next()?.to_string(),
+            slave: fields.next()?.to_string(),
         })
     }
 
@@ -509,21 +534,12 @@ impl WhdInstall {
             Containers::open_path(&folder.join(&self.archive), &inner, &Limits::default())
                 .map_err(unreadable)?;
         let entries = package.entries().map_err(unreadable)?;
-        // The package's drawer: the folder of its slaves.
-        let slaves: Vec<_> = (entries.iter())
-            .filter(|entry| !entry.is_folder && entry.name.to_ascii_lowercase().ends_with(".slave"))
-            .collect();
-        let slave = (slaves.iter())
-            .find(|entry| {
-                let file = entry.name.rsplit('/').next().unwrap_or_default();
-                file.eq_ignore_ascii_case(&format!("{}.slave", self.name))
-            })
-            .or(slaves.first())
-            .copied()
-            .ok_or(FillObstacle::Unreadable)?
-            .clone();
+        // The package's drawer: the folder of its slave.
+        let slave = (entries.iter())
+            .find(|entry| !self.slave.is_empty() && entry.name == self.slave)
+            .ok_or(FillObstacle::Unreadable)?;
         let (package_drawer, slave_name) = slave.name.rsplit_once('/').unwrap_or(("", &slave.name));
-        let header = (package.read(&slave, SLAVE_LIMIT).ok())
+        let header = (package.read(slave, SLAVE_LIMIT).ok())
             .and_then(|bytes| Slave::parse(&bytes))
             .ok_or(FillObstacle::Unreadable)?;
         let drawer = self.name.clone();

@@ -150,6 +150,7 @@ fn installs_are_indexed_once_and_matched_by_id_and_name() {
             ("Gem-X", InstallMethod::Images { disks: 2 }),
         ]
     );
+    assert_eq!(installs.installs[1].slave, "GodsInstall/Gods.slave");
     // The index is kept and read again while the archive stays the same.
     let index = folder.join("WHDIGamesG-I.lzh.idx");
     let text = fs::read_to_string(&index).unwrap();
