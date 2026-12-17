@@ -1496,15 +1496,29 @@ fn progress_names_each_stage_and_reaches_the_total() {
 fn preparation_for_arl_adds_the_start_hook_to_the_sticks_workbench() {
     let f = Fixture::new("arl-hook");
     arl_sample(&f);
-    let (_, result) = f.run(f.plan());
+    // The look foresees what the preparation does with the hook, and writes nothing.
+    let plan = f.plan();
+    assert_eq!(plan.hook, Some(StartHook::NoSystemDisk));
+    let (_, result) = f.run(plan);
     assert_eq!(result.hook, Some(StartHook::NoSystemDisk));
 
     let sequence = b"If EXISTS S:User-Startup\n  Execute S:User-Startup\nEndIf\n";
     let disk = (HardDiskBuilder::new().file("S/Startup-Sequence", sequence)).build();
     f.thea.add_file("thea1200_system.vhd", &disk);
-    let (_, result) = f.run(f.plan());
+    let plan = f.plan();
+    assert_eq!(plan.hook, Some(StartHook::Written));
+    assert_eq!(fs::read(f.thea.path("thea1200_system.vhd")).unwrap(), disk);
+    let (_, result) = f.run(plan);
     assert_eq!(result.hook, Some(StartHook::Written));
     assert_ne!(fs::read(f.thea.path("thea1200_system.vhd")).unwrap(), disk);
-    let (_, result) = f.run(f.plan());
+    let plan = f.plan();
+    assert_eq!(plan.hook, Some(StartHook::Present));
+    let (_, result) = f.run(plan);
     assert_eq!(result.hook, Some(StartHook::Present));
+
+    // A disk that is not as expected: the summary knows before Start, with the reason.
+    f.thea.add_file("thea1200_system.vhd", b"not a disk");
+    assert!(matches!(f.plan().hook, Some(StartHook::Refused(_))));
+    f.prep.target().set(PrepTarget::TheaMenu);
+    assert_eq!(f.plan().hook, None);
 }

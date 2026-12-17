@@ -220,6 +220,7 @@ impl StickPrep {
                 free,
                 package: planned.package,
                 kickstarts: planned.kickstarts,
+                hook: planned.hook,
                 whdload,
                 front_end: ArlPart::has_program(&front_end),
                 stick: target_id,
@@ -480,6 +481,9 @@ pub struct PrepPlan {
     pub whdload: bool,
     /// For ARL: this ARL has the front end's program for the stick (`amiga/thea1200/ARL/arl`).
     pub front_end: bool,
+    /// For ARL: what the preparation will find of the start hook in the stick's Workbench, read
+    /// without writing; `Written` means that it will write the hook.
+    pub hook: Option<StartHook>,
     stick: SourceId,
     /// The stick's label, also for a stick that is not a game source.
     name: Arc<str>,
@@ -713,6 +717,7 @@ struct Planned {
     pictures: u64,
     device: DeviceState,
     old_drawers: Vec<OldDrawer>,
+    hook: Option<StartHook>,
 }
 
 /// Writing the stick.
@@ -1194,6 +1199,8 @@ impl Task for Planning {
             return Planned::default();
         }
         ctx.set_stage(Stage::ReadingStick);
+        let hook = arl.as_ref().map(|_| SystemDisk::on(&root).look());
+        log::info!("start hook in the stick's Workbench, foreseen: {hook:?}");
         let device = match &arl {
             None => DeviceState::default(),
             Some(_) => {
@@ -1350,6 +1357,7 @@ impl Task for Planning {
             pictures,
             device,
             old_drawers,
+            hook,
         }
     }
 }

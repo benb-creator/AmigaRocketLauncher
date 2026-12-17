@@ -51,25 +51,23 @@ impl SystemDisk {
         }
     }
 
+    /// What `add_hook` would do, without writing: `Written` means that it will write the hook.
+    pub(super) fn look(&self) -> StartHook {
+        match self.change() {
+            Ok(_) => StartHook::Written,
+            Err(hook) => hook,
+        }
+    }
+
     /// Adds the hook to `S:User-Startup`, keeping the old file as `S:User-Startup.pre-arl` as the
     /// typed step does, unless the hook is there. The disk is changed in memory, checked in full
     /// before and after, read back, and only then replaces the file on the stick; when anything
     /// looks unexpected, nothing is written.
     pub(super) fn add_hook(&self) -> StartHook {
-        let original = match fs::read(&self.path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == ErrorKind::NotFound => return StartHook::NoSystemDisk,
-            Err(error) => return StartHook::Refused(error.to_string()),
+        let (original, hooked) = match self.change() {
+            Ok(disks) => disks,
+            Err(hook) => return hook,
         };
-        let hooked = match SystemDisk::hooked(original.clone()) {
-            Ok(Some(hooked)) => hooked,
-            Ok(None) => return StartHook::Present,
-            Err(error) => return StartHook::Refused(error.to_string()),
-        };
-        // What was written must read as a disk with the hook, through the same checks.
-        if !matches!(SystemDisk::hooked(hooked.clone()), Ok(None)) {
-            return StartHook::Refused("the changed disk does not read back".into());
-        }
         let saved = match self.backup.exists() {
             true => Ok(()),
             false => SafeFile::save(&self.backup, &original),
@@ -79,6 +77,30 @@ impl SystemDisk {
             Ok(()) => StartHook::Written,
             Err(error) => StartHook::Refused(error.to_string()),
         }
+    }
+
+    /// The disk as it is and with the hook added, in memory; else what stands in the way, or
+    /// `Present`.
+    fn change(&self) -> Result<(Vec<u8>, Vec<u8>), StartHook> {
+        let original = match fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                return Err(StartHook::NoSystemDisk);
+            }
+            Err(error) => return Err(StartHook::Refused(error.to_string())),
+        };
+        let hooked = match SystemDisk::hooked(original.clone()) {
+            Ok(Some(hooked)) => hooked,
+            Ok(None) => return Err(StartHook::Present),
+            Err(error) => return Err(StartHook::Refused(error.to_string())),
+        };
+        // What was written must read as a disk with the hook, through the same checks.
+        if !matches!(SystemDisk::hooked(hooked.clone()), Ok(None)) {
+            return Err(StartHook::Refused(
+                "the changed disk does not read back".into(),
+            ));
+        }
+        Ok((original, hooked))
     }
 
     /// The disk with the hook added, or none when it has it.
@@ -164,6 +186,10 @@ mod tests {
         ));
         let disk = SystemDisk::on(stick.root());
         let original = fs::read(&disk.path).unwrap();
+        // The look foresees it and leaves the stick as it was.
+        assert_eq!(disk.look(), StartHook::Written);
+        assert_eq!(fs::read(&disk.path).unwrap(), original);
+        assert!(!disk.backup.exists());
         assert_eq!(disk.add_hook(), StartHook::Written);
         let (new, backup) = user_startup(stick.root());
         assert!(new.starts_with(old));
@@ -172,6 +198,7 @@ mod tests {
         assert_eq!(fs::read(&disk.backup).unwrap(), original);
 
         let hooked = fs::read(&disk.path).unwrap();
+        assert_eq!(disk.look(), StartHook::Present);
         assert_eq!(disk.add_hook(), StartHook::Present);
         assert_eq!(fs::read(&disk.path).unwrap(), hooked);
     }
@@ -203,6 +230,7 @@ mod tests {
     #[test]
     fn without_a_system_disk_the_typed_step_stays() {
         let stick = stick(None);
+        assert_eq!(SystemDisk::on(stick.root()).look(), StartHook::NoSystemDisk);
         assert_eq!(
             SystemDisk::on(stick.root()).add_hook(),
             StartHook::NoSystemDisk
@@ -227,6 +255,7 @@ mod tests {
             let before = fs::read(&system.path).unwrap();
             let hook = system.add_hook();
             assert!(matches!(hook, StartHook::Refused(_)), "{hook:?}");
+            assert_eq!(system.look(), hook);
             assert_eq!(fs::read(&system.path).unwrap(), before);
             assert!(!system.backup.exists());
         }

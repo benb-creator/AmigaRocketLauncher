@@ -675,6 +675,11 @@ fn the_menu_prepares_a_stick_for_thea1200() {
         notes[1].starts_with("ARL on the THEA1200: 0 games."),
         "{notes:?}"
     );
+    // The stick has no THEA1200 Workbench: the summary says before Start that a step is left.
+    let workbench = notes
+        .iter()
+        .any(|note| note.contains("no THEA1200 Workbench yet"));
+    assert!(workbench, "{notes:?}");
     const CAROUSEL: &str = "Carousel only: 1 game ARL can't start yet";
     assert!(menu.row(CAROUSEL).is_some(), "{rows:?}");
     bench.choose(&mut menu, CAROUSEL);

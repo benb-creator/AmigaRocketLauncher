@@ -430,6 +430,15 @@ impl MenuPanel {
                 items.push(Item::Note(word(note)));
             }
         }
+        // Whether a step on the THEA1200 will be left, foreseen by the look.
+        match &plan.hook {
+            Some(StartHook::NoSystemDisk) => items.push(Item::Note(word(Word::PrepNoWorkbench))),
+            Some(StartHook::Refused(reason)) => {
+                items.push(Item::Note(word(Word::PrepNoStartEntry)));
+                items.push(Item::Note(reason.clone()));
+            }
+            _ => {}
+        }
         if !plan.old_drawers.is_empty() {
             let size = plan.old_drawers.iter().map(|drawer| drawer.size).sum();
             items.push(Item::Note(texts.fill(

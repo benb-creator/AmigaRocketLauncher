@@ -215,6 +215,17 @@ impl PrepareStick {
         for (_, word) in notes.iter().filter(|(applies, _)| *applies) {
             let _ = writeln!(out, "  {}", texts.get(*word));
         }
+        // Whether a step on the THEA1200 will be left, foreseen by the look.
+        match &plan.hook {
+            Some(StartHook::NoSystemDisk) => {
+                let _ = writeln!(out, "  {}", texts.get(Word::PrepNoWorkbench));
+            }
+            Some(StartHook::Refused(reason)) => {
+                let _ = writeln!(out, "  {}", texts.get(Word::PrepNoStartEntry));
+                let _ = writeln!(out, "  {reason}");
+            }
+            _ => {}
+        }
         if !plan.old_drawers.is_empty() {
             let size = plan.old_drawers.iter().map(|drawer| drawer.size).sum();
             let count = texts.number(plan.old_drawers.len() as u64);

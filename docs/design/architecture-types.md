@@ -2096,3 +2096,9 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `PicturePack::open` (`arl-store`) | K.66 | New argument `front: &[u64]`: these pictures get the first slots in this order. Pictures of the pack that must move (a front picture elsewhere, another picture in a front slot) are read at open, their slots freed in the index, and `place` writes them to their new slot without `draw`. `covers.dat` passes `&[]` | `TODO.md` 3: the first tiles after preparing took 3 s |
 | `Tile`, `StickCatalog::first_tiles(Option<(&StickCatalog, &Session)>)` (`arl-store`, new) | – | The tiles the front end reads first, in `grid_want`'s order: the session's view around its focus (the session written with the old catalog, followed by tree and category names and game id), then the first five rows of Recently played, Favourites and All; each once | Same; `stick-catalog.md` 7 |
 | `DeviceState` (`arl-core`, stick_prep) | K.73 | Keeps the old catalog when the state's session was written with it | For `first_tiles` |
+
+### K.81 leftovers3: the start hook foreseen, weighted progress, scan states
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `PrepPlan::hook: Option<StartHook>` (`arl-core`) | K.77 | For ARL targets: what the preparation will find of the start hook, from the look (`StickPrep::plan`, during `Stage::ReadingStick`), which reads `thea1200_system.vhd` and makes the change in memory with the same checks as the preparation (`SystemDisk::look`), writing nothing. `Written` means it will be written; `Present`, `NoSystemDisk`, `Refused(reason)` as in the result. The summary (window and terminal tool) shows `PrepNoWorkbench`, or `PrepNoStartEntry` with the reason as a second note | `ux.md` 2.16 notes; section 6 "what will happen to the start entry" |
