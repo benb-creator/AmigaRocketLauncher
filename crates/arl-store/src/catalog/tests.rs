@@ -484,9 +484,13 @@ fn reads_2_0() {
     let catalog = sample(&folder.0);
     catalog.write(&folder.0).unwrap();
     let path = |name: &str| folder.0.join(name);
-    let launches: Vec<u8> = (fs::read(path("launch.dat")).unwrap().chunks_exact(48))
-        .flat_map(|record| record[..36].to_vec())
-        .collect();
+    let launches: Vec<u8> = (fs::read(path("launch.dat"))
+        .unwrap()
+        .as_chunks::<48>()
+        .0
+        .iter())
+    .flat_map(|record| record[..36].to_vec())
+    .collect();
     fs::write(path("launch.dat"), launches).unwrap();
     let mut header = fs::read(path("catalog.hdr")).unwrap();
     header[6..8].copy_from_slice(&0u16.to_be_bytes());
