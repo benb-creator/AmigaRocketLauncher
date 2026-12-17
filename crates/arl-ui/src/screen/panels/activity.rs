@@ -1,5 +1,6 @@
 //! `ActivityPanel` (`ux.md` 2.12, 2.15): each running background job with its progress block and
-//! Pause or Cancel where possible; below, the last finished or failed ones with how long they took.
+//! [Pause] and [Cancel] at its title where possible; below, the last finished or failed ones with how
+//! long they took.
 
 use std::rc::Rc;
 
@@ -22,29 +23,21 @@ pub struct ActivityPanel {
     app: Rc<App>,
     texts: Texts,
     words: JobWords,
-    sheet: Sheet<Level, Key>,
+    sheet: Sheet<(), Key>,
     /// The progress block under the row of each running job at the top level.
     blocks: Vec<(Rc<Job>, ProgressBlock)>,
     changed: Watch,
     _subscriptions: Subscriptions,
 }
 
-/// A list of the panel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Level {
-    Top,
-    /// Pause, resume or cancel a running job.
-    Job(JobId),
-}
-
-/// What a row stands for.
+/// What a row or button stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Key {
     Running(JobId),
     Ended(JobId),
-    Pause,
-    Resume,
-    Cancel,
+    Pause(JobId),
+    Resume(JobId),
+    Cancel(JobId),
 }
 
 impl ActivityPanel {
@@ -55,7 +48,7 @@ impl ActivityPanel {
         let language = ui.texts().language();
         let texts = Texts::new(language);
         let title = texts.get(Word::Activity);
-        let sheet = Sheet::new(ui, Side::Right, Self::WIDTH, title, None, Level::Top);
+        let sheet = Sheet::new(ui, Side::Right, Self::WIDTH, title, None, ());
         let changed = Watch::new(ui.frames());
         let jobs = app.jobs();
         let mut subscriptions = Subscriptions::default();
@@ -95,19 +88,11 @@ impl ActivityPanel {
         self.sheet.focus_text(ui, text);
     }
 
-    /// Shows the jobs as they are now; a job that ended takes its own list along.
+    /// Shows the jobs as they are now.
     fn refresh(&mut self, ui: &mut Ui) {
         let running = self.app.jobs().running().snapshot();
-        if let Level::Job(id) = *self.sheet.level()
-            && !running.iter().any(|job| *job.id() == id)
-        {
-            self.sheet.pop(ui);
-        }
-        let items = match *self.sheet.level() {
-            Level::Top => self.top(&running),
-            Level::Job(id) => self.options(&running, id),
-        };
-        if self.sheet.show(ui, items) && *self.sheet.level() == Level::Top {
+        let items = self.top(&running);
+        if self.sheet.show(ui, items) {
             // The rooms are new: a block in each, in the order of the jobs.
             let (rooms, width) = self.sheet.spaces();
             let frames = ui.frames().clone();
@@ -120,29 +105,44 @@ impl ActivityPanel {
         }
     }
 
-    /// Running jobs, each with its progress block; below, the jobs that ended, the latest first,
-    /// with how long they took.
+    /// Running jobs, each with its progress block and the buttons it allows at its title; below, the
+    /// jobs that ended, the latest first, with how long they took. A stick preparation's row leads
+    /// to its page, which has Stop.
     fn top(&self, running: &[Rc<Job>]) -> Vec<Item<Key>> {
+        let texts = &self.texts;
+        let preparation = self.app.stick_prep().job().get();
         let mut items: Vec<Item<Key>> = (running.iter())
             .flat_map(|job| {
-                let line = Line::new(Key::Running(*job.id()), self.words.title(job));
-                let line = match *job.can_pause() || *job.can_cancel() {
-                    true => line.more(),
-                    false => line,
+                let (id, title) = (*job.id(), self.words.title(job));
+                let page = (preparation.as_ref())
+                    .is_some_and(|prep| Rc::ptr_eq(prep, job) && *job.can_cancel());
+                let mut buttons = Vec::new();
+                if *job.can_pause() {
+                    buttons.push(match job.state() {
+                        JobState::Paused => (Key::Resume(id), texts.get(Word::Resume).into()),
+                        _ => (Key::Pause(id), texts.get(Word::Pause).into()),
+                    });
+                }
+                if *job.can_cancel() {
+                    buttons.push((Key::Cancel(id), texts.get(Word::Cancel).into()));
+                }
+                let head = match (page, buttons.is_empty()) {
+                    (false, false) => Item::Buttons(title, buttons),
+                    (true, _) => Line::new(Key::Running(id), title).more().row(),
+                    (false, true) => Line::new(Key::Running(id), title).row(),
                 };
-                [line.row(), Item::Space(ProgressBlock::height(false))]
+                [head, Item::Space(ProgressBlock::height(false))]
             })
             .collect();
         if items.is_empty() {
-            items.push(Item::Note(self.texts.get(Word::NothingRunning).into()));
+            items.push(Item::Note(texts.get(Word::NothingRunning).into()));
         }
         let history = self.app.jobs().history().snapshot();
         if !history.is_empty() {
             items.push(Item::Heading(
-                self.texts.get(Word::Finished).into(),
+                texts.get(Word::Finished).into(),
                 String::new(),
             ));
-            let texts = &self.texts;
             items.extend(history.iter().map(|job| {
                 let took = texts.fill(Word::Took, &[&texts.clock(job.elapsed())]);
                 let mut parts = vec![self.words.state(job)];
@@ -164,58 +164,23 @@ impl ActivityPanel {
         items
     }
 
-    /// Pause or resume, and cancel, as far as the job allows.
-    fn options(&self, running: &[Rc<Job>], id: JobId) -> Vec<Item<Key>> {
-        let Some(job) = running.iter().find(|job| *job.id() == id) else {
-            return Vec::new();
-        };
-        let texts = &self.texts;
-        let mut items = Vec::new();
-        if *job.can_pause() {
-            items.push(match job.state() {
-                JobState::Paused => Line::new(Key::Resume, texts.get(Word::Resume)).row(),
-                _ => Line::new(Key::Pause, texts.get(Word::Pause)).row(),
-            });
-        }
-        if *job.can_cancel() {
-            items.push(Line::new(Key::Cancel, texts.get(Word::Cancel)).row());
-        }
-        items
-    }
-
-    /// Does what a chosen row stands for. The row of a stick preparation leads to its page in the
-    /// Menu: its progress, or its result (`ux.md` 2.16).
+    /// Does what a chosen row or button stands for. The row of a stick preparation leads to its
+    /// page in the Menu: its progress, or its result (`ux.md` 2.16).
     fn choose(&mut self, ui: &mut Ui, key: Key) -> Transition {
         let running = self.app.jobs().running().snapshot();
-        let job = |id: JobId| running.iter().find(|job| *job.id() == id).cloned();
+        let job = |id: JobId| running.iter().find(|job| *job.id() == id);
         let preparation = self.app.stick_prep().job().get();
-        match (key, *self.sheet.level()) {
-            (Key::Running(id) | Key::Ended(id), _)
+        match key {
+            Key::Running(id) | Key::Ended(id)
                 if (preparation.as_ref())
                     .is_some_and(|job| *job.id() == id && *job.can_cancel()) =>
             {
                 return Transition::Open(Box::new(MenuPanel::preparation(ui)));
             }
-            (Key::Running(id), _) => {
-                if let Some(job) = job(id)
-                    && (*job.can_pause() || *job.can_cancel())
-                {
-                    let items = self.options(&running, id);
-                    self.sheet
-                        .push(ui, Level::Job(id), &self.words.title(&job), items);
-                }
-            }
-            (Key::Pause | Key::Resume | Key::Cancel, Level::Job(id)) => {
-                if let Some(job) = job(id) {
-                    match key {
-                        Key::Pause => job.pause(),
-                        Key::Resume => job.resume(),
-                        _ => job.cancel(),
-                    }
-                }
-                self.sheet.pop(ui);
-            }
-            _ => {}
+            Key::Pause(id) => job(id).into_iter().for_each(|job| job.pause()),
+            Key::Resume(id) => job(id).into_iter().for_each(|job| job.resume()),
+            Key::Cancel(id) => job(id).into_iter().for_each(|job| job.cancel()),
+            Key::Running(_) | Key::Ended(_) => {}
         }
         Transition::Stay
     }

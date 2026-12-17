@@ -68,7 +68,7 @@ Also from the user (2026-12-17). These apply to both the GUI and the terminal to
 Left:
 - Done (2026-12-17): the summary says before Start whether a step will be left on the THEA1200 ("This stick has no THEA1200 Workbench yet…", or "ARL can't add itself…" with the reason): the look reads the stick's System disk without writing and runs the preparation's checks on a copy in memory (`PrepPlan::hook`, K.81); the terminal tool prints the same notes.
 - Done (2026-12-17): "Not plugged in" says when the stick was scanned and its games; finished scan rows in the Activity panel say "412 games, 37 new" (K.81).
-- Pause and Cancel stay a sub-list of the job's row rather than buttons at its title.
+- Done (2026-12-17): Pause and Cancel are buttons at a running job's title in the Activity panel (Left and Right between them), no sub-list (K.81). Not tried with a real mouse in a window.
 - Tried with headless UI tests only, not in a real window; no screenshot.
 
 ## 3. THEA1200: after the first run on the real device

@@ -11,7 +11,7 @@ use crate::anim::{Animation, Target, Timeline};
 use crate::screen::canvas_width;
 use crate::text::{Label, Stage};
 use crate::widget::back::BackButton;
-use crate::widget::button::{add_rect, set_area, set_position};
+use crate::widget::button::{Button, Look, add_rect, set_area, set_position};
 use crate::widget::row::Row;
 use crate::widget::switch::Switch;
 use crate::{Action, NodeId, NodeKind, Scene, theme};
@@ -85,6 +85,7 @@ enum Item {
     Note(Label),
     /// Room the owner fills, such as a progress block.
     Space(NodeId),
+    Buttons(Box<ButtonRow>),
 }
 
 impl Item {
@@ -94,6 +95,7 @@ impl Item {
             Item::Row(row) => row.root(),
             Item::Switch(switch) => switch.root(),
             Item::Divider(node) | Item::Space(node) => *node,
+            Item::Buttons(row) => row.root,
         }
     }
 
@@ -101,6 +103,7 @@ impl Item {
         match self {
             Item::Row(row) => row.is_enabled(),
             Item::Switch(_) => true,
+            Item::Buttons(row) => !row.buttons.is_empty(),
             Item::Heading(..) | Item::Divider(_) | Item::Note(_) | Item::Space(_) => false,
         }
     }
@@ -109,6 +112,7 @@ impl Item {
         match self {
             Item::Row(row) => row.set_focus(stage, focused),
             Item::Switch(switch) => switch.set_focus(stage, focused),
+            Item::Buttons(row) => row.set_focus(stage, focused),
             Item::Heading(..) | Item::Divider(_) | Item::Note(_) | Item::Space(_) => {}
         }
     }
@@ -119,8 +123,111 @@ impl Item {
             Item::Note(label) => label.update(stage),
             Item::Row(row) => row.update(stage),
             Item::Switch(switch) => switch.update(stage),
+            Item::Buttons(row) => (row.buttons.iter_mut())
+                .fold(row.title.update(stage), |changed, button| {
+                    button.update(stage) | changed
+                }),
             Item::Divider(_) | Item::Space(_) => false,
         }
+    }
+}
+
+/// A title with buttons at its right end, one item of a panel: a running job with [Pause] and
+/// [Cancel] (`ux.md` 2.12). Left and Right move the focus between the buttons.
+pub struct ButtonRow {
+    root: NodeId,
+    title: Label,
+    buttons: Vec<Button>,
+    width: f32,
+    /// The button that has the focus while the row has it.
+    current: usize,
+    focused: bool,
+}
+
+impl ButtonRow {
+    /// Smaller than a dialog's buttons, to sit on a row's line.
+    const LOOK: Look = Look {
+        style: theme::LABEL,
+        padding: 24.0,
+        min_width: 0.0,
+        ..Look::RAISED
+    };
+
+    fn new(
+        stage: &mut impl Stage,
+        parent: NodeId,
+        width: f32,
+        title: &str,
+        buttons: &[&str],
+    ) -> ButtonRow {
+        let scene = stage.scene();
+        let root = scene.add(parent, NodeKind::Group);
+        let fit = Fit {
+            lines: 1,
+            ..Fit::default()
+        };
+        let label = Label::new(scene, root, theme::BODY, fit);
+        let buttons = (buttons.iter())
+            .map(|text| Button::new(stage, root, text, Self::LOOK))
+            .collect();
+        let mut row = ButtonRow {
+            root,
+            title: label,
+            buttons,
+            width,
+            current: 0,
+            focused: false,
+        };
+        row.set_texts(stage, title, &[]);
+        row
+    }
+
+    /// Shows `title`, and `buttons` as the texts of the first buttons; the buttons stay as many.
+    pub fn set_texts(&mut self, stage: &mut impl Stage, title: &str, buttons: &[&str]) {
+        const GAP: f32 = 12.0;
+        for (button, text) in self.buttons.iter_mut().zip(buttons) {
+            button.set_text(stage, text);
+        }
+        // The buttons from the right end; the title in the room left of them.
+        let mut x = self.width;
+        for button in self.buttons.iter().rev() {
+            x -= button.width();
+            set_position(stage.scene(), button.root(), x, 0.0);
+            x -= GAP;
+        }
+        let fit = Fit {
+            width: x.max(0.0),
+            lines: 1,
+            ..Fit::default()
+        };
+        self.title.set_fit(stage, fit);
+        self.title.set_text(stage, title, None);
+        let y = (Button::HEIGHT - theme::BODY.line) / 2.0;
+        set_position(stage.scene(), self.title.root(), 0.0, y);
+    }
+
+    /// Moves the focus to the button at `at`.
+    pub fn set_current(&mut self, stage: &mut impl Stage, at: usize) {
+        if at >= self.buttons.len() || at == self.current {
+            return;
+        }
+        if self.focused {
+            self.buttons[self.current].set_focus(stage, false);
+            self.buttons[at].set_focus(stage, true);
+        }
+        self.current = at;
+    }
+
+    fn set_focus(&mut self, stage: &mut impl Stage, focused: bool) {
+        self.focused = focused;
+        if let Some(button) = self.buttons.get_mut(self.current) {
+            button.set_focus(stage, focused);
+        }
+    }
+
+    /// The button at `point`, in the row's units.
+    fn button_at(&self, scene: &Scene, point: (f32, f32)) -> Option<usize> {
+        (self.buttons.iter()).position(|button| button.contains(scene, point))
     }
 }
 
@@ -308,6 +415,33 @@ impl Panel {
         index
     }
 
+    /// Adds a title with buttons at its right end, across the content.
+    pub fn add_buttons(&mut self, stage: &mut impl Stage, title: &str, buttons: &[&str]) -> usize {
+        let (x, width) = (self.content_x(), self.content_width());
+        let list = self.lists.last_mut().expect("a panel has a list");
+        let row = ButtonRow::new(stage, list.content, width, title, buttons);
+        set_position(stage.scene(), row.root, x, list.bottom);
+        let index = list.place(Item::Buttons(Box::new(row)), Button::HEIGHT);
+        self.focus_first(stage);
+        index
+    }
+
+    /// The title and buttons at `index` of the current list.
+    pub fn buttons(&mut self, index: usize) -> &mut ButtonRow {
+        match &mut self.top_mut().items[index].item {
+            Item::Buttons(row) => row,
+            _ => panic!("item {index} of the panel is not a title with buttons"),
+        }
+    }
+
+    /// The button of the item at `index` that has or last had the focus; 0 for other items.
+    pub fn button_focus(&self, index: usize) -> usize {
+        match &self.top().items[index].item {
+            Item::Buttons(row) => row.current,
+            _ => 0,
+        }
+    }
+
     /// Adds a line between groups.
     pub fn add_divider(&mut self, stage: &mut impl Stage) -> usize {
         const HEIGHT: f32 = 16.0;
@@ -475,6 +609,23 @@ impl Panel {
         if let Some(event) = self.act_on_back(action, stage) {
             return event;
         }
+        // Left and Right go from button to button; inward from the first one goes back.
+        if let (Action::Left | Action::Right, Some(at)) = (action, self.focus())
+            && let Item::Buttons(row) = &mut self.top_mut().items[at].item
+        {
+            let to = match action {
+                Action::Left => row.current.checked_sub(1),
+                _ => Some(row.current + 1).filter(|&to| to < row.buttons.len()),
+            };
+            match to {
+                Some(to) => {
+                    row.set_current(stage, to);
+                    return PanelEvent::Used;
+                }
+                None if *action != inward => return PanelEvent::Used,
+                None => {}
+            }
+        }
         match action {
             Action::Up => self.move_focus(stage, -1),
             Action::Down => self.move_focus(stage, 1),
@@ -490,12 +641,25 @@ impl Panel {
                 self.pointer = (*x, *y);
                 if let Some(index) = self.item_at(stage.scene()) {
                     self.set_focus(stage, index);
+                    let point = self.pointer_in(stage.scene(), index);
+                    if let Item::Buttons(row) = &mut self.top_mut().items[index].item
+                        && let Some(at) = row.button_at(stage.scene(), point)
+                    {
+                        row.set_current(stage, at);
+                    }
                 }
             }
             Action::Click => {
                 let index = self.item_at(stage.scene());
-                if index.is_some() && index == self.focus() {
-                    return index.map_or(PanelEvent::Used, PanelEvent::Chosen);
+                if let Some(index) = index.filter(|&index| Some(index) == self.focus()) {
+                    // Of a title with buttons, only the buttons are chosen.
+                    let point = self.pointer_in(stage.scene(), index);
+                    return match &self.top().items[index].item {
+                        Item::Buttons(row) if row.button_at(stage.scene(), point).is_none() => {
+                            PanelEvent::Used
+                        }
+                        _ => PanelEvent::Chosen(index),
+                    };
                 }
             }
             Action::Fullscreen | Action::Quit | Action::Help => return PanelEvent::Pass,
@@ -615,6 +779,17 @@ impl Panel {
         if self.focus().is_none() {
             self.move_focus(stage, 0);
         }
+    }
+
+    /// The pointer in the units of the item at `index` of the current list.
+    fn pointer_in(&self, scene: &Scene, index: usize) -> (f32, f32) {
+        let panel_x = scene.get(self.root).map_or(0.0, |root| root.x);
+        let list = self.top();
+        let (x, y) = self.pointer;
+        (
+            x - panel_x - self.content_x(),
+            y - Self::TOP + list.scroll - list.items[index].y,
+        )
     }
 
     /// The focusable item under the pointer.

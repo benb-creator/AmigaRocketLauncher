@@ -38,6 +38,8 @@ pub(crate) enum Item<K> {
     Alert(String),
     /// Room of this height that the owner fills (a progress block).
     Space(f32),
+    /// A title with buttons at its right end (a running job's [Pause] [Cancel]), each with its key.
+    Buttons(String, Vec<(K, String)>),
 }
 
 /// A row of a panel list: what it stands for and how it looks.
@@ -145,6 +147,7 @@ impl<K: PartialEq> Item<K> {
             }
             (Item::Divider, Item::Divider) => true,
             (Item::Space(a), Item::Space(b)) => a == b,
+            (Item::Buttons(_, a), Item::Buttons(_, b)) => a.len() == b.len(),
             (a @ (Item::Heading(..) | Item::Note(_) | Item::Alert(_)), b) => a == b,
             _ => false,
         }
@@ -154,16 +157,19 @@ impl<K: PartialEq> Item<K> {
         match self {
             Item::Row(line) => line.enabled,
             Item::Switch(..) => true,
+            Item::Buttons(_, buttons) => !buttons.is_empty(),
             Item::Heading(..) | Item::Divider | Item::Note(_) | Item::Alert(_) | Item::Space(_) => {
                 false
             }
         }
     }
 
+    /// The key of a row or switch; of a title with buttons, its first button's.
     fn key(&self) -> Option<&K> {
         match self {
             Item::Row(line) => Some(&line.key),
             Item::Switch(key, ..) => Some(key),
+            Item::Buttons(_, buttons) => buttons.first().map(|(key, _)| key),
             Item::Heading(..) | Item::Divider | Item::Note(_) | Item::Alert(_) | Item::Space(_) => {
                 None
             }
@@ -222,9 +228,17 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
         &self.top().1
     }
 
-    /// The key of the focused row.
+    /// The key of the focused row or button.
     pub(crate) fn focused(&self) -> Option<&K> {
-        self.items().get(self.panel.focus()?)?.key()
+        self.key_at(self.panel.focus()?)
+    }
+
+    /// The key of the item at `at`; of a title with buttons, the focused button's.
+    fn key_at(&self, at: usize) -> Option<&K> {
+        match self.items().get(at)? {
+            Item::Buttons(_, buttons) => Some(&buttons.get(self.panel.button_focus(at))?.0),
+            item => item.key(),
+        }
     }
 
     /// Shows `items` in the current list: changes rows in place where the items fit, else fills
@@ -293,9 +307,9 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
                 self.levels.truncate(self.panel.depth());
                 Event::Used
             }
-            PanelEvent::Chosen(at) => self.items()[at]
-                .key()
-                .map_or(Event::Used, |key| Event::Chosen(key.clone())),
+            PanelEvent::Chosen(at) => {
+                (self.key_at(at)).map_or(Event::Used, |key| Event::Chosen(key.clone()))
+            }
             PanelEvent::Close => Event::Close,
             PanelEvent::Pass => Event::Pass,
         }
@@ -402,6 +416,10 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
             Item::Space(height) => {
                 self.panel.add_space(ui, *height);
             }
+            Item::Buttons(title, buttons) => {
+                let texts: Vec<&str> = buttons.iter().map(|(_, text)| text.as_str()).collect();
+                self.panel.add_buttons(ui, title, &texts);
+            }
         }
     }
 
@@ -440,6 +458,10 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
                 }
             }
             (Item::Switch(..), Item::Switch(_, _, on)) => self.panel.switch(at).set_on(ui, *on),
+            (Item::Buttons(..), Item::Buttons(title, buttons)) => {
+                let texts: Vec<&str> = buttons.iter().map(|(_, text)| text.as_str()).collect();
+                self.panel.buttons(at).set_texts(ui, title, &texts);
+            }
             _ => {}
         }
         self.levels.last_mut().expect("a sheet has a level").1[at] = item;
@@ -449,11 +471,21 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
 #[cfg(test)]
 impl<L, K: Clone + PartialEq> Sheet<L, K> {
     /// The rows of the current list: text, value and whether it is enabled.
+    /// A title with buttons gives its title, which can't be chosen, then each button.
     pub(crate) fn lines(&self) -> Vec<(String, String, bool)> {
         (self.items().iter())
-            .filter_map(|item| match item {
-                Item::Row(line) => Some((line.text.clone(), line.value.clone(), line.enabled)),
-                _ => None,
+            .flat_map(|item| match item {
+                Item::Row(line) => vec![(line.text.clone(), line.value.clone(), line.enabled)],
+                Item::Buttons(title, buttons) => {
+                    let buttons = buttons
+                        .iter()
+                        .map(|(_, text)| (text.clone(), String::new(), true));
+                    [(title.clone(), String::new(), false)]
+                        .into_iter()
+                        .chain(buttons)
+                        .collect()
+                }
+                _ => Vec::new(),
             })
             .collect()
     }
@@ -481,16 +513,24 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
             .collect()
     }
 
-    /// Focuses the row with this text.
+    /// Focuses the row or button with this text.
     pub(crate) fn focus_text(&mut self, ui: &mut impl Stage, text: &str) {
         let shown = |item: &Item<K>| match item {
             Item::Row(line) => line.text.trim_start_matches('\u{2007}') == text,
+            Item::Buttons(_, buttons) => buttons.iter().any(|(_, button)| button == text),
             _ => false,
         };
         let at = (self.items().iter())
             .position(shown)
             .unwrap_or_else(|| panic!("a row {text} in {:?}", self.lines()));
         self.panel.set_focus(ui, at);
+        let button = match &self.items()[at] {
+            Item::Buttons(_, buttons) => buttons.iter().position(|(_, button)| button == text),
+            _ => None,
+        };
+        if let Some(button) = button {
+            self.panel.buttons(at).set_current(ui, button);
+        }
     }
 }
 

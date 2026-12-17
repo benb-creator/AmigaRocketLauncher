@@ -788,9 +788,21 @@ fn the_activity_panel_shows_jobs_with_progress_and_cancels_them() {
         thread::sleep(Duration::from_millis(20));
         bench.update(&mut panel);
     }
-    bench.choose(&mut panel, "Scanning Your folders");
-    assert_eq!(panel.texts(), ["Pause", "Cancel"]);
-    bench.choose(&mut panel, "Cancel");
+    // Pause and Cancel are buttons at the job's title; Right goes from one to the other.
+    assert_eq!(
+        panel.texts()[..3],
+        ["Scanning Your folders", "Pause", "Cancel"]
+    );
+    bench.choose(&mut panel, "Pause");
+    assert_eq!(job.state(), arl_core::JobState::Paused);
+    assert_eq!(
+        panel.texts()[..3],
+        ["Scanning Your folders", "Resume", "Cancel"]
+    );
+    bench.choose(&mut panel, "Resume");
+    assert_ne!(job.state(), arl_core::JobState::Paused);
+    panel.act(&Action::Right, &mut bench.ui);
+    panel.act(&Action::Accept, &mut bench.ui);
     while job.state() != arl_core::JobState::Cancelled {
         assert!(Instant::now() < deadline, "not cancelled");
         bench.ui.app().wait(Some(Duration::from_millis(10)));
