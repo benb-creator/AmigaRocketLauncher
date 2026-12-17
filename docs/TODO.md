@@ -22,6 +22,12 @@ Fix:
 - List plugged-in sticks that were not picked under Settings › Game folders, with "Look for games on <stick>", so the offer does not vanish with the toast and works with keyboard and pad.
 - Update `ux.md` and `docs/thea1200-first-run.md` (section 1, step 1).
 
+Also from the user (2026-12-17):
+
+- **Show what a stick is prepared for.** For each stick, wherever sticks are listed (Prepare-stick flow, Settings › Game folders, the source lists), show whether it is (a) prepared for ARL on the THEA1200, (b) prepared for the THEA1200 Carousel, or (c) not prepared. Rename the target label "the device's own menu" to "THEA1200 Carousel" (the user wrote "Karoussel"; Carousel is the device's own name for its menu).
+- **Show whether the games were scanned.** For each game folder and stick: never scanned, scanning, or scanned (when, how many games).
+- **Real progress while scanning and preparing.** Today only "Prepare for …" and "Looking at the games …" show for a long time while the stick's light flashes. Show a percentage, what is being done (e.g. "Copying 37 of 212 games", "Drawing covers"), the time elapsed and an estimate of the time left. This applies to the scan of game folders and sticks and to stick preparation.
+
 ## 3. THEA1200: first run on the real device
 
 The user runs `docs/thea1200-first-run.md` and sends `ARL/state/log.txt` and `log-previous.txt`. Then fix what the device shows: RGL's RTG driver, the pad through lowlevel.library, free memory, WHDLoad with the device's JIT, and tile reads from the stick.
