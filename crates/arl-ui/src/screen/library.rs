@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use arl_core::{App, Startup};
+use arl_core::{App, Job, JobKind, JobState, Startup};
 use arl_media::CoverFacts;
 use arl_media::text::{Align, Fit};
 use arl_model::{
@@ -29,7 +29,7 @@ use crate::bind::Watch;
 use crate::text::Label;
 use crate::texts::{Texts, Word};
 use crate::texture::Icon;
-use crate::widget::activity::Activity;
+use crate::widget::activity::{Activity, JobWords};
 use crate::widget::backdrop::Backdrop;
 use crate::widget::badge::Badges;
 use crate::widget::button::{Button, Look, add_icon, add_rect, set_area, set_position};
@@ -37,8 +37,9 @@ use crate::widget::dialog::Dialog;
 use crate::widget::download_button::DownloadWords;
 use crate::widget::grid::{Faces, Grid};
 use crate::widget::index_bar::{IndexBar, JumpRequest};
-use crate::widget::location::{LocationLine, Spot};
+use crate::widget::location::{LocationLine, Spot, Status};
 use crate::widget::marquee::Marquee;
+use crate::widget::progress::Moment;
 use crate::widget::states::StateWords;
 use crate::widget::tile::{Face, TileLook};
 use crate::widget::topbar::{TopBar, TopItem};
@@ -59,6 +60,8 @@ pub struct LibraryScreen {
     top_bar: TopBar,
     /// The most important background job in the top bar.
     activity: Activity,
+    /// The words of a running scan or stick preparation on the location line.
+    words: JobWords,
     /// The Back button, the path and the number of games.
     location: LocationLine,
     marquee: Marquee,
@@ -177,6 +180,7 @@ impl LibraryScreen {
         changed.mark();
         let activity = Activity::new(&app, captions.texts.language(), &frames);
         let mut screen = LibraryScreen {
+            words: JobWords::new(&app, language),
             wanted: app.session().focused(),
             app,
             browser,
@@ -749,6 +753,45 @@ impl LibraryScreen {
         }
     }
 
+    /// The running scan or stick preparation for the location line, once it has run 2 s (`ux.md`
+    /// 2.15): "Scanning GAMES-2 · 62 % · about 2 min left", with the scans still to come.
+    fn location_status(&self) -> Option<Status> {
+        const AFTER: Duration = Duration::from_secs(2);
+        let running = self.app.jobs().running().snapshot();
+        let shown = |job: &&Rc<Job>| match job.kind() {
+            JobKind::Scan => true,
+            JobKind::StickPrep => *job.can_cancel(),
+            _ => false,
+        };
+        let jobs: Vec<&Rc<Job>> = running.iter().filter(shown).collect();
+        let job =
+            (jobs.iter()).find(|job| job.state() == JobState::Running && job.elapsed() >= AFTER)?;
+        let texts = &self.captions.texts;
+        let moment = self.words.moment(job);
+        let short = match job.kind() {
+            JobKind::Scan => texts.get(Word::ScanningNow).to_owned(),
+            _ => texts.fill(Word::PreparingTitle, &[""]).trim().to_owned(),
+        };
+        let scans = jobs
+            .iter()
+            .filter(|job| *job.kind() == JobKind::Scan)
+            .count();
+        let title = match scans {
+            2.. if *job.kind() == JobKind::Scan => {
+                let more = texts.fill(Word::MoreToScan, &[&(scans - 1).to_string()]);
+                [moment.title, more].join(Texts::DOT)
+            }
+            _ => moment.title,
+        };
+        Some(Status {
+            title,
+            short,
+            percent: (moment.share)
+                .map(|share| texts.fill(Word::Percent, &[&Moment::percent(share).to_string()])),
+            left: moment.left.map(|left| texts.left(Some(left))),
+        })
+    }
+
     /// The pointer focuses what is under it: an item of the top bar, a tile or a button.
     fn point(&mut self, ui: &mut Ui, x: f32, y: f32) -> Transition {
         let action = Action::Point(x, y);
@@ -918,6 +961,8 @@ impl Screen for LibraryScreen {
         }
         self.activity.update(ui, &mut self.top_bar);
         self.top_bar.update(ui);
+        let status = self.location_status();
+        self.location.set_status(ui, status);
         self.location.update(ui);
         self.marquee.update(ui);
         self.index.update(ui);
@@ -933,6 +978,10 @@ impl Screen for LibraryScreen {
         self.wanted = None;
         if let Action::Point(x, y) = *action {
             return self.point(ui, x, y);
+        }
+        // The job on the location line takes no focus; a click on it opens the Activity panel.
+        if *action == Action::Click && self.location.on_status(ui.scene()) {
+            return Transition::Open(Box::new(ActivityPanel::new(ui)));
         }
         // Y, or a letter typed on a keyboard, opens the search with that letter.
         let typed = match *action {
@@ -1755,6 +1804,35 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             self.ui.app().shutdown();
         }
+    }
+
+    #[test]
+    fn the_location_line_says_a_running_scan_and_gives_way_to_the_path() {
+        let mut bench = Bench::new("library-location-status", |_| {});
+        let status = |title: &str| Status {
+            title: title.into(),
+            short: "Scanning".into(),
+            percent: Some("62 %".into()),
+            left: Some("about 2 min left".into()),
+        };
+        let location = &mut bench.screen.location;
+        location.set_status(&mut bench.ui, Some(status("Scanning GAMES-2")));
+        assert_eq!(
+            location.status(),
+            "Scanning GAMES-2 · 62 % · about 2 min left"
+        );
+        // Too long for the room the path keeps: the time left goes, then the name.
+        let long = format!("Scanning {}", "GAMES-2 ".repeat(8));
+        location.set_status(&mut bench.ui, Some(status(&long)));
+        assert_eq!(location.status(), "Scanning · 62 %");
+        // The pointer over it: a click opens the Activity panel.
+        location.set_status(&mut bench.ui, Some(status("Scanning GAMES-22")));
+        let width = crate::screen::canvas_width(bench.ui.scene());
+        let point = Action::Point(width - theme::SAFE_X - 300.0, LocationLine::Y + 20.0);
+        location.act(&point, &mut bench.ui);
+        assert!(location.on_status(bench.ui.scene()));
+        bench.screen.location.set_status(&mut bench.ui, None);
+        assert_eq!(bench.screen.location.status(), "");
     }
 
     #[test]

@@ -5,8 +5,9 @@
 //! game folders at once), the online games.
 
 use std::rc::Rc;
+use std::time::Instant;
 
-use arl_core::App;
+use arl_core::{App, Job, JobKind, JobState};
 use arl_media::text::Fit;
 use arl_model::{RomRole, SourceId, SourceKind, SourceState};
 use arl_observable::{List, Subscriptions};
@@ -18,8 +19,10 @@ use crate::bind::Watch;
 use crate::text::Label;
 use crate::texts::{Texts, Word};
 use crate::texture::Icon;
+use crate::widget::activity::JobWords;
 use crate::widget::button::{Button, Look, add_icon, add_plate, add_rect, set_area, set_position};
 use crate::widget::folder_picker::FolderPicker;
+use crate::widget::progress::{Moment, ProgressBlock};
 use crate::widget::rom_dialog::RomDialog;
 use crate::widget::switch::Switch;
 use crate::{Action, NodeId, NodeKind, Scene, ShapeNode, Ui, theme};
@@ -41,6 +44,9 @@ pub struct FirstStart {
     /// known total.
     track: NodeId,
     progress: NodeId,
+    /// A desktop's: the progress block of the first scan that runs, below the status line.
+    block: Option<(Rc<Job>, ProgressBlock)>,
+    words: JobWords,
     /// A desktop's: game folders, and the ROM folder ("Change …" once ROMs are found).
     choose_games: Button,
     choose_roms: Button,
@@ -93,6 +99,8 @@ struct Card {
     title: Label,
     text: Label,
     status: Label,
+    /// Room below the status line, for the progress block of a scan.
+    room: f32,
 }
 
 impl Card {
@@ -137,6 +145,7 @@ impl Card {
             title: title_label,
             text,
             status,
+            room: 0.0,
         }
     }
 
@@ -152,7 +161,17 @@ impl Card {
 
     /// The design's height for one line of text, more for a second line and the status line.
     fn height(&self) -> f32 {
-        Self::HEIGHT + (self.text.size().1 - theme::META.line).max(0.0) + self.status.size().1
+        let text = (self.text.size().1 - theme::META.line).max(0.0);
+        Self::HEIGHT + text + self.status.size().1 + self.room
+    }
+
+    /// Where the room below the status line starts.
+    fn room_at(&self, scene: &Scene) -> (f32, f32) {
+        let (x, y) = scene
+            .get(self.plate)
+            .map_or((0.0, 0.0), |plate| (plate.x, plate.y));
+        let status = y + 70.0 + self.text.size().1 + self.status.size().1;
+        (x + Self::TEXT_X, status + 12.0)
     }
 
     /// Puts the card's top at `y`; its bottom.
@@ -293,7 +312,10 @@ impl FirstStart {
             true => Item::GameFolders,
             false => Item::Start,
         };
+        // The scans that start and end.
+        subscriptions.add(changed.on(app.jobs().running().changed()));
         let mut first = FirstStart {
+            words: JobWords::new(&app, texts.language()),
             app,
             texts,
             captions,
@@ -306,6 +328,7 @@ impl FirstStart {
             online,
             track,
             progress,
+            block: None,
             choose_games,
             choose_roms,
             get_roms,
@@ -510,7 +533,58 @@ impl FirstStart {
         };
         self.games.status.set_text(ui, &status, None);
         self.games.set(ui, state, &line);
-        self.show_progress(ui, done, total);
+        // While a scan runs, its progress block below the line takes the place of the bar
+        // (`ux.md` 2.10, 2.15).
+        let scans: Vec<Rc<Job>> = (self.app.jobs().running().snapshot().into_iter())
+            .filter(|job| *job.kind() == JobKind::Scan)
+            .collect();
+        let first = (scans.iter())
+            .find(|job| job.state() == JobState::Running)
+            .or(scans.first());
+        match first {
+            Some(job) => {
+                if self
+                    .block
+                    .as_ref()
+                    .is_none_or(|(shown, _)| shown.id() != job.id())
+                {
+                    self.drop_block(ui);
+                    let width = Card::WIDTH - Card::TEXT_X - Card::AFTER;
+                    let frames = ui.frames().clone();
+                    let block =
+                        ProgressBlock::new(ui, self.root, width, true, &self.texts, &frames);
+                    self.block = Some((job.clone(), block));
+                }
+                self.games.room = ProgressBlock::height(true) + 12.0;
+                self.show_progress(ui, 0, 0);
+            }
+            None => {
+                self.drop_block(ui);
+                self.games.room = 0.0;
+                self.show_progress(ui, done, total);
+            }
+        }
+    }
+
+    fn drop_block(&mut self, ui: &mut Ui) {
+        if let Some((_, block)) = self.block.take() {
+            ui.scene().remove(block.root());
+        }
+    }
+
+    /// The block's moment: the scan that runs first, and how many more are to come.
+    fn scan_moment(&self, job: &Job) -> Moment {
+        let mut moment = self.words.moment(job);
+        let scans = (self.app.jobs().running().snapshot().iter())
+            .filter(|job| *job.kind() == JobKind::Scan)
+            .count();
+        if scans > 1 {
+            let more = self
+                .texts
+                .fill(Word::MoreToScan, &[&(scans - 1).to_string()]);
+            moment.title = [moment.title, more].join(Texts::DOT);
+        }
+        moment
     }
 
     /// A kiosk's drives: each stick, and this device when it has games. One drive by its name,
@@ -621,6 +695,10 @@ impl FirstStart {
         set_position(scene, self.choose_games.root(), left, top);
         let top = self.online.middle(scene, Switch::HEIGHT);
         set_position(scene, self.switch.root(), right - self.switch.width(), top);
+        if let Some((_, block)) = &self.block {
+            let (x, y) = self.games.room_at(scene);
+            set_position(scene, block.root(), x, y);
+        }
         let games = scene.get(self.games.plate).map_or(0.0, |plate| plate.y);
         let bar = games + self.games.height() - Self::BAR_Y;
         for node in [self.track, self.progress] {
@@ -755,6 +833,12 @@ impl Screen for FirstStart {
         if self.changed.take() {
             self.show(ui);
         }
+        if let Some((job, _)) = &self.block {
+            let moment = self.scan_moment(job);
+            if let Some((_, block)) = &mut self.block {
+                block.update(ui, &moment, Instant::now());
+            }
+        }
         for card in [&mut self.roms, &mut self.games, &mut self.online] {
             card.update(ui);
         }
@@ -839,6 +923,8 @@ mod tests {
         AmigaModel, Kickstart, KickstartRom, KickstartVersion, OnlineKey, RomIdentity, RomRole,
         Source, StickId,
     };
+
+    use arl_core::{JobSpec, JobSubject, Lane, Priority, Stage, Task, TaskContext};
 
     use super::*;
     use crate::screen::library::tests::{add, stick};
@@ -1067,6 +1153,73 @@ mod tests {
         assert_eq!(first.note.text(), "", "no warning with ROMs");
     }
 
+    /// A scan that reads until it is cancelled.
+    struct Reading;
+
+    impl Task for Reading {
+        type Update = ();
+        type Done = ();
+
+        fn run(self: Box<Self>, ctx: &TaskContext<()>) {
+            let mut done = 0;
+            while ctx.checkpoint().is_ok() {
+                done = (done + 1).min(99);
+                ctx.set_stage(Stage::Reading { done, total: 100 });
+                ctx.progress(done.into(), Some(100));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    #[test]
+    fn a_running_scan_shows_its_progress_block_in_the_games_card() {
+        let mut bench = Bench::new("first-start-block");
+        let app = bench.app();
+        let mut first = FirstStart::new(&mut bench.ui);
+        first.enter(&mut bench.ui);
+        let spec = |subject| JobSpec {
+            kind: JobKind::Scan,
+            subject,
+            lane: Lane::Cpu,
+            priority: Priority::Normal,
+            visible: true,
+            can_pause: true,
+            can_cancel: true,
+        };
+        let jobs = app.jobs();
+        let scans = [
+            JobSubject::Source(stick()),
+            JobSubject::Source(SourceId::Device),
+        ]
+        .map(|subject| jobs.start(spec(subject), Reading, |()| {}, |_| {}));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let label = |first: &FirstStart| {
+            first
+                .block
+                .as_ref()
+                .map(|(_, block)| block.label().to_owned())
+        };
+        while !label(&first).is_some_and(|label| label.contains("Reading")) {
+            assert!(Instant::now() < deadline, "no block: {:?}", label(&first));
+            app.wait(Some(Duration::from_millis(10)));
+            bench.pass(&mut first);
+        }
+        let (job, _) = first.block.as_ref().unwrap();
+        assert!(first.scan_moment(job).title.ends_with("· 1 more to scan"));
+        assert!(
+            !bench.ui.scene().get(first.progress).unwrap().visible,
+            "the block has the bar"
+        );
+        for scan in &scans {
+            scan.cancel();
+        }
+        while first.block.is_some() {
+            assert!(Instant::now() < deadline, "the block stays");
+            app.wait(Some(Duration::from_millis(10)));
+            bench.pass(&mut first);
+        }
+    }
+
     #[test]
     fn a_desktop_counts_the_games_while_it_shows() {
         let mut bench = Bench::new("first-start-count");
@@ -1085,7 +1238,9 @@ mod tests {
         settle(&mut bench, &mut first);
         let status = first.games.status.text().to_string();
         assert_eq!(status, "1 game in 2 folders and 1 stick so far · scanning");
-        assert!(bench.ui.scene().get(first.progress).unwrap().visible);
+        // The bar, or the progress block while the folders' scan job runs.
+        let bar = bench.ui.scene().get(first.progress).unwrap().visible;
+        assert!(bar || first.block.is_some());
         // Once drawn, the line as it changes lies over no other text or icon.
         let overlaps = |bench: &mut Bench, first: &mut FirstStart| {
             for _ in 0..2 {

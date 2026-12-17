@@ -1,6 +1,7 @@
 //! `LocationLine`: where in the tree the Library's grid is (`ux.md` 2.2), between the top bar and
 //! the marquee. Left the Back button (inside a category) and the path, a part per level; right the
-//! number of games in the view. The parts above the current level can be focused and opened.
+//! number of games in the view, and before it a running scan or stick preparation in words (2.15).
+//! The parts above the current level can be focused and opened.
 
 use arl_media::text::Fit;
 
@@ -32,9 +33,22 @@ pub struct LocationLine {
     /// "›" between the parts.
     separators: Vec<Label>,
     count: Label,
+    /// The running job before the count: its name, its percentage in `accent`, the time left.
+    status: Option<Status>,
+    status_labels: [Label; 3],
     focus: Option<Spot>,
     /// The last pointer position, in canvas units.
     pointer: (f32, f32),
+}
+
+/// A job as the location line says it: "Scanning GAMES-2 · 62 % · about 2 min left"; in a narrow
+/// window without the time left, then with the short name ("Scanning · 62 %").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Status {
+    pub title: String,
+    pub short: String,
+    pub percent: Option<String>,
+    pub left: Option<String>,
 }
 
 /// A part of the path shown: its words, and the level it opens; none for the last part.
@@ -49,8 +63,12 @@ impl LocationLine {
     pub const HEIGHT: f32 = 44.0;
     /// "›" has this much room on either side.
     const SEPARATOR_GAP: f32 = 16.0;
-    /// The path ends at least this far before the count.
+    /// The path ends at least this far before the count, or before the status.
     const BEFORE_COUNT: f32 = 48.0;
+    /// The status ends this far before the count.
+    const BEFORE_STATUS: f32 = 24.0;
+    /// The status leaves the path at least this much room.
+    const PATH_ROOM: f32 = 560.0;
     /// The focus pill reaches this far beyond the text.
     const PILL_OUT: f32 = 12.0;
     const ELLIPSIS: &str = "…";
@@ -64,6 +82,12 @@ impl LocationLine {
         count.set_colour(scene, theme::TEXT_DIM);
         let y = Self::Y + (Self::HEIGHT - theme::META.line) / 2.0;
         scene.node(count.root()).y = y;
+        let status_labels = [theme::TEXT_DIM, theme::ACCENT, theme::TEXT_DIM].map(|colour| {
+            let mut label = Label::new(scene, root, theme::META, Fit::default());
+            label.set_colour(scene, colour);
+            scene.node(label.root()).y = y;
+            label
+        });
         LocationLine {
             root,
             back,
@@ -72,6 +96,8 @@ impl LocationLine {
             parts: Vec::new(),
             separators: Vec::new(),
             count,
+            status: None,
+            status_labels,
             focus: None,
             pointer: (-1.0, -1.0),
         }
@@ -197,9 +223,41 @@ impl LocationLine {
         self.lay_out_count(stage.scene());
     }
 
+    /// The running job before the count, or none; the path makes room for it.
+    pub fn set_status(&mut self, stage: &mut impl Stage, status: Option<Status>) {
+        if status == self.status {
+            return;
+        }
+        let shown = status.is_some() != self.status.is_some();
+        self.status = status;
+        self.lay_out_status(stage);
+        if shown {
+            let names = self.names.clone();
+            self.set_path(stage, &names);
+        }
+    }
+
+    /// The status as shown, in one line.
+    pub fn status(&self) -> String {
+        self.status_labels.iter().map(Label::text).collect()
+    }
+
+    /// Whether the pointer is over the status (a click on it opens the Activity panel).
+    pub fn on_status(&self, scene: &Scene) -> bool {
+        let (x, y) = self.pointer;
+        let start = scene
+            .get(self.status_labels[0].root())
+            .map_or(0.0, |node| node.x);
+        let end = self.status_end(scene);
+        self.status.is_some()
+            && (Self::Y..Self::Y + Self::HEIGHT).contains(&y)
+            && (start..end).contains(&x)
+    }
+
     /// Lays the line out again for the canvas width.
     pub fn set_width(&mut self, stage: &mut impl Stage) {
         self.lay_out_count(stage.scene());
+        self.lay_out_status(stage);
         let names = self.names.clone();
         self.set_path(stage, &names);
     }
@@ -288,6 +346,9 @@ impl LocationLine {
     /// Shows texts whose textures became ready. True if the scene changed.
     pub fn update(&mut self, stage: &mut impl Stage) -> bool {
         let mut changed = self.count.update(stage);
+        for label in &mut self.status_labels {
+            changed |= label.update(stage);
+        }
         for part in &mut self.parts {
             changed |= part.label.update(stage);
         }
@@ -346,10 +407,72 @@ impl LocationLine {
         }
     }
 
-    /// Where the path's room ends: before the count.
+    /// Where the path's room ends: before the status, else before the count.
     fn path_end(&self, scene: &Scene) -> f32 {
-        let count = self.count.size().0;
-        canvas_width(scene) - theme::SAFE_X - count - Self::BEFORE_COUNT
+        let start = match self.status {
+            Some(_) => scene
+                .get(self.status_labels[0].root())
+                .map_or(0.0, |node| node.x),
+            None => canvas_width(scene) - theme::SAFE_X - self.count.size().0,
+        };
+        start - Self::BEFORE_COUNT
+    }
+
+    /// Where the status ends: before the count.
+    fn status_end(&self, scene: &Scene) -> f32 {
+        canvas_width(scene) - theme::SAFE_X - self.count.size().0 - Self::BEFORE_STATUS
+    }
+
+    /// The status in the longest form that leaves the path its room: without the time left, then
+    /// with the short name.
+    fn lay_out_status(&mut self, stage: &mut impl Stage) {
+        const DOT: &str = " · ";
+        let texts: [String; 3] = match &self.status {
+            None => Default::default(),
+            Some(status) => {
+                let room = self.status_end(stage.scene()) - theme::SAFE_X - Self::PATH_ROOM;
+                let left = status.left.as_ref().map(|left| format!("{DOT}{left}"));
+                let forms = [
+                    (&status.title, left.clone().unwrap_or_default()),
+                    (&status.title, String::new()),
+                    (&status.short, String::new()),
+                ];
+                let percent = status.percent.clone().unwrap_or_default();
+                let lead = |title: &String| match percent.is_empty() {
+                    true => title.clone(),
+                    false => format!("{title}{DOT}"),
+                };
+                let mut chosen = None;
+                for (title, tail) in &forms {
+                    let texts = [lead(title), percent.clone(), tail.clone()];
+                    for (label, text) in self.status_labels.iter_mut().zip(&texts) {
+                        label.set_text(stage, text, None);
+                    }
+                    let width: f32 = self.status_labels.iter().map(|label| label.size().0).sum();
+                    if width <= room {
+                        chosen = Some(texts);
+                        break;
+                    }
+                }
+                chosen.unwrap_or_else(|| [lead(&status.short), percent.clone(), String::new()])
+            }
+        };
+        for (label, text) in self.status_labels.iter_mut().zip(&texts) {
+            if label.text() != text {
+                label.set_text(stage, text, None);
+            }
+        }
+        let scene = stage.scene();
+        let mut x = self.status_end(scene)
+            - self
+                .status_labels
+                .iter()
+                .map(|label| label.size().0)
+                .sum::<f32>();
+        for label in &self.status_labels {
+            scene.node(label.root()).x = x;
+            x += label.size().0;
+        }
     }
 
     fn lay_out_count(&mut self, scene: &mut Scene) {
