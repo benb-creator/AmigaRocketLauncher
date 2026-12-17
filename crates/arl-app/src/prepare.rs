@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufRead, Write};
+use std::io::{self, BufRead, Write};
 use std::mem::{self, Discriminant};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -53,9 +53,50 @@ impl End {
     }
 }
 
+/// What the user types: lines, and whether one is there yet.
+pub trait Answers: BufRead {
+    /// Waits up to `time` for a line; true when one is there, or when the input can't tell.
+    fn ready(&mut self, _time: Duration) -> bool {
+        true
+    }
+
+    /// Drops what was typed and not read yet: it was meant for a list that changed since.
+    fn discard(&mut self) {}
+}
+
+/// The terminal's lines come whole once Return is pressed (canonical mode).
+impl Answers for io::StdinLock<'_> {
+    fn ready(&mut self, time: Duration) -> bool {
+        #[cfg(unix)]
+        {
+            let mut input = libc::pollfd {
+                fd: libc::STDIN_FILENO,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let time = time.as_millis().min(i32::MAX as u128) as libc::c_int;
+            // SAFETY: poll reads and writes the one struct it is given.
+            return unsafe { libc::poll(&mut input, 1, time) } != 0;
+        }
+        #[cfg(not(unix))]
+        true
+    }
+
+    fn discard(&mut self) {
+        // SAFETY: tcflush takes a descriptor; on one that is no terminal it fails harmlessly.
+        #[cfg(unix)]
+        unsafe {
+            libc::tcflush(libc::STDIN_FILENO, libc::TCIFLUSH);
+        }
+    }
+}
+
+#[cfg(test)]
+impl Answers for io::Cursor<Vec<u8>> {}
+
 /// Where the tool reads and writes, and whether a person is there.
 pub struct Console<'a> {
-    pub input: &'a mut dyn BufRead,
+    pub input: &'a mut dyn Answers,
     pub out: &'a mut dyn Write,
     pub err: &'a mut dyn Write,
     /// The input is a terminal: the tool may ask.
@@ -363,7 +404,30 @@ impl PrepareStick {
             }
             return Ok(stick);
         }
-        let sticks = sources.plugged_in();
+        let mut sticks = sources.plugged_in();
+        let mut list = self.stick_list(&sticks);
+        // While the question waits, sticks that come or go change the list.
+        let mut changed = || {
+            self.app.pump(Duration::from_millis(50));
+            let now = sources.plugged_in();
+            let same = now.len() == sticks.len()
+                && (now.iter().zip(&sticks))
+                    .all(|(a, b)| Rc::ptr_eq(a, b) && a.writable() == b.writable());
+            if same {
+                return None;
+            }
+            sticks = now;
+            Some(self.stick_list(&sticks))
+        };
+        let at = list.choose(texts, console, &mut changed)?;
+        let writable: Vec<&Rc<Source>> = sticks.iter().filter(|stick| stick.writable()).collect();
+        Ok(writable[at].clone())
+    }
+
+    /// The plugged-in sticks as the list shows them, with what each is prepared for and, for those
+    /// in use, whether they were scanned.
+    fn stick_list(&self, sticks: &[Rc<Source>]) -> StickList {
+        let (texts, sources) = (&self.texts, self.app.sources());
         let (local, offset) = Terminal::now();
         let in_use = |stick: &Source| {
             (self.app.library().sources().snapshot().iter()).any(|source| source.id() == stick.id())
@@ -403,9 +467,7 @@ impl PrepareStick {
                 }
             })
             .collect();
-        let at = StickList { rows }.choose(texts, console)?;
-        let writable: Vec<&Rc<Source>> = sticks.iter().filter(|stick| stick.writable()).collect();
-        Ok(writable[at].clone())
+        StickList { rows }
     }
 
     /// Lists the game folders and sticks in use, then shows the scans as at ARL's start until they
@@ -556,9 +618,16 @@ impl PrepareStick {
 }
 
 impl StickList {
-    /// Shows the sticks and asks for one by its number; the index among the writable ones.
-    fn choose(&self, texts: &Texts, console: &mut Console) -> Result<usize, End> {
-        let writable = self.rows.iter().filter(|row| row.writable).count();
+    /// Shows the sticks and asks for one by its number; the index among the writable ones. While
+    /// it waits, `changed` gives the list anew when sticks came or went: it is shown again, and
+    /// what was typed meanwhile is dropped, as its number may now mean another stick.
+    fn choose(
+        &mut self,
+        texts: &Texts,
+        console: &mut Console,
+        changed: &mut dyn FnMut() -> Option<StickList>,
+    ) -> Result<usize, End> {
+        const LOOK: Duration = Duration::from_millis(250);
         if self.rows.is_empty() {
             let lines = match cfg!(target_os = "linux") {
                 true => [Word::NoStickFound, Word::PlugInOrGive],
@@ -569,7 +638,53 @@ impl StickList {
             }
             return Err(End::NoStick);
         }
+        self.show(texts, console);
+        if !console.asking {
+            let _ = writeln!(console.err, "{}", texts.get(Word::GiveStick));
+            return Err(End::Usage);
+        }
+        loop {
+            let _ = write!(console.out, "{} ", texts.get(Word::WhichStick));
+            let _ = console.out.flush();
+            while !console.input.ready(LOOK) {
+                if let Some(list) = changed() {
+                    *self = list;
+                    console.input.discard();
+                    let _ = writeln!(console.out);
+                    self.show(texts, console);
+                    let _ = write!(console.out, "{} ", texts.get(Word::WhichStick));
+                    let _ = console.out.flush();
+                }
+            }
+            let mut answer = String::new();
+            let read = console.input.read_line(&mut answer).unwrap_or(0);
+            let answer = answer.trim();
+            if read == 0 || answer.is_empty() {
+                let _ = writeln!(console.out, "{}", texts.get(Word::NothingPrepared));
+                return Err(End::Nothing);
+            }
+            let writable = self.rows.iter().filter(|row| row.writable).count();
+            match answer.parse::<usize>() {
+                Ok(number) if (1..=writable).contains(&number) => return Ok(number - 1),
+                // No stick left to prepare: how to get one.
+                _ if writable == 0 => {
+                    let _ = writeln!(console.out, "{}.", texts.get(Word::PlugInStick));
+                }
+                _ => {
+                    let count = writable.to_string();
+                    let _ = writeln!(console.out, "{}", texts.fill(Word::TypeNumber, &[&count]));
+                }
+            }
+        }
+    }
+
+    /// The list of sticks, numbered; read-only ones without a number.
+    fn show(&self, texts: &Texts, console: &mut Console) {
         let out = &mut *console.out;
+        if self.rows.is_empty() {
+            let _ = writeln!(out, "{}", texts.get(Word::NoStickFound));
+            return;
+        }
         let _ = writeln!(out, "{}", texts.get(Word::UsbSticks));
         let mut number = 0;
         for row in &self.rows {
@@ -588,28 +703,6 @@ impl StickList {
             let _ = writeln!(out, "{head}");
             for line in &row.lines {
                 let _ = writeln!(out, "     {line}");
-            }
-        }
-        if !console.asking {
-            let _ = writeln!(console.err, "{}", texts.get(Word::GiveStick));
-            return Err(End::Usage);
-        }
-        loop {
-            let _ = write!(console.out, "{} ", texts.get(Word::WhichStick));
-            let _ = console.out.flush();
-            let mut answer = String::new();
-            let read = console.input.read_line(&mut answer).unwrap_or(0);
-            let answer = answer.trim();
-            if read == 0 || answer.is_empty() {
-                let _ = writeln!(console.out, "{}", texts.get(Word::NothingPrepared));
-                return Err(End::Nothing);
-            }
-            match answer.parse::<usize>() {
-                Ok(number) if (1..=writable).contains(&number) => return Ok(number - 1),
-                _ => {
-                    let count = writable.to_string();
-                    let _ = writeln!(console.out, "{}", texts.fill(Word::TypeNumber, &[&count]));
-                }
             }
         }
     }
@@ -906,7 +999,7 @@ mod tests {
     #[test]
     fn a_stick_is_picked_by_its_number_after_a_wrong_one() {
         let ran = run("x\n3\n2\n", true, |console| {
-            match list().choose(&texts(), console) {
+            match list().choose(&texts(), console, &mut || None) {
                 Ok(at) => {
                     assert_eq!(at, 1, "PHOTO, the second stick that can be written");
                     End::Done
@@ -924,16 +1017,74 @@ mod tests {
         assert_eq!(ran.out.matches("Type a number from 1 to 2.").count(), 2);
     }
 
+    /// Answers that come after `waits` looks found none.
+    struct Late {
+        lines: Cursor<Vec<u8>>,
+        waits: usize,
+    }
+
+    impl io::Read for Late {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            io::Read::read(&mut self.lines, buffer)
+        }
+    }
+
+    impl BufRead for Late {
+        fn fill_buf(&mut self) -> io::Result<&[u8]> {
+            self.lines.fill_buf()
+        }
+
+        fn consume(&mut self, amount: usize) {
+            self.lines.consume(amount)
+        }
+    }
+
+    impl Answers for Late {
+        fn ready(&mut self, _time: Duration) -> bool {
+            self.waits = self.waits.saturating_sub(1);
+            self.waits == 0
+        }
+
+        fn discard(&mut self) {
+            self.lines = Cursor::new(b"1\n".to_vec());
+        }
+    }
+
+    #[test]
+    fn the_list_follows_sticks_that_come_or_go_while_it_asks() {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut input = Late {
+            lines: Cursor::new(b"2\n".to_vec()),
+            waits: 3,
+        };
+        let mut console = Console {
+            input: &mut input,
+            out: &mut out,
+            err: &mut err,
+            asking: true,
+            terminal: false,
+        };
+        // GAMES-1 is pulled, NEW comes: the list is shown again and what was typed is dropped.
+        let mut lists = vec![StickList {
+            rows: vec![row("NEW", true), row("PHOTO", true)],
+        }];
+        let at = list().choose(&texts(), &mut console, &mut || lists.pop());
+        assert_eq!(at, Ok(0), "NEW, the first stick of the new list");
+        let out = String::from_utf8(out).unwrap();
+        assert_eq!(out.matches("USB sticks").count(), 2, "{out}");
+        assert!(out.contains("  1  NEW  /media/ben/NEW"), "{out}");
+    }
+
     #[test]
     fn enter_alone_prepares_nothing_and_a_script_is_not_asked() {
         let ran = run("\n", true, |console| {
-            list().choose(&texts(), console).unwrap_err()
+            list().choose(&texts(), console, &mut || None).unwrap_err()
         });
         assert_eq!(ran.end, End::Nothing);
         assert!(ran.out.ends_with("Nothing prepared.\n"));
 
         let ran = run("1\n", false, |console| {
-            list().choose(&texts(), console).unwrap_err()
+            list().choose(&texts(), console, &mut || None).unwrap_err()
         });
         assert_eq!(ran.end, End::Usage);
         assert!(ran.out.contains("GAMES-1"));
@@ -942,9 +1093,9 @@ mod tests {
 
     #[test]
     fn no_stick_says_how_to_go_on() {
-        let empty = StickList { rows: Vec::new() };
+        let mut empty = StickList { rows: Vec::new() };
         let ran = run("", true, |console| {
-            empty.choose(&texts(), console).unwrap_err()
+            empty.choose(&texts(), console, &mut || None).unwrap_err()
         });
         assert_eq!(ran.end, End::NoStick);
         assert!(ran.out.is_empty());
