@@ -249,8 +249,6 @@ impl Texts {
             StartObstacle::CopyProtected => Word::ReasonCopyProtected,
             StartObstacle::CdWithoutInstall => Word::ReasonCd,
             StartObstacle::HardFile => Word::ReasonHardFile,
-            StartObstacle::Lzx => Word::ReasonLzx,
-            StartObstacle::FileNames => Word::ReasonFileNames,
             StartObstacle::Kickstart(Some(version)) => {
                 return self.fill(Word::ReasonKickstart, &[version.name()]);
             }

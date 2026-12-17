@@ -850,7 +850,7 @@ words! {
     /// Copied, converted, already there.
     CopiedConverted => "{} copied, {} converted, {} were already there.",
     PerTarget => "ARL on the THEA1200: {}. THEA1200 Carousel: {}.",
-    CarouselOnly => "Carousel only: {} ARL can't start yet",
+    CarouselOnlyCount => "Carousel only: {} ARL can't start yet",
     LeftOut => "Left out: {} can't start on the THEA1200",
     StartsByItself => "ARL starts by itself when the THEA1200 starts in Workbench mode.",
     BootModeBoth => "Workbench mode shows ARL, Carousel mode the THEA1200 Carousel: Options › Device options › Boot mode on the THEA1200.",
@@ -872,9 +872,7 @@ words! {
     ReasonCopyProtected => "Copy-protected disk images without a WHDLoad install",
     ReasonCd => "CD games without a WHDLoad install",
     ReasonHardFile => "Hard files",
-    ReasonLzx => "WHDLoad installs packed as LZX",
     ReasonWhdloadPacking => "WHDLoad installs packed as LZX or not packed",
-    ReasonFileNames => "File names a FAT or exFAT stick can't hold",
     ReasonKickstart => "Kickstart {} is not among your ROMs",
     ReasonAnyKickstart => "Their Kickstart is not among your ROMs",
     ReasonKickstartFiles => "WHDLoad's files for Kickstart {} are missing; ARL fetches them when it is online",
