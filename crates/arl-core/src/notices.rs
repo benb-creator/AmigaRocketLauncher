@@ -127,6 +127,10 @@ pub enum NoticeKind {
         name: Arc<str>,
         result: Rc<PrepResult>,
     },
+    /// The stick was pulled while it was being prepared; it is not ready.
+    RemovedWhilePreparing {
+        name: Arc<str>,
+    },
     /// ARL's own file (settings, session) could not be written.
     NotSaved {
         path: Arc<Path>,

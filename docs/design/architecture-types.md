@@ -2070,6 +2070,8 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `MenuPanel` (`arl-ui`) | K.75 | The flow of 2.16 in the panel: every plugged-in stick (in use or offered), the look with its block, the summary with the target as first row, the reason lists with counts and their games, the preparing page with Stop, the result page (start hook outcome from `PrepResult::hook`, Boot mode line, Eject, Close) or the failure with Try again. `MenuPanel::preparation(ui)` opens the page of the last preparation (Menu row, Activity panel). The row "Prepare stick for THEA1200…" always shows | 2.8, 2.16 |
 | `Ui::seen_preparation`, `set_seen_preparation` (`arl-ui`) | – | The preparation whose result page was shown; the Menu row says `done` / `failed` until then | 2.16 |
 | `PrepareLook::result` | K.73 | Gone: the result is the Menu's page; the notice `StickPrepared` is a toast now | 2.16 |
+| `NoticeKind::RemovedWhilePreparing { name }` (`arl-core`), `PrepPlan` | – | New notice when a preparation fails and its stick is gone from its mount point; the UI shows the dialog of 2.16. `PrepPlan` keeps the stick's label (private), so both notices name a stick that is not a game source too | 2.16 "The stick is pulled" |
+| `Word` (`arl-ui`) | K.74 | The old flow's words are gone (`PrepSummary`, `CannotConvert`, `NotOnStick`, `Obstacle*`, `Planning`, `PrepArlSummary`, `PrepBothSummary`, `CantStartOnThea`, `TargetBoth`, `StickReady*`, `StickSteps*`, `StickNotWritten`); the window's own phrases of 2.9, 2.14 and 2.16 are one block at the end of the table | – |
 
 ### K.79 R08: LhA writer, WHDLoad drawers as `.lha`, files of ADFs
 

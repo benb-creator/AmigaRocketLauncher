@@ -101,7 +101,7 @@ impl StickPrep {
         then: impl FnOnce(PrepPlan) + 'static,
     ) {
         let ctx = &self.ctx;
-        let target_id = target.id().clone();
+        let (target_id, name) = (target.id().clone(), target.name());
         let root = target
             .root()
             .map(|root| root.to_path_buf())
@@ -220,6 +220,7 @@ impl StickPrep {
                 whdload,
                 front_end: ArlPart::has_program(&front_end),
                 stick: target_id,
+                name,
                 root,
                 works: Vec::new(),
                 device: planned.device,
@@ -291,6 +292,7 @@ impl StickPrep {
     /// Writes what the plan lists; for ARL also the catalog of the games it can start, and takes
     /// back what its front end recorded there.
     pub fn start(&self, plan: PrepPlan) -> Rc<Job> {
+        let root = plan.root;
         let mut pairs = plan.works;
         pairs.sort_by(|a, b| a.1.entry.sort_title.cmp(&b.1.entry.sort_title));
         let (games, mut works): (Vec<Rc<Game>>, Vec<Work>) = pairs.into_iter().unzip();
@@ -313,7 +315,7 @@ impl StickPrep {
             _ => None,
         };
         let task = Preparation {
-            root: plan.root,
+            root: root.clone(),
             works,
             arl,
             note: note.map(|file| (file, Timestamp(self.ctx.environment.clock.now()))),
@@ -327,7 +329,7 @@ impl StickPrep {
             can_pause: true,
             can_cancel: true,
         };
-        let (this, target, stick) = (self.this.clone(), plan.target, plan.stick);
+        let (this, target, name) = (self.this.clone(), plan.target, plan.name);
         let job = self.ctx.jobs.start(
             spec,
             task,
@@ -365,17 +367,17 @@ impl StickPrep {
                     hook: report.hook,
                 });
                 this.result.set(Some(result.clone()));
-                if report.failure.is_none() {
-                    let sources = ctx.library.sources().snapshot();
-                    let name = (sources.iter())
-                        .find(|source| *source.id() == stick)
-                        .map_or_else(|| Arc::from(""), |source| source.name());
-                    ctx.notices.emit(Notice {
-                        kind: NoticeKind::StickPrepared { name, result },
-                        technical: None,
-                        actions: Vec::new(),
-                    });
-                }
+                let kind = match report.failure {
+                    None => NoticeKind::StickPrepared { name, result },
+                    // A stick pulled while it was written is gone from its mount point.
+                    Some(_) if !root.is_dir() => NoticeKind::RemovedWhilePreparing { name },
+                    Some(_) => return,
+                };
+                ctx.notices.emit(Notice {
+                    kind,
+                    technical: None,
+                    actions: Vec::new(),
+                });
             },
         );
         self.job.set(Some(job.clone()));
@@ -470,6 +472,8 @@ pub struct PrepPlan {
     /// For ARL: this ARL has the front end's program for the stick (`amiga/thea1200/ARL/arl`).
     pub front_end: bool,
     stick: SourceId,
+    /// The stick's label, also for a stick that is not a game source.
+    name: Arc<str>,
     root: PathBuf,
     /// Every game the stick will have, also those that are there already.
     works: Vec<(Rc<Game>, Work)>,

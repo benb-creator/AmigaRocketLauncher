@@ -249,4 +249,3 @@ mod tests {
         assert_eq!(echoed.as_bytes(), SystemDisk::HOOK);
     }
 }
-

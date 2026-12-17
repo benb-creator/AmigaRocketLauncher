@@ -424,42 +424,24 @@ words! {
     EjectFailedText => "Close what uses it, then try again.",
     Wait => "Wait",
     Restart => "Restart",
-    Planning => "Looking at the games…",
-    /// What a preparation does: games to copy, to convert, that cannot be converted.
-    PrepSummary => "{} to copy, {} to convert, {} cannot be converted.",
     /// Space a preparation needs and the free space of the stick.
     PrepSpace => "{} needed, {} free.",
     PrepNoPackage => "The THEA1200 WHDLoad package is not on the stick; WHDLoad games need it.",
     PrepUpToDate => "The stick is up to date.",
     PrepNoSpace => "There is not enough free space on the stick.",
-    CannotConvert => "Cannot be converted",
     Start => "Start",
     Gigabytes => "{} GB",
     Megabytes => "{} MB",
-    ObstacleOnline => "online only",
-    ObstacleImage => "image format",
-    ObstacleWhdload => "WHDLoad as LZX",
-    ObstacleEncrypted => "encrypted DMS",
-    ObstacleTooLarge => "file too large",
-    ObstacleUnreadable => "not readable",
-    ObstacleTooMany => "past the 16,000 games a stick holds",
-    NotOnStick => "Not on the stick",
     // Prepare stick for ARL on the THEA1200 (`thea1200-frontend.md` 3.5, 4).
     PrepTargetTitle => "Prepare it for",
-    TargetBoth => "ARL and the THEA1200 Carousel",
     TargetArl => "ARL on the THEA1200",
     TargetMenu => "THEA1200 Carousel",
-    /// For ARL alone: the games of its catalog, and how many stay off the stick as they can't start.
-    PrepArlSummary => "{} for ARL on the THEA1200; {} can't start there and stay off the stick.",
-    /// For both: the games on the stick, and how many of them ARL starts.
-    PrepBothSummary => "{} for the stick; ARL on the THEA1200 starts {} of them, the THEA1200 Carousel the others too.",
     /// WHDLoad drawers on the stick that ARL's catalog no longer uses: their number and size.
     PrepOldDrawers => "WHDLoad drawers on the stick that ARL no longer uses: {} ({}). They stay, with any saves in them; delete them yourself once you don't need them.",
     CarouselOnly => "Carousel only",
     PrepNoWhdload => "ARL has not fetched WHDLoad yet; games start only with it. ARL fetches it when it is online.",
     PrepNoProgram => "This ARL has no THEA1200 program. The stick gets the games without it.",
     PrepNoKickstarts => "The THEA1200's own Kickstarts are not on the stick, so ARL leaves out the games that need one. The THEA1200 puts them into THEA1200/Kickstarts when RGL's WHDLoad package is on the stick.",
-    CantStartOnThea => "Can't start on THEA1200",
     StartFloppies => "Floppy games need a WHDLoad install for now.",
     StartCopyProtected => "Its disks have a copy protection that only an original disk drive or a WHDLoad install can handle.",
     StartCd => "CD games need a WHDLoad install.",
@@ -471,12 +453,6 @@ words! {
     StartFailed => "It did not start on the THEA1200.",
     /// The result of a preparation.
     StickReady => "{} is ready for the THEA1200",
-    StickReadyArl => "{} on the stick; ARL on the THEA1200 starts {} of them.",
-    StickSteps => "Once on the THEA1200: set Options › Device options › Boot mode to Workbench. Then open the Shell (System › System › Shell) and type  execute DH2:ARL/install\nFrom then on ARL starts with the THEA1200.",
-    /// The steps when the stick's Workbench already starts ARL.
-    StickStepsHooked => "Once on the THEA1200: set Options › Device options › Boot mode to Workbench. From then on ARL starts with the THEA1200.",
-    StickReadyMenu => "{} copied, {} converted.",
-    StickNotWritten => "{} could not be written: their files can't be read.",
     // The Activity panel (`ux.md` 2.12).
     NothingRunning => "Nothing is running.",
     Finished => "Finished",
@@ -942,6 +918,8 @@ words! {
     NotPluggedIn => "Not plugged in",
     /// More scans after the one named.
     MoreToScan => "{} more to scan",
+    /// A preparation waits for the scan of its stick.
+    WaitingForScan => "waiting – {} is being scanned",
 }
 
 /// The text table of the chosen language.

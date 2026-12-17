@@ -87,20 +87,25 @@ impl NoticeView {
         }
     }
 
-    /// The dialog for a notice the user must not miss (`ux.md` 2.12): a stick removed while it was
-    /// written.
+    /// The dialog for a notice the user must not miss (`ux.md` 2.12, 2.16): a stick removed while it
+    /// was written or prepared.
     fn dialog<U: Host + 'static>(texts: &Texts, notice: &Notice) -> Option<Dialog<U>> {
-        let NoticeKind::SourceRemovedWhileWriting { name } = &notice.kind else {
-            return None;
-        };
-        Some(
-            Dialog::new(
+        let (title, text) = match &notice.kind {
+            NoticeKind::SourceRemovedWhileWriting { name } => (
                 texts.fill(Word::RemovedWhileSaving, &[&**name]),
                 texts.get(Word::LastDownloadIncomplete),
-            )
-            .button(texts.get(Word::Ok), |_| Transition::Close)
-            .safe()
-            .cancel(),
+            ),
+            NoticeKind::RemovedWhilePreparing { name } => (
+                texts.fill(Word::PulledTitle, &[&**name]),
+                texts.get(Word::PulledText),
+            ),
+            _ => return None,
+        };
+        Some(
+            Dialog::new(title, text)
+                .button(texts.get(Word::Ok), |_| Transition::Close)
+                .safe()
+                .cancel(),
         )
     }
 
@@ -428,6 +433,10 @@ mod tests {
         }));
         view.update(&mut host, &mut navigator);
         assert_eq!((navigator.toasts().count(), navigator.overlays()), (1, 1));
+        // Pulled out while it was prepared: a dialog too.
+        notices.emit(notice(NoticeKind::RemovedWhilePreparing { name: stick() }));
+        view.update(&mut host, &mut navigator);
+        assert_eq!(navigator.overlays(), 2);
     }
 
     #[test]

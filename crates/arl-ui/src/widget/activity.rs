@@ -100,8 +100,22 @@ impl JobWords {
         let share = (progress.total)
             .filter(|&total| total > 0)
             .map(|total| progress.done.min(total) as f32 / total as f32);
+        // A stick in use is prepared after its scan (`ux.md` 2.16).
+        let scanned = || {
+            (self.app.jobs().running().snapshot().iter())
+                .any(|scan| *scan.kind() == JobKind::Scan && scan.subject() == job.subject())
+        };
         let waiting = match job.state() {
             JobState::Running | JobState::Done => None,
+            JobState::Queued | JobState::Waiting(WaitReason::Queue)
+                if *job.kind() == JobKind::StickPrep && scanned() =>
+            {
+                let name = match job.subject() {
+                    JobSubject::Source(id) => self.captions.place(id),
+                    _ => String::new(),
+                };
+                Some(self.texts.fill(Word::WaitingForScan, &[&name]))
+            }
             _ => Some(self.state(job)),
         };
         Moment {
