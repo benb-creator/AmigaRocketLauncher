@@ -1,6 +1,7 @@
 /* arl bench (thea1200-frontend.md 1.5, 5.4): how long drawing into the back buffer, copying to the
-   screen and reading tiles take, against the targets of 1.5; written to ARL/state/log.txt. Then a
-   test page of colours, pictures, fonts, icons and shapes stays on the screen for 5 seconds. */
+   screen and reading tiles take, against the targets of 1.5; written to ARL/state/bench.txt, so
+   the last run's log.txt stays. Then a test page of colours, pictures, fonts, icons and shapes
+   stays on the screen for 5 seconds. */
 #ifndef ARL_UI_BENCH_H
 #define ARL_UI_BENCH_H
 

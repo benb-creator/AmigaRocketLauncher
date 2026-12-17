@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # arl bench in Amiberry with the JIT on (task B04; thea1200-frontend.md 1.5, 5.4): the times go to
-# ARL/state/log.txt, with the backend ARL picks (Picasso96 in the user's Workbench, 16 bit), with
+# ARL/state/bench.txt, with the backend ARL picks (Picasso96 in the user's Workbench, 16 bit), with
 # the 8-bit backend, and with cgx (Picasso96's cybergraphics.library). The test pages of the first
 # two are saved as screenshots.
 # Usage: tests/e2e/bench.sh [folder for the logs and screenshots]. Needs ARL's ui files in
@@ -25,22 +25,22 @@ cat >"$stick/ARL/start" <<'START'
 FailAt 21
 Stack 32000
 DH2:ARL/arl bench >DH2:e2e/bench16.out
-Rename DH2:ARL/state/log.txt DH2:e2e/bench16.txt
+Rename DH2:ARL/state/bench.txt DH2:e2e/bench16.txt
 DH2:ARL/arl bench chunky8 >DH2:e2e/bench8.out
-Rename DH2:ARL/state/log.txt DH2:e2e/bench8.txt
+Rename DH2:ARL/state/bench.txt DH2:e2e/bench8.txt
 DH2:ARL/arl bench cgx >DH2:e2e/benchcgx.out
-Rename DH2:ARL/state/log.txt DH2:e2e/benchcgx.txt
+Rename DH2:ARL/state/bench.txt DH2:e2e/benchcgx.txt
 Echo >DH2:e2e/done "done"
 START
 cat >"$stick/e2e/prep" <<'PREP'
 Execute DH2:ARL/install
 PREP
 
-# The test page shows for 5 s after log.txt is written.
+# The test page shows for 5 s after bench.txt is written.
 "$amiga/../tools/amiga-run.sh" --stick "$stick" --prep "$stick/e2e/prep" --conf cachesize=16384 --conf cycle_exact=false \
     --conf cpu_cycle_exact=false --conf cpu_memory_cycle_exact=false \
-    --until ARL/state/log.txt --sleep 2 --shot "$out/b04-bench-16.png" \
-    --until e2e/bench16.txt --until ARL/state/log.txt --sleep 2 --shot "$out/b04-bench-8.png" \
+    --until ARL/state/bench.txt --sleep 2 --shot "$out/b04-bench-16.png" \
+    --until e2e/bench16.txt --until ARL/state/bench.txt --sleep 2 --shot "$out/b04-bench-8.png" \
     --until e2e/done | tee "$stick/run.txt"
 cp "$stick/e2e/bench16.txt" "$out/b04-bench-16.txt"
 cp "$stick/e2e/bench8.txt" "$out/b04-bench-8.txt"

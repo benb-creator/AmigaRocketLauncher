@@ -240,7 +240,7 @@ int bench_run(const DisplayKind *const *kinds, Mem *mem, const char *folder, con
     bench_print(bench);
     if (error != DISPLAY_OK) {
         fprintf(out, "arl bench: no screen.\n");
-        log_save(&bench->log, state);
+        log_save_as(&bench->log, state, "bench");
         mem_free(mem, bench->tile);
         fonts_close(&bench->fonts);
         mem_free(mem, bench);
@@ -269,8 +269,8 @@ int bench_run(const DisplayKind *const *kinds, Mem *mem, const char *folder, con
     Rect all = rect_make(0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT);
     display_flush(&bench->display, &all, 1);
     bench_print(bench);
-    if (!log_save(&bench->log, state))
-        fprintf(out, "arl bench: can't write %s/log.txt\n", state);
+    if (!log_save_as(&bench->log, state, "bench"))
+        fprintf(out, "arl bench: can't write %s/bench.txt\n", state);
     pause(5000);
     display_close(&bench->display);
     mem_free(mem, bench->tile);

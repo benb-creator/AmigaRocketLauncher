@@ -23,7 +23,7 @@ void test_bench_logs_its_times(void)
     CHECK(mem.used == 0);
     fclose(out);
     char path[600];
-    snprintf(path, sizeof path, "%s/state/log.txt", folder);
+    snprintf(path, sizeof path, "%s/state/bench.txt", folder);
     File log;
     CHECK(file_open(&log, path));
     static char text[4096];

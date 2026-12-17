@@ -41,7 +41,13 @@ bool log_keep_previous(const char *folder)
 
 bool log_save(const Log *log, const char *folder)
 {
-    char path[256], tmp[256];
-    return file_join(path, sizeof path, folder, "log.txt")
-        && file_join(tmp, sizeof tmp, folder, "log.new") && file_replace(path, tmp, log->text, log->used);
+    return log_save_as(log, folder, "log");
+}
+
+bool log_save_as(const Log *log, const char *folder, const char *name)
+{
+    char file[64], path[256], tmp[256];
+    return snprintf(file, sizeof file, "%s.txt", name) < (int)sizeof file && file_join(path, sizeof path, folder, file)
+        && snprintf(file, sizeof file, "%s.new", name) < (int)sizeof file && file_join(tmp, sizeof tmp, folder, file)
+        && file_replace(path, tmp, log->text, log->used);
 }

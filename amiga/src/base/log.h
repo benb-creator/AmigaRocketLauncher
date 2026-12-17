@@ -20,5 +20,7 @@ void log_add(Log *log, const char *format, ...) __attribute__((format(printf, 2,
 bool log_keep_previous(const char *folder);
 /* Writes the lines as log.txt in folder (ARL/state, made by ARL on the PC). */
 bool log_save(const Log *log, const char *folder);
+/* The same as name.txt (through name.new): arl bench writes bench.txt, so the last run's log stays. */
+bool log_save_as(const Log *log, const char *folder, const char *name);
 
 #endif
