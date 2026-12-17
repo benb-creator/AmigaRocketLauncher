@@ -20,8 +20,9 @@ typedef struct {
     int16_t progress_y;
 } LaunchScreen;
 
-/* The note of a game that does not return (stick-catalog.md 5). */
-#define LAUNCH_NOTE "Leaving this game restarts the THEA1200: HOME \x9B Start Workbench, then ARL starts again."
+/* The note of a game that does not return (stick-catalog.md 5): the case's HOME button ends the
+   Workbench session without pad or power switch (thea1200-route-b.md 11.3). */
+#define LAUNCH_NOTE "To leave this game, hold HOME on the side of the THEA1200 for 2 s, then restart Workbench."
 
 /* "Back to ARL: F10 · Next disk: F9" for launch: the one quit key of every game (LAUNCH_QUIT_KEY). */
 void launch_keys(char *keys, uint32_t size, const Launch *launch);

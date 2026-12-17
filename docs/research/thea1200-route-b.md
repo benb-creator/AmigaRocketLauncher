@@ -293,3 +293,57 @@ Catalog changes (minor versions): the slave's quit key per game; WHDLoad options
 5. Does THEGAMEPAD reach Amiga programs as a CD32 pad in Workbench mode, and can RGL's per-program key mapping put the quit key on a pad button there?
 6. Boot mode = Workbench without a stick; System image name and format on the stick (only for a PC-side hook).
 7. May ARL use RGL's THEA1200-tools (`prefs set cpu_jit off`) when the device's Workbench has them, or fetch them for the user?
+
+## 11. A way out when a game takes over the keyboard or hangs (2026-12-17)
+
+On the device, the user could not leave Cybernetix and Donkey Kong: F10 did nothing, the pad is broken, so the THEA1200 was switched off (`docs/TODO.md` 3). The front end now gives every game `QuitKey=89` (F10). This section asks how a keyboard way out can still work when a game takes over the keyboard or hangs. Research only; nothing of it is built. Marks as at the top.
+
+### 11.1 How WHDLoad's quit key works
+
+| Fact | Mark, source |
+|---|---|
+| `QuitKey` overwrites the slave's `ws_keyexit`; "WHDLoad itself also checks for this key code on each interrupt if the VBR is moved (requires 68010+ and that NoVBRMove/S is not set)" | Verified: `whdload.doc` (WHDLoad 20.1 developer package), `ws_keyexit`; [opt.html](https://www.whdload.de/docs/en/opt.html) `QuitKey/K/N` |
+| On each interrupt WHDLoad looks whether a key was pressed, compares it with QuitKey, DebugKey and FreezeKey, else hands it to the program's PORTS interrupt or acknowledges it. Slave flag `NoKbd`: no acknowledge, for programs that read the keyboard in the vertical blank | Verified: `whdload.doc`, `WHDLF_NoKbd` |
+| WHDLoad reacts on key-up, not key-down, since 17.0 | Verified: [History](https://www.whdload.de/docs/History.html) |
+| Buttons as QuitKey: rawkeys `$100`–`$11a` (mouse, joystick, CD32 pad, Play+Reverse+Forward from 18.4), from 16.8; they need the program's vertical blank interrupt; a pad button as QuitKey stops the program from reading the pad. There is one QuitKey, so F10 and a button exclude each other | Verified: [rawkey.html](https://www.whdload.de/docs/en/rawkey.html) |
+| So the key does nothing when no interrupt reaches WHDLoad's handler (the program turned interrupts off or loops at interrupt level 7 after a crash), when it polls the keyboard with the CIA interrupt off, when the options carry `NoVBRMove`, or when the emulated CPU stands still | Inference from the conditions above |
+| Cybernetix: its slave quits with `*` on the keypad, not F10. F10 doing nothing is explained by that alone; the one quit key now covers it | Verified: [whdload.de/games/Cybernetix.html](https://www.whdload.de/games/Cybernetix.html); "covers it": inference, the slave's own handler may compare a fixed key, WHDLoad's check still runs |
+| Donkey Kong: Amiberry's WHDLoad database has two: Bignonia's (JOTD 2002, flags `NoKbd`, "WHDLoad QUITKEY works", F10) and JOTD's later `DonkeyKong` v1.0–1.2. Which one the user has is not known. With F10 as its own key and declared QuitKey support, a hang with interrupts off is the likely cause | Verified: [whdload.de/games/DonkeyKong.html](https://www.whdload.de/games/DonkeyKong.html), `whdboot/game-data/whdload_db.json` in Amiberry (commit `774889b`, 2026-12-15); cause: inference |
+
+### 11.2 NMI: the interrupt a game cannot switch off
+
+| Fact | Mark, source |
+|---|---|
+| `NoAutoVec/S`: "If selected WHDLoad will not quit if an unexpected autovector interrupt or NMI occurs (vectors #25-31 / $64-$7c)". Without it, an NMI makes WHDLoad quit | Verified: [opt.html](https://www.whdload.de/docs/en/opt.html) |
+| With a supported freezer in memory (HRTmon, ThrillKill, or any freezer with the generic `ACAF` signature before its NMI handler) WHDLoad forwards NMIs to it instead | Verified: [freezer.html](https://www.whdload.de/docs/en/freezer.html) |
+| WHDLoad's exception table lives at its moved VBR, outside the game's memory, and level 7 cannot be masked by the CPU's interrupt level, so an NMI reaches WHDLoad while a game loops with interrupts off | Inference (68020 interrupt model; WHDLoad moves the VBR, docs above) |
+| What WHDLoad shows on such a quit (a requester or nothing) and its return code | Not verified |
+| AmigaOS outside WHDLoad: exec runs the NMI server chain on level 7; without servers nothing happens, so an NMI while ARL runs would be harmless | Inference, not tried |
+
+### 11.3 Raising an NMI, or another way out, on the THEA1200
+
+| Way | Mark, source |
+|---|---|
+| Amiberry has the input event `SPC_IRQ7` ("Level 7 interrupt", `IRQ_forced(7, -1)`). Its default keyboard table binds it to End (Amiberry's "special" qualifier) + Shift + Pause | Verified: Amiberry source, `src/inputevents.def`, `src/inputdevice.cpp` (`AKS_IRQ7`), `src/osdep/keyboard.cpp` (`keytrans_amiga`), commit `774889b` |
+| The THEA1200's own keyboard is an A1200 layout without End and Pause. Whether a USB PC keyboard on the device sends them to Amiberry, and whether RGL's build keeps Amiberry's default table | Not verified |
+| Any key can carry events in a UAE configuration: `input.config=N` and `input.N.keyboard.D.button.<code>=<event>[,<event>]` (written by `write_kbr_config` in `inputdevice.cpp`). The device reads `thea1200_system.uae` from the stick (its own lines such as `amiberry.ignore_gui=yes`); whether it keeps input lines added there | Format verified in the source; the device: not verified |
+| The HOME button on the side of the case: "To exit Workbench mode, hold down the HOME button on the side of THEA1200 case for more than two seconds. This will close Workbench and end your session", then an options menu offers "restart Workbench" (then ARL starts again through the hook) or the Carousel. No pad and no switching off needed; it ends the session like a reset | Verified: [RGL, Using Workbench on THEA1200](https://retrogames.biz/support/thea1200/workbench/) (firmware 1.0.3); that it works while a game hangs: inference (the device handles it outside the emulated Amiga) |
+| A keyboard key for the device's HOME menu: none documented on RGL's support pages and FAQ; the user manual (Google Drive) was not read | Not verified |
+| RGL's `AmiQuit` and Amiga Forever's `C:Shutdown` quit the emulator (uaelib call 13): the session ends, ARL does not come back | Verified: `thea1200-empty-stick.md` (code of `C/Shutdown`) |
+
+### 11.4 The JIT
+
+| Fact | Mark, source |
+|---|---|
+| The device's Workbench configuration on the user's stick (`thea1200_system.uae`) has no `cachesize` line; Amiberry's default is 0, JIT off | Verified: the user's file (local copy in `/workspace/arl-cache/thea1200/`), `src/cfgfile.cpp` `default_prefs` (`p->cachesize = 0`); that the device adds nothing: not verified |
+| In Workbench mode the System Manager (Work drawer) switches CPU speed and JIT; RGL's THEA1200-tools do the same from a Shell: `prefs set cpu_jit on\|off` (RGL-private uaelib calls) | Verified: [RGL, Using Workbench](https://retrogames.biz/support/thea1200/workbench/) ("CPU tab"); §6 and the strings of `prefs` ("Invalid JIT setting") |
+| Amiberry's WHDLoad database sets JIT for 2 of 11,397 entries and never switches it off: its WHDLoad booter starts games without JIT | Verified: `whdload_db.json` (hardware keys counted); conclusion: inference |
+| Locally, Amiberry with JIT stalled once in B06 | Measured (thea1200-frontend.md A, B06) |
+| If the user's Workbench mode runs with JIT on, hangs of hardware-banging games are plausible from it | Inference |
+
+### 11.5 Proposal
+
+1. **Now, text only:** the note of a game that does not return names the way that works without pad and power switch: hold HOME on the side of the THEA1200 for 2 s, then restart Workbench; ARL starts again. (Changed in the front end with this research.)
+2. **JIT off for games** (small): if `C:prefs` from THEA1200-tools is on the Workbench, ARL logs `prefs get cpu_jit` at start and runs `prefs set cpu_jit off` before WHDLoad and the old value after. Device test first: do Donkey Kong and Cybernetix return with F10 when JIT is off in the System Manager? ARL does not ship THEA1200-tools (RGL states no licence); the user installs them.
+3. **An NMI key** (needs a device probe before any build): (a) with a USB PC keyboard, End+Shift+Pause in a game under WHDLoad; (b) add `input.config=1` and a line mapping a free key (or F10 as F10 plus `SPC_IRQ7`) to `thea1200_system.uae`, start Workbench mode and check the mapping in a game. If (b) works, the stick preparation writes the line and Details names the key: it ends any game under WHDLoad that the emulator still runs, also one that hangs with interrupts off. Before that, check locally in Amiberry (when emulator runs are allowed) what WHDLoad shows on an NMI and which code it returns.
+4. **Not worth it:** a freezer of ARL's own through the `ACAF` interface (WHDLoad already quits on an NMI without one), a pad button as QuitKey (one QuitKey only; the user wants the keyboard), `TimeOut/K/N` (quits after a fixed time).

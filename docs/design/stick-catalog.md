@@ -163,7 +163,9 @@ Not verified: how much `RAM:` takes beyond the unpacked size, and how long unpac
 
 **Games that do not return** (`decisions.md`, the one exception to "no reset"): such a game stays startable. ARL on the PC fills "returns" from its check in Amiberry (the game started, then the quit key gave return code 0: returns) or from known data. For a record with "returns" = 2 the front end shows, on the details page in place of the key line, and on the launch screen for 2 s instead of 500 ms:
 
-> Leaving this game restarts the THEA1200: HOME › Start Workbench, then ARL starts again.
+> To leave this game, hold HOME on the side of the THEA1200 for 2 s, then restart Workbench.
+
+(Holding the case's HOME button for 2 s ends the Workbench session; its menu restarts Workbench, and the hook starts ARL again: RGL, "Using Workbench on THEA1200".)
 
 "Not tested" shows nothing, like "returns".
 
