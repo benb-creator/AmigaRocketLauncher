@@ -32,6 +32,8 @@ A command the user can run in a terminal, e.g. `arl prepare-stick [--stick <moun
 - Detection: `thea1200_system.vhd` present → write the start hook into it (see above) and add ARL; absent → prepare games and ARL, then either build the disks (if allowed and working) or tell the user to start Workbench mode once with the stick, after which a second, short preparation adds the hook. Same for `THEA1200/version.txt`.
 - Answered: Cloanto's `S:AFShared-Startup` (run at every boot, after `S:User-Startup`) runs only a script the Amiga Forever host passes (`GetHostVar AF-Execute`) or `AF-Application:S/user-startup` (and then shuts down unless `S/NoShutdown` exists). Neither exists on the device, so it cannot start ARL; the hook stays in `S:User-Startup`, now written from the PC.
 
+**WHDLoad installs without an .lha (from the one-stick work, 2026-12-17).** Installs the user has as folders or LZX archives can't go on the stick today, because ARL can't write `.lha`, and are listed as left out. Option: write LhA archives with the "-lh0-" (stored, uncompressed) method, which is simple to produce. Check that the Carousel and WHDLoad's tools accept -lh0- archives before relying on it.
+
 ## 2. Preparing a stick for the THEA1200 must be easy to find in the UI
 
 The user could not find how to prepare a stick. "Prepare stick for THEA1200…" shows in the Menu only after the stick was picked as a game source. On a desktop, the only way to pick it is a short-lived toast ("<stick> is left untouched · Look for games on <stick>"), which works with the mouse only (`crates/arl-ui/src/screen/panels/menu.rs`, the `Word::PrepareStick` row).
