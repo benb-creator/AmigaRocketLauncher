@@ -18,6 +18,8 @@ A command the user can run in a terminal, e.g. `arl prepare-stick [--stick <moun
 - No copies (user decision): each game is on the stick once, in the Carousel's format (`.lha`, `.adf`, `.m3u`). ARL uses those same files and starts a WHDLoad game by unpacking its `.lha` to RAM: when Play is pressed. Games already on the stick stay where they are. Measure the start time on a 68020; if unpacking makes it slow, show progress on the launch screen rather than keeping a second copy.
 - Both write their own catalog; a second preparation must update both without touching saves.
 
+**Only games that can start (user decision, 2026-12-17).** The THEA1200 catalog holds only games that ARL can start there. Games without a launch record are left out of the stick's catalog (R05 writer, front-end badge and "Can't start" tree no longer needed). The Prepare-stick summary on the PC, in the GUI and the terminal tool, lists the left-out games with their reasons. Games found to fail on the device (an error, or a return within about a second) are left out at the next preparation too.
+
 ## 2. Preparing a stick for the THEA1200 must be easy to find in the UI
 
 The user could not find how to prepare a stick. "Prepare stick for THEA1200…" shows in the Menu only after the stick was picked as a game source. On a desktop, the only way to pick it is a short-lived toast ("<stick> is left untouched · Look for games on <stick>"), which works with the mouse only (`crates/arl-ui/src/screen/panels/menu.rs`, the `Word::PrepareStick` row).
