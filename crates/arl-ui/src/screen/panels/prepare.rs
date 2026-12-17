@@ -54,10 +54,7 @@ impl PrepareLook {
                 return texts.fill(Word::StartKickstart, &[version.name()]);
             }
             StartObstacle::Kickstart(None) => Word::StartAnyKickstart,
-            StartObstacle::KickstartFiles(Some(version)) => {
-                return texts.fill(Word::StartKickstartFiles, &[version.name()]);
-            }
-            StartObstacle::KickstartFiles(None) => Word::StartAnyKickstartFiles,
+            StartObstacle::NoKickstarts => Word::StartNoKickstarts,
             StartObstacle::Unreadable => Word::StartUnreadable,
             StartObstacle::FailedOnDevice => Word::StartFailed,
         };

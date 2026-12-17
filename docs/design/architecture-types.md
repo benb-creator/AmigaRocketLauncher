@@ -2035,3 +2035,11 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `StickLook` | K.73 | `cannot_start()` gone: the catalog has no "Can't start on THEA1200" tree and no reasons | `decisions.md`: only games that can start |
 | `StickCatalog` (R01) | K.66, K.73 | Writes 2.1 and reads 2.0 and 2.1. `CatalogLaunch` gains `archive`, `unpacked`, `saves`; `place()` is the archive, else the drawer (the key of `failed.txt`). `retain_games(keep)` drops games and renumbers the trees' and categories' lists; ARL uses it for games whose files could not be written | `stick-catalog.md` 2.1 |
 | `MenuPanel`, `PrepareLook` (`arl-ui`) | K.73 | Targets "ARL and the THEA1200 Carousel" (first), "ARL on the THEA1200", "THEA1200 Carousel". The summary of both names the games for the stick and how many ARL starts, "Carousel only (n)" with the reasons, "Not on the stick (n)", and the drawers ARL no longer uses with their size | Until the summary of `ux.md` 2.16 is built |
+
+### K.76 one-stick: only the THEA1200's own Kickstarts
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `WhdloadKit` (R04) | K.70 | `new(whdboot, stick)`: no user ROMs, no `rom.key`, no `.RTB` of ARL's fetch. `kickstart(slave)` finds the image by name, size and CRC16 among the files of `THEA1200/Kickstarts/` that have their `.RTB` beside them. `KickstartMissing`: `NoKickstarts` (the folder has no Kickstart image) and `NotFound(image)`; `Shadowed`, `NoRelocation` gone. `has_kickstarts()`. `write()` copies WHDLoad and removes the `kick*` files and `rom.key` that earlier preparations put into `ARL/devs/Kickstarts/`, then the folders if empty; it no longer takes the records' Kickstarts. `KickstartFile` is `name` and `size` | `decisions.md`: Amiga Forever's ROMs are not allowed on the THEA1200 |
+| `StartObstacle` | K.73 | `KickstartFiles(…)` replaced by `NoKickstarts`; `Kickstart(version)` now means the THEA1200's set lacks it | – |
+| `PrepPlan` | K.75 | New `kickstarts`: the stick has the THEA1200's own Kickstarts; the summary says so when not | – |

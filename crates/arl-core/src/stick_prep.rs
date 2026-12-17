@@ -39,11 +39,11 @@ use arl_model::{
 };
 use arl_observable::{List, Value};
 use arl_store::StoreError;
-use arl_store::catalog::{CatalogGame, CatalogMedia, PicturePack, StickCatalog};
+use arl_store::catalog::{CatalogGame, CatalogLaunch, CatalogMedia, PicturePack, StickCatalog};
 use arl_store::safe_file::SafeFile;
 
 use crate::whdload_kit::WhdloadKit;
-use arl_target::{ArlPart, DeviceState, Install, Launch, Played};
+use arl_target::{ArlPart, DeviceState, Install, Played};
 pub use arl_target::{GameArt, GamePictures, OldDrawer, StartObstacle, StickLook, StickPainter};
 pub use prepared::{PreparedFor, StickContent};
 
@@ -212,6 +212,7 @@ impl StickPrep {
                 needed: planned.pictures,
                 free,
                 package: planned.package,
+                kickstarts: planned.kickstarts,
                 whdload,
                 front_end: ArlPart::has_program(&front_end),
                 stick: target_id,
@@ -438,6 +439,9 @@ pub struct PrepPlan {
     /// The THEA1200 WHDLoad Package is on the stick (`THEA1200/version.txt`); the menu's WHDLoad
     /// games need it.
     pub package: bool,
+    /// For ARL: the THEA1200's own Kickstarts are on the stick (`THEA1200/Kickstarts/`, which the
+    /// device fills when RGL's package is there). Without them games that need one are left out.
+    pub kickstarts: bool,
     /// For ARL: ARL has fetched WHDLoad, which the stick gets.
     pub whdload: bool,
     /// For ARL: this ARL has the front end's program for the stick (`amiga/thea1200/ARL/arl`).
@@ -556,7 +560,7 @@ struct Work {
     folder: String,
     pieces: Vec<Piece>,
     /// For ARL: how it starts there, or why it cannot.
-    start: Option<Result<Launch, StartObstacle>>,
+    start: Option<Result<CatalogLaunch, StartObstacle>>,
 }
 
 /// One file to write on the stick.
@@ -604,27 +608,21 @@ struct ArlPlanning {
     version: u32,
 }
 
-/// Where WHDLoad and the Kickstarts for a stick come from (`WhdloadKit`).
+/// Where WHDLoad for a stick comes from (`WhdloadKit`); the Kickstarts are the stick's own.
 struct KitSources {
     /// ARL's fetch of WHDLoad's files.
     whdboot: PathBuf,
-    /// The user's ROMs; those on a THEA1200 stick are the kit's own.
-    roms: Vec<PathBuf>,
 }
 
 impl KitSources {
     fn of(ctx: &Context) -> KitSources {
         KitSources {
             whdboot: ctx.environment.paths.data.join("amiberry").join("whdboot"),
-            roms: (ctx.roms.list().snapshot().iter())
-                .filter(|rom| !rom.from_thea1200)
-                .map(|rom| rom.path.to_path_buf())
-                .collect(),
         }
     }
 
     fn kit(&self, stick: &Path) -> WhdloadKit {
-        WhdloadKit::new(&self.whdboot, &self.roms, stick)
+        WhdloadKit::new(&self.whdboot, stick)
     }
 }
 
@@ -632,6 +630,7 @@ impl KitSources {
 struct Planned {
     works: Vec<Result<Work, PrepObstacle>>,
     package: bool,
+    kickstarts: bool,
     /// The bytes of the pictures not yet in the packs.
     pictures: u64,
     device: DeviceState,
@@ -846,10 +845,7 @@ impl Entry {
             let record = install.launch(place, archive);
             match failed.contains(&(id, record.place().to_string(), record.slave.clone())) {
                 true => Err(StartObstacle::FailedOnDevice),
-                false => Ok(Launch {
-                    record,
-                    kickstart: install.kickstart,
-                }),
+                false => Ok(record),
             }
         });
         Work {
@@ -1242,6 +1238,7 @@ impl Task for Planning {
         Planned {
             works,
             package: root.join("THEA1200/version.txt").is_file(),
+            kickstarts: kit.as_ref().is_some_and(WhdloadKit::has_kickstarts),
             pictures,
             device,
             old_drawers,

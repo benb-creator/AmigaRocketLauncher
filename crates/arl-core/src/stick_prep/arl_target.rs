@@ -104,10 +104,11 @@ pub enum StartObstacle {
     CopyProtected,
     CdWithoutInstall,
     HardFile,
-    /// The Kickstart its slave needs is not among the user's ROMs.
+    /// The Kickstart its slave needs is not among the THEA1200's own in `THEA1200/Kickstarts/`.
     Kickstart(Option<KickstartVersion>),
-    /// WHDLoad's files for the Kickstart its slave needs are not fetched yet.
-    KickstartFiles(Option<KickstartVersion>),
+    /// The stick has none of the THEA1200's own Kickstarts: RGL's WHDLoad package is not on it, or
+    /// the THEA1200 has not filled `THEA1200/Kickstarts/` yet.
+    NoKickstarts,
     /// Its files cannot be read.
     Unreadable,
     /// It was started on the THEA1200 and did not start there.
@@ -122,17 +123,9 @@ pub(super) struct Install {
     slave: String,
     quit_key: String,
     memory: u32,
-    pub(super) kickstart: Option<KickstartFile>,
+    kickstart: Option<KickstartFile>,
     /// The bytes of the archive's files; 0 for a drawer.
     unpacked: u64,
-}
-
-/// How a game starts from ARL on the THEA1200.
-#[derive(Clone, Debug)]
-pub(super) struct Launch {
-    pub(super) record: CatalogLaunch,
-    /// The Kickstart file the stick needs for it.
-    pub(super) kickstart: Option<KickstartFile>,
 }
 
 /// A WHDLoad drawer on the stick that ARL's catalog no longer uses: unpacked from an archive by a
@@ -245,10 +238,8 @@ impl Candidate {
         let version =
             |image: arl_formats::KickstartImage| image.revision().and_then(KickstartVersion::of);
         let kickstart = kit.kickstart(&header).map_err(|missing| match missing {
-            KickstartMissing::NotFound(image) | KickstartMissing::Shadowed(image) => {
-                Kickstart(version(image))
-            }
-            KickstartMissing::NoRelocation(image) => KickstartFiles(version(image)),
+            KickstartMissing::NotFound(image) => Kickstart(version(image)),
+            KickstartMissing::NoKickstarts => NoKickstarts,
         })?;
         Ok(Install {
             folder: folder.to_string(),
@@ -631,7 +622,7 @@ impl ArlPart {
         let folder = root.join(StickCatalog::FOLDER);
         for (game, &work) in self.catalog.games.iter_mut().zip(&self.members) {
             if let Some(Ok(launch)) = &works[work].start {
-                game.launches = vec![launch.record.clone()];
+                game.launches = vec![launch.clone()];
             }
         }
         let keep: Vec<bool> = (self.members.iter())
@@ -776,11 +767,7 @@ impl ArlPart {
         for (name, bytes) in self.painter.ui() {
             save(arl.join("ui").join(name), &bytes)?;
         }
-        let kickstarts: Vec<KickstartFile> = (self.members.iter())
-            .filter(|work| !broken.contains(work))
-            .filter_map(|&work| works[work].start.as_ref()?.as_ref().ok()?.kickstart.clone())
-            .collect();
-        match self.kit.kit(root).write(&kickstarts) {
+        match self.kit.kit(root).write() {
             Ok(()) => {}
             // The front end tells the user at Play; the summary told before.
             Err(KitError::WhdloadMissing) => {

@@ -7,7 +7,7 @@ use arl_model::{
     MetadataState, OnlineKey, ParsedName, RelPath, SourceKind, StickId, TitleKey, VariantId,
     VariantRow, WhdloadPackage, Year,
 };
-use arl_model::{CategoryName, KickstartVersion, TreeId};
+use arl_model::{CategoryName, TreeId};
 use arl_observable::Observable;
 use arl_platform::{FakePlatform, VolumeInfo};
 use arl_store::catalog::{CatalogLaunch, Returns, TreeKind};
@@ -872,13 +872,11 @@ fn prepares_one_stick_for_both() {
         [
             ("Delta".to_string(), StartObstacle::FloppiesWithoutInstall),
             ("Iota".to_string(), StartObstacle::CdWithoutInstall),
-            (
-                "Kappa".to_string(),
-                StartObstacle::Kickstart(Some(KickstartVersion::V1_3))
-            ),
+            ("Kappa".to_string(), StartObstacle::NoKickstarts),
             ("Sigma".to_string(), StartObstacle::HardFile),
         ]
     );
+    assert!(!plan.kickstarts);
     // Neither the Carousel nor ARL can take these.
     assert_eq!(
         impossible(&plan),
@@ -1032,6 +1030,40 @@ fn arl_alone_takes_only_the_games_it_can_start() {
     );
     f.run(plan);
     assert_eq!(f.written().len(), 9);
+}
+
+/// WHDLoad uses the THEA1200's own Kickstarts; the user's ROMs never go on the stick, and those
+/// an earlier preparation put there go.
+#[test]
+fn kickstarts_are_the_thea1200s_own() {
+    let f = Fixture::new("arl-kickstarts");
+    let rom = arl_testkit::RomBuilder::new(34, 5).small().exec().build();
+    let crc = arl_formats::rom::RomImage::new(&rom, None).unwrap().crc16;
+    let slave = SlaveBuilder::new()
+        .kickstart("34005.A500", rom.len() as u32, crc)
+        .build();
+    let archive = LhaBuilder::new()
+        .add_file("Kappa/Kappa.slave", &slave)
+        .build();
+    f.games.add_file("Games/Kappa.lha", &archive);
+    let kappa = whdload(f.file("Games/Kappa.lha"), WhdloadPacking::Lha);
+    f.game("Kappa", Kind::Game, slaves(kappa, &["Kappa.slave"]));
+    f.thea.add_file("THEA1200/Kickstarts/kick34005.A500", &rom);
+    f.thea
+        .add_file("THEA1200/Kickstarts/kick34005.A500.RTB", b"RTB");
+    f.thea.add_file("ARL/devs/Kickstarts/kick34005.A500", &rom);
+    f.thea.add_file("ARL/devs/Kickstarts/rom.key", b"key");
+    let plan = f.plan();
+    assert!(plan.kickstarts && plan.cannot_start.is_empty());
+    f.run(plan);
+    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
+    let launch = &catalog.games[0].launches[0];
+    assert_eq!(
+        (launch.kickstart.as_str(), launch.kickstart_size),
+        ("kick34005.A500", 262_144)
+    );
+    assert!(!f.thea.path("ARL/devs").exists());
+    assert!(f.thea.path("THEA1200/Kickstarts/kick34005.A500").is_file());
 }
 
 #[test]

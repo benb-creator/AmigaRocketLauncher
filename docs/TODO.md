@@ -77,7 +77,7 @@ Done on 2026-12-17: ARL runs on the user's THEA1200 in Workbench mode ("runs fin
 - `Kickstarts/`, which the device filled from its own memory, unencrypted: kick33180.A500 (1.2), kick34005.A500 (1.3), kick37175.A500 (2.04), kick37350.A600 (2.05), kick39106.A1200 (3.0), kick40060.CD32 + CD32_EXT, kick40063.A600 (3.1), kick40068.A1200 and .A4000 (3.1), most with `.RTB` files; kick33192 has only an `.RTB`.
 
 Consequences:
-- On the device, WHDLoad can use these Kickstarts, which may make more games startable (2.04, 2.05, 3.0, CD32). Their licence covers the device; use them there, never copy them to the PC (`decisions.md`).
+- On the device, WHDLoad can use these Kickstarts, which may make more games startable (2.04, 2.05, 3.0, CD32). Their licence covers the device; use them there, never copy them to the PC (`decisions.md`). Done (2026-12-17): they are the only Kickstarts ARL uses on the THEA1200; the user's ROMs and `rom.key` no longer go on the stick, and those earlier preparations put into `ARL/devs/Kickstarts/` are removed.
 - Check whether ARL should use RGL's `WHDLoad` and its `whdload_db.xml` (per-game options, quit keys) on the device.
 - Check what `AmiQuit` does on the device, for the way-out research.
 

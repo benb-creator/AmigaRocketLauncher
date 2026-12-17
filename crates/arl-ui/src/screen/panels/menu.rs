@@ -320,9 +320,12 @@ impl MenuPanel {
             )));
         }
         let full = plan.needed > plan.free;
+        let both = plan.target == PrepTarget::Both;
         for (shown, note) in [
             (!plan.whdload, Word::PrepNoWhdload),
             (!plan.front_end, Word::PrepNoProgram),
+            (!plan.kickstarts, Word::PrepNoKickstarts),
+            (both && !plan.package, Word::PrepNoPackage),
             (full, Word::PrepNoSpace),
         ] {
             if shown {
