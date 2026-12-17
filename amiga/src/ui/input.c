@@ -119,9 +119,10 @@ static void input_raw(Input *input, const RawEvent *raw)
             return;
         input->keys[raw->code] = true;
         uint8_t role = key_role(raw);
+        /* Any key hides the pointer, also one without a role. */
+        input_set_pointer(input, false);
         if (role == ROLE_LETTER) {
             input->device = DEVICE_KEYBOARD;
-            input_set_pointer(input, false);
             InputEvent *event = input_add(input, ROLE_LETTER, DEVICE_KEYBOARD, false);
             if (event)
                 event->letter = raw->letter >= '0' && raw->letter <= '9' ? '#' : (char)(raw->letter & ~32);

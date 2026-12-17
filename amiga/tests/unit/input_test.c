@@ -3,7 +3,7 @@
 
 #include <string.h>
 
-enum { UP = 0x4C, DOWN = 0x4D, RETURN = 0x44, ESC = 0x45, F10 = 0x59 };
+enum { UP = 0x4C, DOWN = 0x4D, RETURN = 0x44, ESC = 0x45, F10 = 0x59, SHIFT = 0x60 };
 enum { GAME = 0x10000000, JOYSTICK = 0x30000000, RED = 1 << 22, BLUE = 1 << 23, PLAY = 1 << 21, JOY_UP = 1 << 3 };
 
 /* The events of one pass that waits at most ms; their roles in roles. */
@@ -112,6 +112,8 @@ void test_input_mouse_points_clicks_and_hides(void)
     script_add(&script, 1150, (RawEvent){RAW_BUTTON_UP, 1, 0, 0, 120, 220});
     script_add(&script, 1200, (RawEvent){RAW_WHEEL, 0, 0, 0, 0, 1});
     script_add(&script, 1300, (RawEvent){RAW_BUTTON_UP, 0, 0, 0, 0, 0});
+    script_add(&script, 5000, (RawEvent){RAW_MOVE, 0, 0, 0, 100, 200});
+    script_key(&script, 5100, SHIFT, true, 0, 0);
     Input input;
     input_init(&input, &script.source);
     uint8_t roles[16];
@@ -129,6 +131,9 @@ void test_input_mouse_points_clicks_and_hides(void)
     while (script.now < 4000)
         pass(&input, 5000, roles, NULL);
     CHECK(script.now == 4000 && !script.pointer_shown);
+    /* So does a key, also one without a role. */
+    CHECK(pass(&input, 1000, roles, NULL) == 1 && roles[0] == ROLE_POINT && script.pointer_shown);
+    CHECK(pass(&input, 1000, roles, NULL) == 0 && !script.pointer_shown);
 }
 
 void test_input_reads_the_pad(void)
