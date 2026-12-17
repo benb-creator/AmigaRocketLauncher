@@ -69,6 +69,9 @@ impl Texts {
                 return Some(count(Word::StageConverting, done, total));
             }
             Stage::Drawing { done, total } => return Some(count(Word::StageDrawing, done, total)),
+            Stage::GettingInstalls { done, total } => {
+                return Some(count(Word::StageInstalls, done, total));
+            }
             Stage::ReadingStick => Word::StageReadingStick,
             Stage::GettingWhdload => Word::StageWhdload,
             Stage::WritingLists => Word::StageLists,

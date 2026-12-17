@@ -28,6 +28,9 @@ pub enum Stage {
     Checking { done: u32, total: u32 },
     /// Stick preparation fetches WHDLoad.
     GettingWhdload,
+    /// The look at a stick fetches whdload.de's install archives, at most once a week: `done` is
+    /// the number of the file asked for.
+    GettingInstalls { done: u32, total: u32 },
     /// Stick preparation puts games on the stick as they are.
     Copying { done: u32, total: u32 },
     /// Stick preparation puts games on the stick in another format.

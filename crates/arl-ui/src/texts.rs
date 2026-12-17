@@ -809,6 +809,7 @@ words! {
     StageReadingStick => "Reading the stick",
     StageChecking => "Checking {} of {} games",
     StageWhdload => "Getting WHDLoad",
+    StageInstalls => "Getting WHDLoad installs, file {} of {}",
     StageCopying => "Copying {} of {} games",
     StageConverting => "Converting {} of {} games",
     StageDrawing => "Drawing {} of {} covers",

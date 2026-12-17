@@ -18,6 +18,7 @@ pub mod settings;
 pub mod sources;
 pub mod stick_prep;
 pub mod sync;
+mod whd_install;
 pub mod whdload_kit;
 
 pub use app::{App, Network, Startup};
