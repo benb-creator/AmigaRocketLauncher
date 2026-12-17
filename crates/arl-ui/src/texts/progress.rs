@@ -253,6 +253,7 @@ impl Texts {
             StartObstacle::InstallMethod => Word::ReasonInstallMethod,
             StartObstacle::TooFewDisks => Word::ReasonTooFewDisks,
             StartObstacle::DisksDiffer => Word::ReasonDisksDiffer,
+            StartObstacle::DisksOnStick => Word::ReasonDisksOnStick,
             StartObstacle::CopyProtected => Word::ReasonCopyProtected,
             StartObstacle::CdWithoutInstall => Word::ReasonCd,
             StartObstacle::HardFile => Word::ReasonHardFile,

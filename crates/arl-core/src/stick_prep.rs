@@ -810,7 +810,7 @@ impl Entry {
         }
     }
 
-    /// The copy that goes on the stick, what it becomes and, for ARL (with `kit`), how it starts
+    /// The copy that goes on the stick, what it becomes and, for ARL (with `check`), how it starts
     /// there; else why the chosen copy cannot go on the stick. Preferred, in this order: a copy ARL
     /// can start, one the Carousel loads, one on the stick already, the chosen one.
     fn shape(&self, fat: bool, check: Option<&StartCheck>) -> Result<Chosen, PrepObstacle> {

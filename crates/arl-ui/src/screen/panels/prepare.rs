@@ -47,6 +47,7 @@ impl PrepareLook {
             StartObstacle::InstallMethod => Word::StartInstallMethod,
             StartObstacle::TooFewDisks => Word::StartTooFewDisks,
             StartObstacle::DisksDiffer => Word::StartDisksDiffer,
+            StartObstacle::DisksOnStick => Word::StartDisksOnStick,
             StartObstacle::CopyProtected => Word::StartCopyProtected,
             StartObstacle::CdWithoutInstall => Word::StartCd,
             StartObstacle::HardFile => Word::StartHardFile,

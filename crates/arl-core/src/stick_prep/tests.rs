@@ -914,6 +914,18 @@ fn floppy_games_go_as_filled_installs() {
         Kind::Game,
         floppies(vec![adf("Floppies/Galaxy.adf")]),
     );
+    // Its disk is on the stick already: no second copy beside it.
+    f.thea.add_file("Games/G/Gem'X.adf", &disk(5));
+    let on_stick = FileRef {
+        source: SourceId::Stick(THEA),
+        path: RelPath::new("Games/G/Gem'X.adf"),
+        ..f.file("Floppies/Galaxy.adf")
+    };
+    f.game(
+        "Gem'X",
+        Kind::Game,
+        floppies(vec![(on_stick, DiskImage::Adf)]),
+    );
 
     let plan = f.plan();
     assert_eq!(
@@ -924,16 +936,18 @@ fn floppy_games_go_as_filled_installs() {
                 StartObstacle::FloppiesWithoutInstall
             ),
             ("Gauntlet II".to_string(), StartObstacle::NeedsRawDic),
+            ("Gem'X".to_string(), StartObstacle::DisksOnStick),
         ]
     );
     assert_eq!(titles(&plan.convert), ["Gods", "Golden Axe"]);
     let (_, result) = f.run(plan);
-    assert_eq!((result.startable, result.cannot_start), (2, 2));
+    assert_eq!((result.startable, result.cannot_start), (2, 3));
     assert_eq!(
         f.written(),
         [
             "Games/G/Galaxy Force.adf",
             "Games/G/Gauntlet II.adf",
+            "Games/G/Gem'X.adf",
             "Games/G/Gods.lha",
             "Games/G/Golden Axe.lha",
         ]

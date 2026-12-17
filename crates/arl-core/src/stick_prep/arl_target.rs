@@ -114,6 +114,9 @@ pub enum StartObstacle {
     TooFewDisks,
     /// Its disk images are not what its WHDLoad install takes: no AmigaDOS disk, or damaged.
     DisksDiffer,
+    /// Its disk images are on the stick already, for the Carousel: a filled WHDLoad install
+    /// beside them would put the game there twice.
+    DisksOnStick,
     /// Copy-protected disk images (IPF, SCP, FDI) without a WHDLoad install.
     CopyProtected,
     CdWithoutInstall,
@@ -291,6 +294,8 @@ impl Candidate {
         let (Media::Floppies(set), Some(installs)) = (&self.media, &check.installs) else {
             return Err(StartObstacle::FloppiesWithoutInstall);
         };
+        let on_stick = (entry.candidates.iter())
+            .any(|candidate| candidate.on_target && matches!(candidate.media, Media::Floppies(_)));
         let clues = InstallClues {
             title: &entry.game.title,
             publisher: &entry.game.publisher,
@@ -299,6 +304,9 @@ impl Candidate {
         let install = installs
             .find(&clues)
             .ok_or(StartObstacle::FloppiesWithoutInstall)?;
+        if on_stick {
+            return Err(StartObstacle::DisksOnStick);
+        }
         let disks = (set.disks.iter())
             .map(|disk| Ok((self.origin(&disk.file)?.0, disk.image)))
             .collect::<Result<Vec<_>, PrepObstacle>>()
