@@ -18,16 +18,14 @@ Steps:
 3. Read the summary. If it says "This ARL has no THEA1200 program" or "ARL has not fetched WHDLoad yet", stop here and report it. Otherwise choose Start.
 4. Wait for "… is ready for the THEA1200". Eject the stick.
 
-ARL adds the folders `ARL` (the program, the game list, pictures, WHDLoad, your Kickstarts) and `Games` (one folder per game). It leaves the Workbench alone.
+ARL adds the folders `ARL` (the program, the game list, pictures, WHDLoad, your Kickstarts) and `Games` (one folder per game). If the stick holds the THEA1200's Workbench (`thea1200_system.vhd`), ARL also adds three lines to `S:User-Startup` on it that start ARL with the Workbench, the same lines as `execute DH2:ARL/install`. It keeps the file as it was in `S:User-Startup.pre-arl`, and the whole System disk as it was in `ARL/thea1200_system.vhd.pre-arl` on the stick.
 
 ## 2. On the THEA1200, once
 
 1. Put the stick into the USB socket nearest the HDMI socket. Switch on.
 2. In the THEA1200's menu choose Options › Device options › Boot mode › Workbench.
-3. Switch off and on. The Workbench appears.
-4. Open the Shell: double-click System, then System, then Shell.
-5. Type `execute DH2:ARL/install` and press Return. (`DH2:` is the stick.) It answers "Done. ARL starts whenever the Workbench starts."
-6. Wait a few seconds, then switch off and on.
+3. Switch off and on. If ARL's summary on the PC named only the Boot mode step, ARL starts now and you are done here.
+4. Otherwise (the stick had no Workbench yet, or ARL could not change it) the Workbench appears. Open the Shell (double-click System, then System, then Shell), type `execute DH2:ARL/install` and press Return. (`DH2:` is the stick.) It answers "Done. ARL starts whenever the Workbench starts." Wait a few seconds, then switch off and on.
 
 ## 3. What to look at
 
