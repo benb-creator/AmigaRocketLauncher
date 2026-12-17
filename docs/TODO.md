@@ -10,6 +10,7 @@ A command the user can run in a terminal, e.g. `arl prepare-stick [--stick <moun
 - Without it: a small terminal app lists the USB sticks it detects and lets the user pick one, then prepares it.
 - No stick found: say so, tell the user to plug in a stick or to give `--stick <mount point>`, and quit.
 - It uses the library, game folders and ROM folder the user chose in ARL's settings.
+- It shows the same stick state, scan state and real progress as the GUI (see item 2: percentage, current step, time elapsed and time left).
 
 ## 2. Preparing a stick for the THEA1200 must be easy to find in the UI
 
@@ -22,7 +23,7 @@ Fix:
 - List plugged-in sticks that were not picked under Settings › Game folders, with "Look for games on <stick>", so the offer does not vanish with the toast and works with keyboard and pad.
 - Update `ux.md` and `docs/thea1200-first-run.md` (section 1, step 1).
 
-Also from the user (2026-12-17):
+Also from the user (2026-12-17). These apply to both the GUI and the terminal tool of item 1:
 
 - **Show what a stick is prepared for.** For each stick, wherever sticks are listed (Prepare-stick flow, Settings › Game folders, the source lists), show whether it is (a) prepared for ARL on the THEA1200, (b) prepared for the THEA1200 Carousel, or (c) not prepared. Rename the target label "the device's own menu" to "THEA1200 Carousel" (the user wrote "Karoussel"; Carousel is the device's own name for its menu).
 - **Show whether the games were scanned.** For each game folder and stick: never scanned, scanning, or scanned (when, how many games).
