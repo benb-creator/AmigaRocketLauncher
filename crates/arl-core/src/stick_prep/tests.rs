@@ -1472,19 +1472,20 @@ fn progress_names_each_stage_and_reaches_the_total() {
     ));
     let copying = plan.copy.len() as u32;
 
-    let stages = Rc::new(RefCell::new(Vec::new()));
+    let progresses = Rc::new(RefCell::new(Vec::new()));
     let job = f.prep.start(plan);
     assert!(Rc::ptr_eq(&f.prep.job().get().unwrap(), &job));
     let _subscription = job.changed().subscribe({
-        let (stages, job) = (stages.clone(), Rc::downgrade(&job));
+        let (progresses, job) = (progresses.clone(), Rc::downgrade(&job));
         move |change| {
             if let (JobChange::Progress, Some(job)) = (change, job.upgrade()) {
-                stages.borrow_mut().push(job.progress().stage);
+                progresses.borrow_mut().push(job.progress());
             }
         }
     });
     f.pump_until(|| job.state().is_ended());
-    let stages = stages.borrow();
+    let progresses = progresses.borrow();
+    let stages: Vec<Stage> = progresses.iter().map(|progress| progress.stage).collect();
     let at = |stage: &Stage| stages.iter().position(|seen| seen == stage).unwrap();
     let drawing = (stages.iter())
         .position(|stage| matches!(stage, Stage::Drawing { done: 1, .. }))
@@ -1496,9 +1497,22 @@ fn progress_names_each_stage_and_reaches_the_total() {
     assert!(at(&first) < drawing);
     assert!(drawing < at(&Stage::CopyingArl));
     assert!(at(&Stage::CopyingArl) < at(&Stage::WritingLists));
-    assert_eq!(stages.last(), Some(&Stage::AddingToWorkbench));
+    assert!(at(&Stage::WritingLists) < at(&Stage::AddingToWorkbench));
+    assert_eq!(stages.last(), Some(&Stage::Finishing));
     let progress = job.progress();
     assert_eq!(progress.total, Some(progress.done));
+    // The steps are weighted by their expected time, not their bytes alone: ARL's files and the
+    // game lists move the bar too, and the share never goes back.
+    let done = |stage: &Stage| progresses[at(stage)].done;
+    assert!(done(&Stage::CopyingArl) < done(&Stage::WritingLists));
+    assert!(done(&Stage::WritingLists) < done(&Stage::AddingToWorkbench));
+    let shares: Vec<f64> = (progresses.iter())
+        .filter_map(|progress| Some(progress.done as f64 / progress.total? as f64))
+        .collect();
+    assert!(
+        shares.windows(2).all(|pair| pair[0] <= pair[1]),
+        "{shares:?}"
+    );
 
     // Again, with every picture on the stick: they leave the total, which is still reached.
     let (again, _) = f.run(f.plan());

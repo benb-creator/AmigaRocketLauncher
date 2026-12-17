@@ -42,6 +42,17 @@ impl SafeFile {
         })
     }
 
+    /// Makes the system store what was written so far on the device; writing goes on after it.
+    pub fn sync(&mut self) -> Result<(), StoreError> {
+        let file = self
+            .file
+            .as_mut()
+            .expect("a SafeFile is synced before its commit");
+        file.flush()?;
+        file.get_ref().sync_data()?;
+        Ok(())
+    }
+
     /// Replaces the old file with what was written.
     pub fn commit(mut self) -> Result<(), StoreError> {
         let file = self.file.take().expect("a SafeFile is committed once");
@@ -162,6 +173,20 @@ mod tests {
         SafeFile::save(&path, b"new").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(folder.names(), ["settings.json"]);
+    }
+
+    #[test]
+    fn a_file_stored_in_portions_replaces_the_old_one_only_at_its_commit() {
+        let folder = TempFolder::new();
+        let path = folder.path().join("game.hdf");
+        SafeFile::save(&path, b"old").unwrap();
+        let mut file = SafeFile::create(&path).unwrap();
+        file.write_all(b"first ").unwrap();
+        file.sync().unwrap();
+        file.write_all(b"second").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        file.commit().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"first second");
     }
 
     #[test]

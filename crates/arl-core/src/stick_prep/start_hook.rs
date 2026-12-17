@@ -34,7 +34,7 @@ impl StartHook {
 /// The THEA1200's Workbench System disk on a stick: a dynamic VHD with a Rigid Disk Block and an
 /// FFS partition (`thea1200-route.md` 3, `TODO.md` 1).
 pub(super) struct SystemDisk {
-    path: PathBuf,
+    pub(super) path: PathBuf,
     /// The disk as it was before ARL first changed it, kept once.
     backup: PathBuf,
 }

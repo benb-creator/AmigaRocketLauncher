@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::io::{Read, Write};
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -770,7 +771,8 @@ enum Stop {
     Cancelled,
 }
 
-/// Bytes written so far, for the job's progress.
+/// Work done so far, for the job's progress: bytes that reached the stick, and the steps' shares
+/// besides their bytes (`Written::GAME` …).
 struct Written<'a> {
     ctx: &'a TaskContext<()>,
     done: u64,
@@ -1450,20 +1452,29 @@ impl Task for Preparation {
         {
             log::warn!("the note of the stick cannot be written: {error}");
         }
-        // Pictures of the catalog's games count as their bytes, like the files.
-        let pictures = match &arl {
+        // The percentage weighs the steps by their expected time (`ux.md` 2.15): each game's files,
+        // then for ARL each game of the catalog with its pictures and its records, ARL's files and
+        // the System disk, which is read, kept once and written.
+        let share = |work: &Work| match (work.writes(), work.converts()) {
+            (false, _) => 0,
+            (true, false) => work.size() + Written::GAME,
+            (true, true) => work.size() + Written::GAME + Written::CONVERT,
+        };
+        let system = SystemDisk::on(&root);
+        let workbench = fs::metadata(&system.path).map_or(0, |disk| disk.len() * 3);
+        let arl_share = match &arl {
             Some(_) => {
                 let games = (works.iter())
                     .filter(|work| matches!(work.start, Some(Ok(_))))
                     .count();
-                games as u64 * (144 * 180 + 224 * 280) * 2
+                games as u64 * Written::CATALOG_GAME + Written::ARL + workbench
             }
             None => 0,
         };
         let mut written = Written {
             ctx,
             done: 0,
-            total: works.iter().map(Work::size).sum::<u64>() + pictures,
+            total: works.iter().map(share).sum::<u64>() + arl_share + Written::FINISH,
         };
         let mut report = Report::default();
         let mut broken = HashSet::new();
@@ -1493,6 +1504,8 @@ impl Task for Preparation {
                         ctx.set_stage(Stage::Copying { done, total });
                     }
                 }
+                // Where the bar stands after this game, whether its files could be written or not.
+                let end = written.done + share(work);
                 let files =
                     (work.pieces.iter()).try_for_each(|piece| piece.write(&root, &mut written));
                 match files {
@@ -1502,11 +1515,13 @@ impl Task for Preparation {
                             (true, true) => report.converted += 1,
                             (true, false) => report.copied += 1,
                         }
+                        written.add(end.saturating_sub(written.done));
                         Ok(())
                     }
                     Err(Stop::Game(obstacle)) => {
                         report.failed.push((index, obstacle));
                         broken.insert(index);
+                        written.skip(end.saturating_sub(written.done));
                         Ok(())
                     }
                     Err(stop) => Err(stop),
@@ -1517,20 +1532,29 @@ impl Task for Preparation {
                     (report.played, report.startable, report.dropped) =
                         arl.write(&root, &works, &broken, &mut written)?;
                     ctx.set_stage(Stage::AddingToWorkbench);
-                    let hook = SystemDisk::on(&root).add_hook();
+                    let hook = system.add_hook();
                     log::info!("start hook in the stick's Workbench: {hook:?}");
                     report.hook = Some(hook);
+                    written.add(workbench);
                     Ok(())
                 }
                 None => Ok(()),
             });
         match ended {
             Ok(()) => {
+                // Each file was stored as it was written; the folders made on the way are
+                // stored now.
+                ctx.set_stage(Stage::Finishing);
+                #[cfg(unix)]
+                if let Err(error) = fs::File::open(&root).and_then(|folder| folder.sync_all()) {
+                    log::debug!("flushing {} failed: {error}", root.display());
+                }
                 if let Some((file, _)) = &note
                     && let Err(error) = StickContent::read(&root).note(file)
                 {
                     log::warn!("the note of the stick cannot be written: {error}");
                 }
+                written.add(Written::FINISH);
             }
             Err(Stop::Write(failure)) => report.failure = Some(failure),
             Err(Stop::Game(_) | Stop::Cancelled) => {}
@@ -1656,6 +1680,28 @@ impl From<StoreError> for Stop {
 }
 
 impl Written<'_> {
+    // The time a step takes besides writing its bytes, as the bytes a stick writes meanwhile at
+    // about 10 MB/s. Estimates (a file created and flushed on FAT, a cover drawn), not measured.
+    /// A game's files created, flushed and renamed.
+    const GAME: u64 = 512 << 10;
+    /// A game unpacked from an archive or converted, besides `GAME`.
+    const CONVERT: u64 = 512 << 10;
+    /// A game's tile and cover drawn for ARL: its image decoded, scaled, made RGB565.
+    const DRAW: u64 = 512 << 10;
+    /// A game of ARL's catalog: its tile and cover (drawn or not) and its records.
+    const CATALOG_GAME: u64 = Self::PICTURES + Self::DRAW + Self::RECORD;
+    /// The bytes of a game's tile and cover in the packs, in RGB565.
+    const PICTURES: u64 = {
+        let ((tile_x, tile_y), (cover_x, cover_y)) = (StickCatalog::TILE, StickCatalog::COVER);
+        (tile_x as u64 * tile_y as u64 + cover_x as u64 * cover_y as u64) * 2
+    };
+    /// A game's records in the game lists.
+    const RECORD: u64 = 4 << 10;
+    /// ARL's program, its UI files, WHDLoad: read to compare, written when changed.
+    const ARL: u64 = 2 << 20;
+    /// The note and the folders stored at the end.
+    const FINISH: u64 = 256 << 10;
+
     fn add(&mut self, bytes: u64) {
         self.done += bytes;
         self.ctx
@@ -1673,20 +1719,29 @@ impl Written<'_> {
         self.ctx.checkpoint().map_err(|_| Stop::Cancelled)
     }
 
-    /// Copies a file or member into `file`, counting its bytes.
+    /// Copies a file or member into `file`, counting its bytes once the stick has them: the system
+    /// holds back what it was handed, so a large file is stored in portions as it goes, and the
+    /// commit after it stores the rest (`ux.md` section 6).
     fn copy(&mut self, mut source: Box<dyn ByteSource>, file: &mut SafeFile) -> Result<(), Stop> {
         const CHUNK: usize = 1 << 20;
+        const PORTION: u64 = 32 << 20;
         let mut buffer = vec![0; CHUNK];
+        let mut held = 0;
         loop {
             self.check()?;
             let read = source
                 .read(&mut buffer)
                 .map_err(|_| Stop::Game(PrepObstacle::Unreadable))?;
             if read == 0 {
+                self.add(held);
                 return Ok(());
             }
             file.write_all(&buffer[..read]).map_err(StoreError::from)?;
-            self.add(read as u64);
+            held += read as u64;
+            if held >= PORTION {
+                file.sync()?;
+                self.add(mem::take(&mut held));
+            }
         }
     }
 }

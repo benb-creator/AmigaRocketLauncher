@@ -810,6 +810,7 @@ impl ArlPart {
             .map(|work| !broken.contains(work))
             .collect();
         let dropped = keep.iter().filter(|kept| !**kept).count() as u32;
+        written.skip(u64::from(dropped) * Written::CATALOG_GAME);
         if dropped > 0 {
             let index = self.catalog.retain_games(&keep);
             let mut kept = keep.iter();
@@ -885,7 +886,6 @@ impl ArlPart {
             &wanted_covers,
             &[],
         )?;
-        let picture = |(width, height): (u16, u16)| u64::from(width) * u64::from(height) * 2;
         let (ctx, mut drawing) = (written.ctx, 0);
         for (index, (tile_key, cover_key)) in keys.iter().enumerate() {
             written.check()?;
@@ -914,10 +914,10 @@ impl ArlPart {
                     .copied()
                     .unwrap_or_default(),
             };
-            let bytes = picture(StickCatalog::TILE) + picture(StickCatalog::COVER);
+            let share = Written::PICTURES + Written::DRAW;
             match drawn {
-                Some(_) => written.add(bytes),
-                None => written.skip(bytes),
+                Some(_) => written.add(share),
+                None => written.skip(share),
             }
         }
         for (index, (tile, (tile_key, all_key))) in self.tiles.iter().zip(tile_keys).enumerate() {
@@ -971,10 +971,12 @@ impl ArlPart {
             }
             Err(KitError::Store(error)) => return Err(error.into()),
         }
+        written.add(Written::ARL);
 
         written.ctx.set_stage(Stage::WritingLists);
         self.catalog.write(&folder)?;
         self.device.take(root)?;
+        written.add(self.catalog.games.len() as u64 * Written::RECORD);
         Ok((self.played, self.catalog.games.len() as u32, dropped))
     }
 }
