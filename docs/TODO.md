@@ -20,6 +20,11 @@ A command the user can run in a terminal, e.g. `arl prepare-stick [--stick <moun
 
 **Only games that can start (user decision, 2026-12-17).** The THEA1200 catalog holds only games that ARL can start there. Games without a launch record are left out of the stick's catalog (R05 writer, front-end badge and "Can't start" tree no longer needed). The Prepare-stick summary on the PC, in the GUI and the terminal tool, lists the left-out games with their reasons. Games found to fail on the device (an error, or a return within about a second) are left out at the next preparation too.
 
+**No typed install step (user's question, 2026-12-17).** Today the user types `execute DH2:ARL/install` once in the THEA1200's Shell. It adds a guarded block to `S:User-Startup` (with a copy in `S:User-Startup.pre-arl`) that runs `DH2:ARL/start` if it exists. `S:` is on the Workbench "System" disk image, which the THEA1200 put onto the same stick. So the preparation on the PC can do it instead: find the System image on the stick, read its partition and file system (RDB, FFS), and append the same block to `S:User-Startup`, keeping a backup of the image's file. To do first:
+- Get the image's file name and format from the user's stick listing.
+- Pick or write the FFS code (candidates `amiga-ffs`, `amiga-rdb`, MIT/Apache but young) and test it on a copy of the user's Workbench HDF (`/workspace/arl-workbench/`, local only).
+- Never write if anything looks unexpected; then fall back to the typed step.
+
 ## 2. Preparing a stick for the THEA1200 must be easy to find in the UI
 
 The user could not find how to prepare a stick. "Prepare stick for THEA1200…" shows in the Menu only after the stick was picked as a game source. On a desktop, the only way to pick it is a short-lived toast ("<stick> is left untouched · Look for games on <stick>"), which works with the mouse only (`crates/arl-ui/src/screen/panels/menu.rs`, the `Word::PrepareStick` row).
