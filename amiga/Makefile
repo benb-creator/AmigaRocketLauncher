@@ -23,7 +23,7 @@ TESTS := $(wildcard tests/unit/*.c)
 
 SLAVES := build/slave/ARLDisk13.slave build/slave/ARLDisk31.slave
 WHDLOAD_DEV_SHA256 := f43ca6e5abc228f37d561d3772aa0fa791e900a90a39a0e87b3f78711448d1f4
-VASM_FLAGS := -Fhunkexe -nosym -quiet -Islave -Ibuild/whdload/WHDLoad/Include \
+VASM_FLAGS := -Fhunkexe -nosym -quiet -Islave -Ibuild/slave -Ibuild/whdload/WHDLoad/Include \
 	-Ibuild/whdload/WHDLoad/Src/sources -I$(NDK)
 
 .PHONY: arl test shots dist e2e slave clean
@@ -83,13 +83,20 @@ build/e2e/%: tests/e2e/%.c
 # (no https there, hence the checksum: WHDLoad 20.1 of 2026-10-13).
 slave: $(SLAVES)
 
-build/slave/ARLDisk13.slave: slave/ARLDisk.asm $(wildcard slave/lvo/*.i) build/whdload/WHDLoad
-	@mkdir -p $(@D)
+build/slave/ARLDisk13.slave: slave/ARLDisk.asm $(wildcard slave/lvo/*.i) build/slave/whdload/kick13.s
 	$(VASM) $(VASM_FLAGS) -o $@ $<
 
-build/slave/ARLDisk31.slave: slave/ARLDisk.asm $(wildcard slave/lvo/*.i) build/whdload/WHDLoad
-	@mkdir -p $(@D)
+build/slave/ARLDisk31.slave: slave/ARLDisk.asm $(wildcard slave/lvo/*.i) build/slave/whdload/kick31.s
 	$(VASM) $(VASM_FLAGS) -DKICK31 -o $@ $<
+
+# The emulation with its disk reads going to the slave's _arl_diskload, which reads the images by
+# the names of Custom; exactly one call is replaced.
+build/slave/whdload/%.s: build/whdload/WHDLoad
+	@mkdir -p $(@D)
+	sed 's/jsr[[:space:]]*(resload_DiskLoad,a1)/bsr\t_arl_diskload/' \
+		build/whdload/WHDLoad/Src/sources/whdload/$*.s >$@.part
+	test "$$(grep -c _arl_diskload $@.part)" = 1
+	mv $@.part $@
 
 build/whdload/WHDLoad: build/whdload/WHDLoad_dev.lha
 	rm -rf $@

@@ -1,19 +1,26 @@
 ARL's generic WHDLoad slave (docs/design/thea1200-frontend.md 3.2, way 2)
 
-ARLDisk.asm boots the disk image Disk.1 in its drawer as an Amiga boots DF0:, under WHDLoad's
-Kickstart emulation. ARL on the PC packs it with a floppy game's disk images, as Disk.1,
-Disk.2, …, into an .lha for its front end on the THEA1200 (arl-core, stick_prep/generic.rs).
+ARLDisk.asm boots a floppy image as an Amiga boots DF0:, under WHDLoad's Kickstart emulation. It
+reads the disk images where they are: WHDLoad's option Data names their folder, Custom the image
+or an .m3u playlist of the images (one name per line, relative to the playlist; empty lines and
+lines beginning with # are left out; up to 32 images). Without Custom it reads Disk.1, Disk.2, …
+as WHDLoad's own examples do. ARL's front end on the THEA1200 starts it from ARL/ with the
+THEA1200 Carousel's .adf or .m3u of the game (launch method 3, docs/design/stick-catalog.md 5),
+so the disks are on the stick once.
 
   make -C amiga slave   build/slave/ARLDisk13.slave (Kickstart 1.3, 512 KB chip memory, an A500)
                         build/slave/ARLDisk31.slave (Kickstart 3.1, 2 MB chip memory, AGA, an A1200)
   make -C amiga dist    puts both into dist/ARL/ beside the front end
 
+- The emulation's trackdisk.device reads disk n through resload_DiskLoad, which knows only the
+  names Disk.<n>. The Makefile copies kick13.s and kick31.s with that one call changed into
+  "bsr _arl_diskload", which reads image n by its name with resload_LoadFileOffset.
 - One drive, DF0:, write-protected: no write reaches the images, so WHDLoad's SavePath stays unused.
-- F9 puts the next disk image into DF0:, after the last one Disk.1 again. The number of images
-  comes as WHDLoad's option Custom1=n; without it F9 does nothing. The key works while the game
+- F9 puts the next image into DF0:, after the last one the first again. It works while the game
   lets the system's keyboard interrupt run, as games that ask for a disk through AmigaDOS do.
 - F10 quits (ws_keyexit; ARL's front end passes QuitKey=89 to every game anyway). An NMI also
   ends it: WHDLoad quits on one unless the option NoAutoVec is given (whdload.de/docs/en/opt.html).
+- Not with Preload: the data folder holds the other games of the folder too.
 - Games that load through the system work best; a game with its own disk loader may start and
   then keep the keyboard to itself (docs/research/thea1200-route-b.md 1.3).
 
@@ -28,10 +35,10 @@ WHDLoad's sources include.
 Licences
 - ARLDisk.asm and lvo/: public domain, like the examples they are based on.
 - From WHDLoad's developer package, not in this repository: kick13.s and kick31.s (Wepl, JOTD,
-  Psygore; ":Copyright. Public Domain" in their headers) are assembled into the slaves; the
-  include files whdload.i and whdmacros.i (Bert Jahn; they name no licence, and WHDLoad is
-  "copyright 1995-2026 by Bert Jahn. All rights reserved", Docs/en/copy.html) give symbols,
-  structure offsets and macros.
+  Psygore; ":Copyright. Public Domain" in their headers) are assembled into the slaves, with the
+  one call changed; the include files whdload.i and whdmacros.i (Bert Jahn; they name no licence,
+  and WHDLoad is "copyright 1995-2026 by Bert Jahn. All rights reserved", Docs/en/copy.html) give
+  symbols, structure offsets and macros.
 - The NDK 3.2 include files of the toolchain (Hyperion Entertainment) give symbols only; they are
   not in this repository.
 - vasm (Volker Barthelmann, Frank Wille) is used as a tool. The licence of vasm up to 2.0f, the
