@@ -269,6 +269,15 @@ words! {
     /// The shop's address; the folder name on the stick.
     RomSteps => "1  Buy Amiga Forever (Plus Edition): {}\n2  Copy the ROM files to a USB stick, folder {}\n3  Insert the stick and choose Check again",
     RomNeeded => "Needed: {}. Found: {}.",
+    /// The Kickstart needed; then why the ROMs found don't serve.
+    RomNeeds => "This game needs {}.",
+    /// A version; the models its ROMs are for.
+    RomOnlyFor => "Kickstart {} was found, but only for the {}.",
+    /// A version; the model whose extended ROM is missing.
+    RomNoExtended => "Kickstart {} was found, but not the extended ROM of the {}.",
+    /// A ROM file's name in Amiga Forever.
+    RomForeverFile => "In Amiga Forever, this is the file {}.",
+    RomOtherSetting => "Another Kickstart can be chosen in this game's emulator settings.",
     Nothing => "none",
     /// A Kickstart version and the model it is for.
     KickstartFor => "Kickstart {} ({})",

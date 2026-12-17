@@ -16,7 +16,7 @@ use arl_media::text::Fit;
 use arl_media::{Colour, Shape};
 use arl_model::{
     AmigaModel, Chipset, ControlDevice, Details, DocumentBody, DocumentKind, Entry, Game, GenreId,
-    ImageKind, KickstartVersion, MatchState, Players, SourceKind, VariantId,
+    ImageKind, KickstartVersion, MachineProfile, MatchState, Players, SourceKind, VariantId,
 };
 use arl_observable::{List, Observable, Subscription, Subscriptions};
 
@@ -1465,10 +1465,13 @@ impl DetailsScreen {
         match launcher.check(&self.game) {
             LaunchCheck::Ok => {}
             LaunchCheck::RomMissing { needed, found } => {
-                let model = self.game.chosen().map_or(AmigaModel::A500, |variant| {
-                    variant.settings().machine().model
-                });
-                let dialog = RomDialog::new(texts, model, &needed, &found).dialog(texts, &app);
+                let machine = self.game.chosen().map_or_else(
+                    || MachineProfile::A500.machine(),
+                    |variant| variant.settings().machine(),
+                );
+                let lack = app.roms().set().lack(&machine);
+                let dialog = RomDialog::new(texts, machine.model, &needed, &found, Some(&lack))
+                    .dialog(texts, &app);
                 return Transition::Open(Box::new(dialog));
             }
             check => {

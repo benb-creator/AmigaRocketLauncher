@@ -753,8 +753,11 @@ impl SettingsScreen {
             Act::GetRoms => {
                 // The dialog of Play, for the machine of games without own settings.
                 let machine = settings.emulation.machine.value().get().machine();
-                let (needed, found) = self.app.roms().set().needed_and_found(&machine);
-                let dialog = RomDialog::new(&self.texts, machine.model, &needed, &found);
+                let set = self.app.roms().set();
+                let (needed, found) = set.needed_and_found(&machine);
+                let lack = set.best_for(&machine).is_none().then(|| set.lack(&machine));
+                let dialog =
+                    RomDialog::new(&self.texts, machine.model, &needed, &found, lack.as_ref());
                 return Transition::Open(Box::new(dialog.dialog(&self.texts, &self.app)));
             }
             Act::TestControllers => {

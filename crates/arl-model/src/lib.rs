@@ -15,7 +15,7 @@ pub use details::{Candidate, Details, DetailsChange, DetailsState};
 pub use emulator_settings::{EmulatorSettings, EmulatorSettingsChange};
 pub use game::{Game, GameChange};
 pub use library::Library;
-pub use rom::{KickstartRom, RomSet};
+pub use rom::{KickstartRom, RomLack, RomSet};
 pub use source::{Source, SourceChange, SourceFailure, SourceKind, SourceState};
 pub use value::*;
 pub use variant::{Variant, VariantChange};

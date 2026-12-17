@@ -48,6 +48,17 @@ impl KickstartRom {
     }
 }
 
+/// What is missing for a machine that `RomSet::best_for` finds no ROM for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RomLack {
+    /// No Kickstart of the machine's version.
+    Version,
+    /// The version only for these models of other board families.
+    Models(Vec<AmigaModel>),
+    /// The extended ROM of the CD32 or CDTV.
+    Extended,
+}
+
 /// The ROMs known now, and the choice among them.
 pub struct RomSet {
     list: Rc<ObservableVec<Rc<KickstartRom>>>,
@@ -130,6 +141,31 @@ impl RomSet {
             }
         }
         (needed, found)
+    }
+
+    /// Why `best_for` finds no ROM for the machine.
+    pub fn lack(&self, machine: &Machine) -> RomLack {
+        let mut models = Vec::new();
+        for rom in self.list.snapshot() {
+            if rom.identity.kickstart.version != machine.kickstart
+                || rom.identity.role == RomRole::Extended
+            {
+                continue;
+            }
+            if rom.fit(machine).is_some() {
+                return RomLack::Extended;
+            }
+            for &model in &rom.identity.models {
+                if !models.contains(&model) {
+                    models.push(model);
+                }
+            }
+        }
+        if models.is_empty() {
+            RomLack::Version
+        } else {
+            RomLack::Models(models)
+        }
     }
 
     fn needs_extended(machine: &Machine) -> bool {
@@ -335,6 +371,21 @@ mod tests {
         // A CD32 still needs its extended ROM.
         let cd32 = MachineProfile::Cd32.machine();
         assert_eq!(set(&[&unknown]).best_for(&cd32), None);
+    }
+
+    #[test]
+    fn what_is_missing() {
+        let a1200 = MachineProfile::A1200.machine();
+        let ks13 = rom(V1_3, (34, 5), &[A500], RomRole::Kickstart, "a.rom");
+        assert_eq!(set(&[&ks13]).lack(&a1200), RomLack::Version);
+        let a4000 = rom(V3_1, (40, 68), &[A4000], RomRole::Kickstart, "b.rom");
+        let cd32 = rom(V3_1, (40, 60), &[Cd32], RomRole::Kickstart, "c.rom");
+        let roms = set(&[&ks13, &a4000, &cd32, &a4000]);
+        assert_eq!(roms.lack(&a1200), RomLack::Models(vec![A4000, Cd32]));
+        assert_eq!(
+            roms.lack(&MachineProfile::Cd32.machine()),
+            RomLack::Extended
+        );
     }
 
     #[test]
