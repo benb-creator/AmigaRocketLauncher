@@ -16,5 +16,9 @@ libc.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
+# The drive types and buses of the Windows platform's tests, which run on every system.
+[dev-dependencies]
+windows-sys.workspace = true
+
 [lints]
 workspace = true

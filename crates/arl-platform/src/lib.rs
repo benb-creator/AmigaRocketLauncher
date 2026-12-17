@@ -10,7 +10,8 @@ pub mod macos;
 pub mod paths;
 pub mod platform;
 pub mod watcher;
-#[cfg(windows)]
+// Also in the tests on every system, for which drives count as sticks.
+#[cfg(any(windows, test))]
 pub mod windows;
 
 pub use fake::FakePlatform;
