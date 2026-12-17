@@ -15,7 +15,8 @@ typedef struct {
     char keys[160];
     bool stays;            /* the game does not return */
     const Launcher *launcher;
-    uint32_t size;         /* bytes of the archive being unpacked; 0: a game from a drawer, no bar */
+    bool archive;          /* the game is unpacked first */
+    uint32_t size;         /* bytes of its files; 0 when not known: no bar */
     char progress[64];     /* "Unpacking 0.6 of 1.2 MB" */
     int16_t progress_y;
 } LaunchScreen;

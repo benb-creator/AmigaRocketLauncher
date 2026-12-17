@@ -242,7 +242,8 @@ static bool launcher_unpack(Launcher *launcher, bool wait)
     return launcher->unpacking;
 }
 
-/* Whether LhA has finished: its code in *code (20 when the done file names none). */
+/* Whether LhA has finished: its code in *code (20 when the done file names none). An empty done
+   file is one Echo has not written yet. */
 static bool launcher_unpacked(const Launcher *launcher, int32_t *code)
 {
     File file;
@@ -252,6 +253,8 @@ static bool launcher_unpacked(const Launcher *launcher, int32_t *code)
     uint32_t size = file.size < sizeof text - 1 ? file.size : sizeof text - 1;
     bool read = file_read(&file, 0, text, size);
     file_close(&file);
+    if (size == 0)
+        return false;
     char *end;
     long value = read ? strtol(text, &end, 10) : 0;
     *code = read && end != text ? (int32_t)value : 20;

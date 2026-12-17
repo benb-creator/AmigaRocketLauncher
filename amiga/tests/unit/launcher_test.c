@@ -508,6 +508,10 @@ void test_launcher_shows_how_far_the_archive_is_unpacked(void)
     s.script.free = 1u << 20;
     launcher_tick(l, l->until);
     CHECK(l->progress == 1u << 20 && l->due);
+    /* Echo has made the file but not written it yet. */
+    put(s.stick, "unpack.done", "", 0, 0);
+    launcher_tick(l, l->until);
+    CHECK(l->due && l->unpacking);
     put(s.stick, "unpack.done", "0\n", 2, 2);
     launcher_tick(l, l->until);
     CHECK(!l->due && l->result == LAUNCH_FINE && s.runner.runs == 3);
