@@ -14,6 +14,8 @@ struct State {
     rom_folders: Vec<PathBuf>,
     capabilities: Capabilities,
     memory_mb: u32,
+    /// The seconds the time zone is ahead of UTC.
+    utc_offset: i64,
     ejected: Vec<PathBuf>,
     web_addresses: Vec<String>,
     power_actions: Vec<PowerAction>,
@@ -35,6 +37,7 @@ impl FakePlatform {
                     sticks: true,
                 },
                 memory_mb: 4096,
+                utc_offset: 0,
                 ejected: Vec::new(),
                 web_addresses: Vec::new(),
                 power_actions: Vec::new(),
@@ -76,6 +79,10 @@ impl FakePlatform {
         self.state().memory_mb = memory_mb;
     }
 
+    pub fn set_utc_offset(&self, seconds: i64) {
+        self.state().utc_offset = seconds;
+    }
+
     /// The mount points of the volumes ejected so far.
     pub fn ejected(&self) -> Vec<PathBuf> {
         self.state().ejected.clone()
@@ -103,6 +110,10 @@ impl Platform for FakePlatform {
 
     fn capabilities(&self) -> Capabilities {
         self.state().capabilities
+    }
+
+    fn utc_offset(&self, _at: i64) -> i64 {
+        self.state().utc_offset
     }
 
     fn volumes(&self) -> Vec<VolumeInfo> {

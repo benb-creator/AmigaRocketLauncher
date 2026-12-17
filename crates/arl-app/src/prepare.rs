@@ -428,7 +428,7 @@ impl PrepareStick {
     /// in use, whether they were scanned.
     fn stick_list(&self, sticks: &[Rc<Source>]) -> StickList {
         let (texts, sources) = (&self.texts, self.app.sources());
-        let (local, offset) = Terminal::now();
+        let (local, offset) = self.now();
         let in_use = |stick: &Source| {
             (self.app.library().sources().snapshot().iter()).any(|source| source.id() == stick.id())
         };
@@ -481,7 +481,7 @@ impl PrepareStick {
     ) -> bool {
         let texts = &self.texts;
         let sources = self.app.sources();
-        let (local, offset) = Terminal::now();
+        let (local, offset) = self.now();
         let _ = writeln!(console.out, "{}", texts.get(Word::GameFolders));
         for folder in folders {
             let state = texts.scan_state(&sources.folder_scan(folder), local, offset);
@@ -574,6 +574,15 @@ impl PrepareStick {
             }
             self.app.wait(Some(Duration::from_millis(250)));
         }
+    }
+
+    /// Now as local time (seconds since 1970 in the local time zone), and the seconds the time
+    /// zone is ahead of UTC, as the platform tells them.
+    fn now(&self) -> (Timestamp, i64) {
+        let now = (SystemTime::now().duration_since(UNIX_EPOCH))
+            .map_or(0, |since| since.as_secs() as i64);
+        let offset = self.app.utc_offset(now);
+        (Timestamp(now + offset), offset)
     }
 
     /// Applies worker results until `done` holds; false when the user stopped.
@@ -891,33 +900,6 @@ impl Terminal {
         }
         80
     }
-
-    /// Now as local time (seconds since 1970 in the local time zone), and the seconds the time
-    /// zone is ahead of UTC.
-    fn now() -> (Timestamp, i64) {
-        let now = (SystemTime::now().duration_since(UNIX_EPOCH))
-            .map_or(0, |since| since.as_secs() as i64);
-        let offset = Terminal::utc_offset(now);
-        (Timestamp(now + offset), offset)
-    }
-
-    /// The seconds the local time zone is ahead of UTC at `at`.
-    #[allow(
-        clippy::useless_conversion,
-        reason = "tm_gmtoff is 32 bits on 32-bit ARM"
-    )]
-    fn utc_offset(at: i64) -> i64 {
-        #[cfg(unix)]
-        {
-            let time = at as libc::time_t;
-            // SAFETY: localtime_r fills the struct it is given and keeps no pointer.
-            let mut local: libc::tm = unsafe { mem::zeroed() };
-            if !unsafe { libc::localtime_r(&time, &mut local) }.is_null() {
-                return i64::from(local.tm_gmtoff);
-            }
-        }
-        0
-    }
 }
 
 #[cfg(test)]
@@ -1115,6 +1097,26 @@ mod tests {
         };
         let app = App::new(environment.clone());
         (PrepareStick::new(app.clone(), &environment), app)
+    }
+
+    #[test]
+    fn times_are_local_as_the_platform_tells() {
+        let home = StickTree::new();
+        let platform = Arc::new(FakePlatform::new(home.root()));
+        platform.set_utc_offset(7200);
+        let environment = Environment {
+            platform,
+            ..Environment::for_tests(home.root())
+        };
+        let app = App::new(environment.clone());
+        let (local, offset) = PrepareStick::new(app.clone(), &environment).now();
+        app.shutdown();
+        let utc = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        assert_eq!(offset, 7200);
+        assert!((local.0 - offset - utc).abs() <= 1);
     }
 
     #[test]
