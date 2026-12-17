@@ -349,6 +349,13 @@ fn browse_by_lists_the_trees_with_games() {
     for tree in ["Favourites", "Recently played", "Players", "Publishers"] {
         assert!(!trees.iter().any(|row| row == tree), "{tree} in {trees:?}");
     }
+    // Every row with its number of games, the trees of categories too.
+    for tree in ["All games", "Genres", "Years"] {
+        assert!(
+            !view.row(tree).unwrap().1.is_empty(),
+            "{tree} without a count"
+        );
+    }
     assert!(matches!(
         bench.choose(&mut view, "Genres"),
         Transition::Close

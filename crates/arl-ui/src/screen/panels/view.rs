@@ -422,7 +422,7 @@ impl ViewPanel {
     }
 
     /// The trees with visible games in three groups: the lists of games, the trees of categories,
-    /// apps and demos; the first and last group with their counts. From the top bar's Browse by,
+    /// apps and demos; each with its number of games (`ux.md` 2.3). From the top bar's Browse by,
     /// the trees without a tab.
     fn trees(&self) -> Vec<Item<Key>> {
         let current = self.current();
@@ -456,12 +456,10 @@ impl ViewPanel {
                 TreeId::Languages => Icon::Globe,
                 TreeId::AppsAndDemos => Icon::Window,
             };
-            let mut line = Line::new(Key::Tree(id), self.captions.tree(id))
+            let line = Line::new(Key::Tree(id), self.captions.tree(id))
                 .icon(icon)
-                .current(id == current);
-            if group(id) != 1 {
-                line = line.value(self.captions.number(tree.count().get()), false);
-            }
+                .current(id == current)
+                .value(self.captions.number(tree.count().get()), false);
             items.push(line.row());
         }
         if items.is_empty() {
