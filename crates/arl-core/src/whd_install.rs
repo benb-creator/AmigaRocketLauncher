@@ -26,8 +26,13 @@ pub(crate) mod tests;
 pub(crate) struct WhdInstalls {
     folder: PathBuf,
     installs: Vec<WhdInstall>,
-    /// refs.txt's records of game installs, by install name in lower case.
-    refs: HashMap<String, Refs>,
+    /// Installs by their ids: `whdload:` and the name in lower case, refs.txt's `hol:` and
+    /// `lemon:` ids.
+    by_id: HashMap<String, usize>,
+    /// Installs by the compact `TitleKey` of each of refs.txt's names, else of their own name.
+    by_name: HashMap<String, Vec<usize>>,
+    /// refs.txt's vendor of each install, compact.
+    vendors: Vec<String>,
 }
 
 /// An install in a bulk archive, as the index knows it.
@@ -258,10 +263,34 @@ impl WhdInstalls {
             installs.extend(read);
         }
         let refs = fs::read(folder.join(WhdInstalls::REFS)).unwrap_or_default();
+        let mut refs = Refs::parse(&String::from_utf8_lossy(&refs));
+        let mut by_id = HashMap::new();
+        let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut vendors = Vec::with_capacity(installs.len());
+        for (index, install) in installs.iter().enumerate() {
+            let name = install.name.to_ascii_lowercase();
+            let Refs {
+                mut names,
+                vendor,
+                ids,
+            } = refs.remove(&name).unwrap_or_default();
+            if names.is_empty() {
+                names.push(TitleKey::of(&install.name).compact.to_string());
+            }
+            for name in names {
+                by_name.entry(name).or_default().push(index);
+            }
+            for id in ids.into_iter().chain([format!("whdload:{name}")]) {
+                by_id.entry(id).or_insert(index);
+            }
+            vendors.push(vendor);
+        }
         WhdInstalls {
             folder: folder.to_path_buf(),
             installs,
-            refs: Refs::parse(&String::from_utf8_lossy(&refs)),
+            by_id,
+            by_name,
+            vendors,
         }
     }
 
@@ -279,34 +308,19 @@ impl WhdInstalls {
     /// refs.txt, else by its title among the names refs.txt gives (or the install's own name),
     /// the one whose vendor names the publisher first.
     pub(crate) fn find(&self, clues: &InstallClues) -> Option<&WhdInstall> {
-        let named = |name: &str| {
-            (self.installs.iter()).find(|install| install.name.eq_ignore_ascii_case(name))
-        };
-        if let Some(install) = (clues.ids.iter())
-            .filter_map(|id| id.strip_prefix("whdload:"))
-            .find_map(named)
-        {
-            return Some(install);
-        }
-        let refs = |install: &WhdInstall| self.refs.get(&install.name.to_ascii_lowercase());
-        if let Some(install) = (self.installs.iter()).find(|install| {
-            refs(install).is_some_and(|refs| refs.ids.iter().any(|id| clues.ids.contains(id)))
-        }) {
-            return Some(install);
+        // whdload.de's names first, as they name the install itself.
+        let mut ids: Vec<String> = clues.ids.iter().map(|id| id.to_ascii_lowercase()).collect();
+        ids.sort_by_key(|id| !id.starts_with("whdload:"));
+        if let Some(&index) = ids.iter().find_map(|id| self.by_id.get(id)) {
+            return Some(&self.installs[index]);
         }
         let title = TitleKey::of(clues.title).compact;
         let publisher = TitleKey::of(clues.publisher).compact;
-        let mut found: Vec<&WhdInstall> = (self.installs.iter())
-            .filter(|install| match refs(install) {
-                Some(refs) => refs.names.iter().any(|name| **name == *title),
-                None => *TitleKey::of(&install.name).compact == *title,
-            })
-            .collect();
-        found.sort_by_key(|install| {
-            let vendor = refs(install).map_or("", |refs| refs.vendor.as_str());
-            publisher.is_empty() || !vendor.contains(&*publisher)
-        });
-        found.first().copied()
+        let found = self.by_name.get(&*title)?;
+        let index = (found.iter())
+            .find(|&&index| !publisher.is_empty() && self.vendors[index].contains(&*publisher))
+            .or(found.first())?;
+        Some(&self.installs[*index])
     }
 }
 
