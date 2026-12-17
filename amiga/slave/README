@@ -34,7 +34,9 @@ Licences
   structure offsets and macros.
 - The NDK 3.2 include files of the toolchain (Hyperion Entertainment) give symbols only; they are
   not in this repository.
-- vasm (Volker Barthelmann, Frank Wille) is used as a tool. Its current licence
-  (sun.hasenbraten.de/vasm/release/vasm.html, 1.3 Legal) allows its use without restriction and
-  sets no condition on what it assembles. The toolchain's vasm 2.0f is older than that licence;
-  its own terms were not checked.
+- vasm (Volker Barthelmann, Frank Wille) is used as a tool. The licence of vasm up to 2.0f, the
+  toolchain's version (sun.hasenbraten.de/vasm/release/vasm_1.html, 1.2 Legal, in its 2025 copy
+  on web.archive.org), allows non-commercial use, and commercial use when the target is M68k and
+  AmigaOS, whose "resulting binaries may be distributed commercially without further licensing".
+  The licence of the later fork (vasm.html, 1.3 Legal) allows use without restriction; neither
+  sets a condition on what is assembled for free distribution.
