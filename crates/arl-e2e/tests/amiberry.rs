@@ -19,7 +19,8 @@ use arl_core::{
     App, DatabasePlace, Environment, Launch, LaunchCheck, LaunchOutcome, LaunchPhase, Startup,
 };
 use arl_emulator::{
-    Amiberry, Emulator, LaunchMedia, LaunchPlan, RunOutcome, SaveFolders, StartFailure,
+    Amiberry, Emulator, GameScreen, LaunchMedia, LaunchPlan, RunOutcome, SaveFolders,
+    StartFailure,
 };
 use arl_model::{
     AmigaModel, Game, GameId, KickstartVersion, MachineProfile, SourceKind, SourceState, VariantId,
@@ -554,6 +555,7 @@ fn amiberry_reads_a_linked_kickstart_with_a_linked_key() {
         amiga_drawer: None,
         pads: Vec::new(),
         controls: Vec::new(),
+        screen: GameScreen::Window,
     };
     let emulator = Arc::new(Amiberry::new(
         home.headless(&amiberry),
