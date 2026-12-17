@@ -107,6 +107,11 @@ impl App {
         self.context.environment.platform.power(action)
     }
 
+    /// The seconds the local time zone is ahead of UTC at `at` (seconds since 1970).
+    pub fn utc_offset(&self, at: i64) -> i64 {
+        self.context.environment.platform.utc_offset(at)
+    }
+
     /// The file, or a database in memory.
     fn open_database(self: &Rc<Self>, file: Option<PathBuf>) {
         let this = Rc::downgrade(self);

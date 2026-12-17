@@ -728,6 +728,13 @@ fn the_menu_prepares_a_stick_for_thea1200() {
         Some(String::new())
     );
     menu.enter(&mut bench.ui);
+    // Its finished row in the Activity panel says how long it took and opens the result page.
+    let mut activity = ActivityPanel::new(&mut bench.ui);
+    activity.enter(&mut bench.ui);
+    let row = activity.row("Preparing GAMES-1 for THEA1200").unwrap();
+    assert!(row.1.starts_with("done · took 0:"), "{row:?}");
+    let opened = bench.choose(&mut activity, "Preparing GAMES-1 for THEA1200");
+    assert!(matches!(opened, Transition::Open(_)));
 }
 
 /// A job that counts up until it is cancelled.

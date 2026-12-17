@@ -67,7 +67,6 @@ Also from the user (2026-12-17). These apply to both the GUI and the terminal to
 
 Left:
 - The summary can't say before Start that one step will be left on the THEA1200 ("This stick has no THEA1200 Workbench yet…", "ARL can't add itself…"): the plan does not foresee the start hook; the result page does say it.
-- Times such as "today 14:32" are in UTC: the UI has no time zone offset yet (nor the terminal tool, as far as seen).
 - "Not plugged in" shows without when the stick was scanned and its games, which are not kept for a stick that is out.
 - Finished Activity rows lack a scan's numbers ("412 games, 37 new"): a job's end does not carry them. Pause and Cancel stay a sub-list of the job's row rather than buttons at its title.
 - Tried with headless UI tests only, not in a real window; no screenshot.

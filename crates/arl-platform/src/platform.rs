@@ -58,6 +58,10 @@ pub trait Platform: Send + Sync {
     fn power(&self, action: PowerAction) -> Result<(), PlatformError>;
     /// The installed memory in MiB; 0 when unknown.
     fn memory_mb(&self) -> u32;
+    /// The seconds the local time zone is ahead of UTC at `at` (seconds since 1970). Default: 0.
+    fn utc_offset(&self, _at: i64) -> i64 {
+        0
+    }
 }
 
 /// A change of the mounted volumes.
@@ -159,5 +163,9 @@ impl<P: Platform> Platform for FolderVolumes<P> {
 
     fn memory_mb(&self) -> u32 {
         self.platform.memory_mb()
+    }
+
+    fn utc_offset(&self, at: i64) -> i64 {
+        self.platform.utc_offset(at)
     }
 }

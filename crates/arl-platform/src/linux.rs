@@ -172,6 +172,21 @@ impl Platform for LinuxPlatform {
         let bytes = info.totalram as u64 * u64::from(info.mem_unit.max(1));
         u32::try_from(bytes >> 20).unwrap_or(u32::MAX)
     }
+
+    #[allow(
+        clippy::useless_conversion,
+        reason = "tm_gmtoff is 32 bits on 32-bit ARM"
+    )]
+    fn utc_offset(&self, at: i64) -> i64 {
+        let time = at as libc::time_t;
+        // SAFETY: `tm` holds only integers and a pointer, for which zero is a valid value.
+        let mut local: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: localtime_r fills the struct it is given and keeps no pointer.
+        match unsafe { libc::localtime_r(&time, &mut local) }.is_null() {
+            true => 0,
+            false => i64::from(local.tm_gmtoff),
+        }
+    }
 }
 
 /// A mounted file system that can be a volume, from the mount table.

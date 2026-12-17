@@ -61,7 +61,8 @@ impl StateWords {
             PreparedFor::NotFinished => theme::ERROR,
             _ => theme::TEXT_DIM,
         };
-        let words = texts.prepared(&content, Self::now(), 0);
+        let (now, offset) = self.now();
+        let words = texts.prepared(&content, now, offset);
         // The short form is the state alone.
         let words = match full {
             true => words,
@@ -115,7 +116,10 @@ impl StateWords {
             return (parts.join(Texts::DOT), colour);
         }
         let words = match (state, full) {
-            (_, true) => texts.scan_state(state, Self::now(), 0),
+            (_, true) => {
+                let (now, offset) = self.now();
+                texts.scan_state(state, now, offset)
+            }
             (ScanState::Never, false) => texts.get(Word::NeverScannedShort).to_owned(),
             (ScanState::Waiting, false) => texts.get(Word::Queued).to_owned(),
             (ScanState::Scanning { done, total }, false) => {
@@ -135,11 +139,15 @@ impl StateWords {
         (words, colour)
     }
 
-    fn now() -> Timestamp {
+    /// Now in local time (seconds since 1970 in the local time zone), and the seconds the time zone
+    /// is ahead of UTC, as `Texts::when` takes them.
+    fn now(&self) -> (Timestamp, i64) {
         let seconds = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
-        Timestamp(seconds.as_secs() as i64)
+        let now = seconds.as_secs() as i64;
+        let offset = self.app.utc_offset(now);
+        (Timestamp(now + offset), offset)
     }
 
     /// What `stick` is prepared for, read at most every `FRESH`.
