@@ -349,18 +349,19 @@ Game folders
     Scanning · 62 % · Reading 1,197 of 1,930 game files · about 2 min left
     Not prepared for the THEA1200
   Add folder
+  Look for games on all USB sticks                                 off
 USB sticks plugged in, not used
   Look for games on GAMES-1
     Prepared for the THEA1200: ARL · 3 days ago · 212 games
   Look for games on PHOTO
     Left untouched so far
-  Look for games on all USB sticks                                 off
 ```
 
 - Rows are the usual settings rows (56), reached with pad, keys and mouse alike. The state lines under a row (meta; words and colours of 2.14) belong to it and take no focus.
 - In use: each game folder by its path (`~` for home), each chosen stick as "USB · label", also while it is not plugged in. A on the row removes it from ARL; nothing on the drive changes.
 - "USB sticks plugged in, not used" (desktop only): one row "Look for games on PHOTO" per plugged-in stick the user has not chosen. A makes it a game source: it moves up, and its scan starts. The group and its heading show only while there is such a stick. This is the lasting form of the toast's offer (2.12), and the only one for pad and keys.
 - A stick chosen only in the prepare flow (2.16) stays in the lower group.
+- "Look for games on all USB sticks" (desktop, off) always shows, after "Add folder". While it is on, every stick is in use and the lower group is empty.
 - A kiosk uses every stick: no lower group, no Remove on sticks.
 
 ### 2.10 First start and empty states – `first-start.svg`
