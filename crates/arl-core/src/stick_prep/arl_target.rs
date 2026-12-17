@@ -24,9 +24,10 @@ use arl_store::catalog::{
 use arl_store::safe_file::SafeFile;
 use arl_store::stick_state::{StateGame, StickState};
 
+use super::generic::GenericDrawer;
 use super::{
-    Candidate, Content, Entry, Filled, KitSources, Origin, PrepObstacle, Shape, StartCheck, Stop,
-    Work, Written,
+    Candidate, Content, Entry, Filled, KitSources, Origin, Piece, PrepObstacle, Shape, StartCheck,
+    Stop, Work, Written,
 };
 use crate::whd_install::{Built, FillObstacle, InstallClues};
 use crate::whdload_kit::{KickstartFile, KickstartMissing, KitError, WhdloadKit};
@@ -132,8 +133,8 @@ pub enum StartObstacle {
     FailedOnDevice,
 }
 
-/// A WHDLoad install of the user, or one filled from the user's disk images, as ARL starts it on
-/// the THEA1200.
+/// A WHDLoad install of the user, one filled from the user's disk images, or ARL's generic slave
+/// with them, as ARL starts it on the THEA1200.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Install {
     /// The folder of the slave in the archive or drawer; "" for its root.
@@ -145,8 +146,10 @@ pub(super) struct Install {
     /// The bytes of the archive's files; 0 for a drawer.
     unpacked: u64,
     made_from: MadeFrom,
-    /// The disk images in it, for an install filled from them.
+    /// The disk images in it, for an install filled from them or the generic slave.
     disks: u8,
+    /// For the generic slave: the drawer ARL packs into an archive of its own.
+    generic: Option<GenericDrawer>,
 }
 
 /// A WHDLoad drawer on the stick that ARL's catalog no longer uses: unpacked from an archive by a
@@ -379,6 +382,31 @@ impl Install {
         }
     }
 
+    /// A floppy game under ARL's generic slave; `own_archive` names its drawer.
+    pub(super) fn generic(
+        drawer: GenericDrawer,
+        slave: String,
+        unpacked: u64,
+        disks: u8,
+    ) -> Install {
+        Install {
+            slave,
+            unpacked,
+            made_from: MadeFrom::GenericSlave,
+            disks,
+            generic: Some(drawer),
+            ..Install::default()
+        }
+    }
+
+    /// For the generic slave: names its drawer `name` and gives the archive ARL writes for it, for
+    /// the game's `folder`; none for the other ways, which start from the game's own files.
+    pub(super) fn own_archive(&mut self, folder: &str, name: &str) -> Option<Piece> {
+        let drawer = self.generic.as_ref()?;
+        self.folder = name.to_string();
+        Some(drawer.piece(folder, name))
+    }
+
     /// With what its slave's header says: the quit key, the memory and the Kickstart, which
     /// must be one of the THEA1200's own.
     pub(super) fn with_slave(
@@ -435,6 +463,10 @@ impl Install {
             kickstart_size: self.kickstart.as_ref().map_or(0, |file| file.size),
             memory: self.memory,
             ..CatalogLaunch::default()
+        };
+        let launch = match &self.generic {
+            Some(drawer) => drawer.launch(launch),
+            None => launch,
         };
         match (archive, self.folder.as_str()) {
             (true, folder) => CatalogLaunch {
@@ -719,8 +751,8 @@ impl ArlPart {
     }
 
     /// The front end's files for `ARL/`: the package's `amiga/thea1200/ARL/` (R10), else a build
-    /// in the repository (`make dist`: `amiga/dist/ARL/`; else `amiga/build/arl` with
-    /// `amiga/scripts/`). Without the program `arl` the stick gets the scripts alone.
+    /// in the repository (`make dist`: `amiga/dist/ARL/`; else `amiga/build/arl` and the generic
+    /// slaves with `amiga/scripts/`). Without the program `arl` the stick gets the scripts alone.
     pub(super) fn front_end(install_root: &Path) -> Vec<(String, PathBuf)> {
         let amiga = install_root.join("amiga");
         let files = |folder: &Path| -> Vec<(String, PathBuf)> {
@@ -741,9 +773,13 @@ impl ArlPart {
             }
         }
         let mut found = files(&amiga.join("scripts"));
-        let program = amiga.join("build/arl");
-        if program.is_file() {
-            found.push(("arl".to_string(), program));
+        let built = ["arl", "slave/ARLDisk13.slave", "slave/ARLDisk31.slave"];
+        for file in built.map(|file| amiga.join("build").join(file)) {
+            if file.is_file()
+                && let Some(name) = file.file_name()
+            {
+                found.push((name.to_string_lossy().into_owned(), file));
+            }
         }
         found
     }
@@ -766,8 +802,8 @@ impl ArlPart {
     ) -> Result<(Vec<Played>, u32, u32), Stop> {
         let folder = root.join(StickCatalog::FOLDER);
         for (game, &work) in self.catalog.games.iter_mut().zip(&self.members) {
-            if let Some(Ok(launch)) = &works[work].start {
-                game.launches = vec![launch.clone()];
+            if let Some(Ok(launches)) = &works[work].start {
+                game.launches = launches.clone();
             }
         }
         let keep: Vec<bool> = (self.members.iter())

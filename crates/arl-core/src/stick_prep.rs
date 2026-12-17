@@ -17,6 +17,7 @@
 //! where they are.
 
 mod arl_target;
+mod generic;
 mod prepared;
 mod start_hook;
 
@@ -35,8 +36,8 @@ use arl_formats::{
     FolderContainer, LhaAttributes, LhaWriter, Limits,
 };
 use arl_model::{
-    Availability, CdFormat, ControlDevice, DiskImage, FileRef, Game, GameId, GameKey, GenreId,
-    Kind, Machine, Media, Players, SectionLabel, SortOrder, Source, SourceId, SourceState,
+    Availability, CdFormat, ControlDevice, Disk, DiskImage, FileRef, Game, GameId, GameKey,
+    GenreId, Kind, Machine, Media, Players, SectionLabel, SortOrder, Source, SourceId, SourceState,
     Timestamp, VideoStandard, WhdloadPacking,
 };
 use arl_observable::{List, Value};
@@ -48,6 +49,8 @@ use crate::whd_install::{InstallClues, WhdInstall, WhdInstalls};
 use crate::whdload_kit::WhdloadKit;
 use arl_target::{ArlPart, DeviceState, Install, Played};
 pub use arl_target::{GameArt, GamePictures, OldDrawer, StartObstacle, StickLook, StickPainter};
+pub use generic::PrepFloppies;
+use generic::{GenericDrawer, GenericSlave};
 pub use prepared::{PreparedFor, StickContent};
 pub use start_hook::StartHook;
 use start_hook::SystemDisk;
@@ -66,6 +69,7 @@ pub struct StickPrep {
     this: Weak<StickPrep>,
     target: Value<PrepTarget>,
     folders: Value<PrepFolders>,
+    floppies: Value<PrepFloppies>,
     result: Value<Option<Rc<PrepResult>>>,
     job: Value<Option<Rc<Job>>>,
 }
@@ -77,6 +81,7 @@ impl StickPrep {
             this: this.clone(),
             target: Value::new(PrepTarget::default()),
             folders: Value::new(PrepFolders::default()),
+            floppies: Value::new(PrepFloppies::default()),
             result: Value::new(None),
             job: Value::new(None),
         })
@@ -90,6 +95,11 @@ impl StickPrep {
     /// How the games are grouped on the stick; `plan` reads it.
     pub fn folders(&self) -> &Value<PrepFolders> {
         &self.folders
+    }
+
+    /// Which floppy games ARL's front end starts with its generic slave; `plan` reads it.
+    pub fn floppies(&self) -> &Value<PrepFloppies> {
+        &self.floppies
     }
 
     /// Works out on the target's disk lane what putting the library's games on `target` takes;
@@ -194,6 +204,7 @@ impl StickPrep {
             version: look.version(),
             installs: WhdInstalls::cache_folder(&ctx.environment.paths.cache),
             now: ctx.environment.clock.now(),
+            generic: GenericSlave::new(&front_end, self.floppies.get()),
         });
         let mut task = Planning {
             root: root.clone(),
@@ -595,8 +606,9 @@ enum Shape {
     Drawer(String),
 }
 
-/// A copy chosen for the stick: its index, what it becomes and, for ARL, how it starts there.
-type Chosen = (usize, Shape, Option<Result<Install, StartObstacle>>);
+/// A copy chosen for the stick: its index, what it becomes and, for ARL, the ways it starts there,
+/// the preferred first.
+type Chosen = (usize, Shape, Option<Result<Vec<Install>, StartObstacle>>);
 
 /// A game on the stick and the files still to be written for it.
 #[derive(Clone, Debug)]
@@ -605,8 +617,8 @@ struct Work {
     /// The folder of the game for the catalog's folder tree.
     folder: String,
     pieces: Vec<Piece>,
-    /// For ARL: how it starts there, or why it cannot.
-    start: Option<Result<CatalogLaunch, StartObstacle>>,
+    /// For ARL: its launch records, the preferred first, or why it cannot start there.
+    start: Option<Result<Vec<CatalogLaunch>, StartObstacle>>,
 }
 
 /// One file to write on the stick.
@@ -628,6 +640,8 @@ enum Content {
     Drawer(Drawer),
     /// A WHDLoad install from whdload.de filled with the game's disk images, as an LhA archive.
     Filled(Filled),
+    /// A floppy game's drawer for ARL's generic slave, under this name, as an LhA archive.
+    Floppies(String, GenericDrawer),
     Text(String),
 }
 
@@ -679,6 +693,7 @@ struct ArlPlanning {
     /// ARL's folder of whdload.de's bulk archives, and the time now, to fetch them once a week.
     installs: PathBuf,
     now: i64,
+    generic: GenericSlave,
 }
 
 /// What tells on the worker how a game starts from ARL on the THEA1200.
@@ -688,6 +703,7 @@ struct StartCheck<'a> {
     installs: Option<WhdInstalls>,
     /// Game id, place and slave of the launch records that failed on the THEA1200.
     failed: &'a BTreeSet<(u32, String, String)>,
+    generic: &'a GenericSlave,
 }
 
 /// Where WHDLoad for a stick comes from (`WhdloadKit`); the Kickstarts are the stick's own.
@@ -830,13 +846,24 @@ impl Entry {
                 }
             };
             let start = check.map(|check| match candidate.install(&shape, &check.kit) {
-                // Floppies go as a whdload.de install filled with them, when there is one.
+                // Floppies go as a whdload.de install filled with them, when there is one, and
+                // under ARL's generic slave; the more telling reason when neither starts.
                 Err(StartObstacle::FloppiesWithoutInstall) => {
-                    let (filled, install) = candidate.fill(self, check)?;
-                    shape = filled;
-                    Ok(install)
+                    let Media::Floppies(set) = &candidate.media else {
+                        return Err(StartObstacle::FloppiesWithoutInstall);
+                    };
+                    let generic = check.generic.install(candidate, set, &check.kit);
+                    match (candidate.fill(self, check), generic) {
+                        (Ok((filled, install)), generic) => {
+                            shape = filled;
+                            Ok([Ok(install), generic].into_iter().flatten().collect())
+                        }
+                        (Err(_), Ok(generic)) => Ok(vec![generic]),
+                        (Err(StartObstacle::FloppiesWithoutInstall), Err(obstacle))
+                        | (Err(obstacle), Err(_)) => Err(obstacle),
+                    }
                 }
-                start => start,
+                start => start.map(|install| vec![install]),
             });
             let rank = (
                 matches!(start, Some(Ok(_))),
@@ -875,13 +902,14 @@ impl Entry {
         // The file or drawer ARL starts the game from.
         let mut place = String::new();
         let archive = !matches!(shape, Shape::Drawer(_));
-        let folder = match shape {
+        // The folder and the name of the game's files.
+        let (folder, stem) = match shape {
             Shape::InPlace(path) | Shape::Drawer(path) => {
-                let parent = (path.rsplit_once('/'))
-                    .map_or("", |(parent, _)| parent)
-                    .to_string();
+                let (parent, file) = path.rsplit_once('/').unwrap_or(("", path.as_str()));
+                let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+                let found = (parent.to_string(), stem.to_string());
                 place = path;
-                parent
+                found
             }
             Shape::Single(extension, content, size) => {
                 let name = names.add(&folder, &fat_name(&game.title));
@@ -891,7 +919,7 @@ impl Entry {
                     size,
                     content,
                 });
-                folder
+                (folder, name)
             }
             Shape::Disks(disks, count) => {
                 let name = names.add(&folder, &fat_name(&game.title));
@@ -913,7 +941,7 @@ impl Entry {
                     size: playlist.len() as u64,
                     content: Content::Text(playlist),
                 });
-                folder
+                (folder, name)
             }
             Shape::Cue((cue, size), tracks) => {
                 let name = names.add(&folder, &fat_name(&game.title));
@@ -929,21 +957,31 @@ impl Entry {
                         content,
                     });
                 }
-                folder
+                (folder, name)
             }
         };
+        let id = game.id;
+        // The front end refuses names with characters its Shell line would act on.
+        let name = stem.replace([';', '`'], "");
+        let start = start.map(|installs| {
+            let mut records = Vec::new();
+            for mut install in installs? {
+                let own = install.own_archive(&folder, &name);
+                let place = (own.as_ref()).map_or(place.clone(), |piece| piece.target.clone());
+                let record = install.launch(place, archive);
+                if !failed.contains(&(id, record.place().to_string(), record.slave.clone())) {
+                    pieces.extend(own);
+                    records.push(record);
+                }
+            }
+            match records.is_empty() {
+                true => Err(StartObstacle::FailedOnDevice),
+                false => Ok(records),
+            }
+        });
         // What an earlier preparation wrote stays.
         pieces.retain(|piece| {
             fs::metadata(root.join(&piece.target)).map_or(true, |found| found.len() != piece.size)
-        });
-        let id = game.id;
-        let start = start.map(|start| {
-            let install = start?;
-            let record = install.launch(place, archive);
-            match failed.contains(&(id, record.place().to_string(), record.slave.clone())) {
-                true => Err(StartObstacle::FailedOnDevice),
-                false => Ok(record),
-            }
         });
         Work {
             entry: self,
@@ -999,24 +1037,8 @@ impl Candidate {
                 }
             },
             Media::Floppies(set) => {
-                let mut disks = set
-                    .disks
-                    .iter()
-                    .chain(&set.save_disks)
-                    .map(|disk| match disk.image {
-                        DiskImage::Adf | DiskImage::ExtendedAdf => {
-                            let (origin, size) = self.origin(&disk.file)?;
-                            Ok((Content::Copy(origin), size))
-                        }
-                        DiskImage::Dms | DiskImage::Adz => {
-                            let (origin, _) = self.origin(&disk.file)?;
-                            let size = origin.adf(disk.image)?.len() as u64;
-                            Ok((Content::Adf(origin, disk.image), size))
-                        }
-                        DiskImage::Ipf | DiskImage::Scp | DiskImage::Fdi => {
-                            Err(PrepObstacle::UnsupportedImage)
-                        }
-                    })
+                let mut disks = (set.disks.iter().chain(&set.save_disks))
+                    .map(|disk| self.disk(disk))
                     .collect::<Result<Vec<_>, _>>()?;
                 if disks.len() == 1 {
                     let (content, size) = disks.remove(0);
@@ -1051,6 +1073,23 @@ impl Candidate {
             return Err(PrepObstacle::TooLarge);
         }
         Ok(shape)
+    }
+
+    /// A disk image of the copy as it goes on the stick, a DMS or ADZ archive unpacked, and its
+    /// size there.
+    fn disk(&self, disk: &Disk) -> Result<(Content, u64), PrepObstacle> {
+        match disk.image {
+            DiskImage::Adf | DiskImage::ExtendedAdf => {
+                let (origin, size) = self.origin(&disk.file)?;
+                Ok((Content::Copy(origin), size))
+            }
+            DiskImage::Dms | DiskImage::Adz => {
+                let (origin, _) = self.origin(&disk.file)?;
+                let size = origin.adf(disk.image)?.len() as u64;
+                Ok((Content::Adf(origin, disk.image), size))
+            }
+            DiskImage::Ipf | DiskImage::Scp | DiskImage::Fdi => Err(PrepObstacle::UnsupportedImage),
+        }
     }
 
     /// Where a file of the copy is and its size: of a loose file as it is now, of a member as
@@ -1220,6 +1259,7 @@ impl Task for Planning {
                 .then(|| WhdInstalls::fetch(&arl.installs, ctx, arl.now))
                 .filter(|installs| !installs.is_empty()),
             failed: &device.failed,
+            generic: &arl.generic,
         });
         let total = entries.len() as u32;
         let mut shapes: Vec<Result<Chosen, PrepObstacle>> = (1..)
@@ -1367,7 +1407,9 @@ impl Work {
     fn converts(&self) -> bool {
         self.pieces.iter().any(|piece| match &piece.content {
             Content::Copy(origin) => !origin.inner.is_empty(),
-            Content::Adf(..) | Content::Drawer(_) | Content::Filled(_) => true,
+            Content::Adf(..) | Content::Drawer(_) | Content::Filled(_) | Content::Floppies(..) => {
+                true
+            }
             Content::Text(_) => false,
         })
     }
@@ -1524,6 +1566,10 @@ impl Piece {
             Content::Drawer(drawer) => {
                 let data = drawer.write(&mut file, written)?;
                 // The headers of the archive.
+                written.add(self.size.saturating_sub(data));
+            }
+            Content::Floppies(name, drawer) => {
+                let data = drawer.write(name, &mut file, written)?;
                 written.add(self.size.saturating_sub(data));
             }
             Content::Text(text) => {

@@ -117,7 +117,11 @@ See `docs/design/thea1200-frontend.md` and `docs/research/thea1200-route-b.md`.
   - Not verified: whether the slaves accept the user's dumps (about half check a CRC, `thea1200-route-b.md` §1.2); a wrong release shows on the device as a failed start, and the next preparation leaves the record out.
   - Not verified: whether the Carousel and the front end's unpacker take `-lh0-` archives.
   - Not done: installs with several releases, RawDIC with standard tracks only, and what scripts do besides copying (patterns, renames, decrunching: all files of the disks are copied as they are). The look at a stick cannot be cancelled yet, also not while it fetches the archives; the first index of all nine archives takes a while (about 10 s for three in a debug build).
-- B12 + R09: the generic kickemu slave, which boots an ADF as `Disk.1`.
+- B12 + R09: done (2026-12-17). `make -C amiga slave` builds ARL's generic WHDLoad slave (`amiga/slave/`, public domain) for Kickstart 1.3 and 3.1 from WHDLoad's public-domain Kickstart emulation, fetched with its developer package from archive.whdload.de and checked by SHA-256 (its include files name no licence, so nothing of the package is in the repository); `make dist` and so the packages hold both slaves. It boots `Disk.1`; F9 puts the next disk into DF0:; F10 and an NMI quit. Stick preparation gives a floppy game, after a filled install (R08), a record with the generic slave: an `.lha` of its own below `ARL/floppies/`, method 2, returns not tested; 1.3 or 3.1 by the machine and the first disk. By default only games whose first disk has an AmigaDOS file system (`decisions.md`; `StickPrep::floppies`, `PrepFloppies::All` takes all). Still open:
+  - Not run in an emulator: a disk booting under the built slaves, F9 and F10 (the research ran the same configuration without the disk key and the AGA modes of the 3.1 variant). Then on the device.
+  - A row for the floppy setting in "Prepare stick for THEA1200" and in `arl prepare-stick`; a reason of its own for "not an AmigaDOS disk" (today "Floppy games need a WHDLoad install for now.").
+  - Archives below `ARL/floppies/` of games no longer on the stick stay there; the disks are on the stick twice (the Carousel's and ARL's copy).
+  - The check on the PC whether a game returns (as for R08), which could replace the default by the real result.
 - Optional research: a quit key for games that take over the keyboard under the generic slave (about 15–20 % of ADF games).
 
 ## 5. Questions waiting for the user

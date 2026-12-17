@@ -268,6 +268,8 @@ ARL/ui/               fonts, icons, shapes
 ARL/catalog/          the catalog
 ARL/state/            state.dat, log.txt; written on the THEA1200
 ARL/saves/            saves of games started from their archive (WHDLoad SavePath)
+ARL/floppies/         floppy games for ARL's generic slave, one .lha each (R09)
+ARL/ARLDisk13.slave, ARLDisk31.slave   the generic slave (B12)
 Games/ Programs/ Demos/   the games in the THEA1200 Carousel's formats, by letter or genre
 ```
 
@@ -660,3 +662,8 @@ What the tasks of section 7 did differently from this design, or added to it.
 | Pointer | A key without a role hides the pointer too (`input_raw`), as 2 says: "on any key or pad input" | Leftover of B07 (`TODO.md` 6) |
 | `arl bench` | Writes `ARL/state/bench.txt` (`log_save_as`, `base/log.c`) instead of `log.txt`, so the last run's log stays for the user to send; `tests/e2e/bench.sh` waits for and renames `bench.txt` | Leftover of B04 |
 | Slides | No tiles are read while a slide runs (`app_step`: not while `animating`); the rows ahead were read before. Between a slide's frames the loop waits 20 ms less the last pass's work (`app_run`), so frames come every 20 ms unless the work takes longer | The final emulator run: slides always became cuts (a frame more than 40 ms after the last), partly because a frame also read up to 3 tiles. Not measured since (no emulator runs) |
+| R09 | A floppy game gets, after the install filled with its disks (R08), a launch record with the generic slave: method 2 from `ARL/floppies/<the game's folder>/<name>.lha`, a drawer `<name>` with `ARLDisk13.slave` or `ARLDisk31.slave` and the game disks as `Disk.1`, `Disk.2`, …; "made from" 2, the disks' number, for several disks `Custom1=n` and the disk key F9; the Kickstart among the THEA1200's own (`kick34005.a500`, or of the 3.1 table); returns not tested. The game's own files stay for the Carousel | The research's order (`thea1200-route-b.md` 1.4); the archive under `ARL/`, as the Carousel would list a second copy beside the game. The disks are on the stick twice (about 880 KB each) |
+| R09 | The 3.1 variant for a machine with Kickstart 2 or later or AGA, and for a first disk with FFS or a later DOS type, which Kickstart 1.3 can't boot; else 1.3. Plain double-density images only (ADF, DMS, ADZ; 80–84 cylinders) | Nightshade (FFS) did not boot under 1.3 in the research |
+| R09 | Which floppy games: by default those whose first disk has an AmigaDOS bootblock and root block (`PrepFloppies::DosDisks`), all with `PrepFloppies::All` (`StickPrep::floppies`, no UI row yet; `decisions.md`). Without either way the reason is the filled install's, else "Floppy games need a WHDLoad install for now." | No new UI words |
+| R09 | Not run: "by hand: starts on the local setup" (Done-when) | User, 2026-12-17: no emulator runs on the shared machine |
+

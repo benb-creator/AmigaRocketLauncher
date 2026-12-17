@@ -2102,3 +2102,14 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | Where | Appendix | Compiled | Reason |
 |---|---|---|---|
 | `PrepPlan::hook: Option<StartHook>` (`arl-core`) | K.77 | For ARL targets: what the preparation will find of the start hook, from the look (`StickPrep::plan`, during `Stage::ReadingStick`), which reads `thea1200_system.vhd` and makes the change in memory with the same checks as the preparation (`SystemDisk::look`), writing nothing. `Written` means it will be written; `Present`, `NoSystemDisk`, `Refused(reason)` as in the result. The summary (window and terminal tool) shows `PrepNoWorkbench`, or `PrepNoStartEntry` with the reason as a second note | `ux.md` 2.16 notes; section 6 "what will happen to the start entry" |
+
+### K.82 R09: floppy games under ARL's generic slave
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `PrepFloppies` (new, `stick_prep/generic.rs`, exported), `StickPrep::floppies() -> &Value<PrepFloppies>` | K.75 | Which floppy games get a launch record with ARL's generic slave: `DosDisks` (default: the first disk has an AmigaDOS bootblock and root block) or `All` (any plain DD image, ADF, DMS or ADZ). `plan` reads it; no UI row yet | `decisions.md`; the user may change the default |
+| `StickPrep::plan`, `start` (R05) | K.79 | A floppy game gets, after a filled install, a record of `made_from` `GenericSlave`: method 2 from `ARL/floppies/<game's folder>/<name>.lha` (a drawer `<name>` with `ARLDisk13.slave` or `ARLDisk31.slave` and the game disks as `Disk.1`…; a conversion), `disks` n, for n > 1 `Custom1=n` in the options and the disk key `F9`, the Kickstart of the slave among the THEA1200's own, returns not tested. 3.1 for a machine with Kickstart 2 or later, AGA, or an FFS first disk. Without either way the more telling reason: the filled install's, else the generic slave's (`FloppiesWithoutInstall` also for no slave, no DOS disk, other image sizes) | R09 |
+| Launch records (internal) | – | `Candidate::install` gives one install; `Entry::shape` makes the list (`Vec<Install>`), `Work::start` holds `Vec<CatalogLaunch>`; a record that failed on the THEA1200 is left out alone, the game when none is left | Several ways per game, as the catalog allows |
+| `ArlPart::front_end` | K.75 | Without a dist folder also `amiga/build/slave/ARLDisk13.slave` and `ARLDisk31.slave`; the generic slaves are among the front end's files and go to `ARL/` too | `make slave` without `make dist` |
+| Tests | – | The stick preparation's fixture uses an install of its own with the repository's scripts only, so a build in the repository changes no test | Tests add the program and slaves |
+

@@ -52,7 +52,8 @@ pub use settings::{
 };
 pub use sources::{EjectRefusal, Sources};
 pub use stick_prep::{
-    GameArt, GamePictures, OldDrawer, PrepFolders, PrepObstacle, PrepPlan, PrepResult, PrepTarget,
-    PreparedFor, StartHook, StartObstacle, StickContent, StickLook, StickPainter, StickPrep,
+    GameArt, GamePictures, OldDrawer, PrepFloppies, PrepFolders, PrepObstacle, PrepPlan,
+    PrepResult, PrepTarget, PreparedFor, StartHook, StartObstacle, StickContent, StickLook,
+    StickPainter, StickPrep,
 };
 pub use sync::{Scan, ScanEnd, ScanOrder};

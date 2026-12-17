@@ -154,6 +154,8 @@ Method 1: the front end runs `WHDLoad "<slave>" <options> QuitKey=89` with the d
 
 Method 2: the archive is the file the THEA1200 Carousel loads; ARL keeps no second copy of the game.
 
+"Made from" 2, ARL's generic slave (`thea1200-frontend.md` A, B12 and R09): the archive is ARL's own, `ARL/floppies/<the game's folder>/<name>.lha`, with the drawer `<name>` holding `ARLDisk13.slave` or `ARLDisk31.slave` and the game disks as `Disk.1`, `Disk.2`, …; the Carousel loads the game's own files. With several disks the options end in `Custom1=n` (the number of disks, for the slave) and the disk key is `F9`.
+
 1. Checks as for method 1 (`thea1200-frontend.md` 3.3), with the archive in place of the drawer, and: the free memory holds `unpacked size` and `memory` together; else "Did not start: not enough memory" and the next record.
 2. Unpack the whole archive into an empty folder in `RAM:` (the front end chooses its name and empties it first).
 3. Run `WHDLoad "<slave>" <options> QuitKey=89 SavePath=<stick><saves>/` with `<RAM folder>/<drawer>` as current directory, where `<stick>` is the stick's root as the front end finds it (the parent of its own folder). `SavePath` is added by the front end, as only it knows the stick's name; `QuitKey` as for method 1. WHDLoad's `SavePath/K` redirects every write of the game into a folder of its own below that path and reads from there first next time ([WHDLoad options](http://www.whdload.de/docs/en/opt.html)), so saves outlive the copy in `RAM:`.
