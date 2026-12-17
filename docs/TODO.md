@@ -1,6 +1,6 @@
 # TODO
 
-The project is paused (2026-12-17). Open work, most important first. Nothing here is started until the user says so.
+Open work, most important first. Paused on 2026-12-17; resumed on 2026-12-17 at 17:00 UTC with a hard stop at 23:54 UTC.
 
 ## 1. Command line: prepare a THEA1200 stick (top priority)
 
