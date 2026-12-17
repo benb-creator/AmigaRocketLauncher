@@ -19,6 +19,8 @@ pub struct Slave {
     pub expansion_memory: i32,
     /// `ws_keyexit` (from version 4): the raw key code that quits, `$59` for F10.
     pub quit_key: Option<u8>,
+    /// `ws_CurrentDir`: the folder below the slave's that WHDLoad reads the game's files from.
+    pub current_dir: Option<String>,
     /// `ws_name`, the program's name (from version 10).
     pub name: Option<String>,
     /// `ws_copy`: years and copyright holders, "1991 Team, 1992 Label" (from version 10).
@@ -116,6 +118,7 @@ impl Slave {
             base_memory: long(16).unwrap_or(0),
             expansion_memory: long(32).filter(|_| version >= 8).unwrap_or(0) as i32,
             quit_key: slave.get(31).copied().filter(|_| version >= 4),
+            current_dir: string(26),
             name: later(36),
             copy: later(38),
             info: later(40),
@@ -206,9 +209,11 @@ mod tests {
             .copy("1991 Team, 1992 Label")
             .info("installed by\nsomeone")
             .kickstart("40068.A1200", 524_288, 0x9FF5)
+            .current_dir("data")
             .build();
         let slave = Slave::parse(&file).unwrap();
         assert_eq!(slave.version, 19);
+        assert_eq!(slave.current_dir.as_deref(), Some("data"));
         assert!(slave.needs_aga() && slave.needs_68020());
         assert_eq!(slave.name.as_deref(), Some("Großer Test"));
         assert_eq!(slave.year(), Some(Year(1991)));
@@ -326,6 +331,7 @@ mod tests {
             base_memory: 0,
             expansion_memory: 0,
             quit_key: None,
+            current_dir: None,
             name: None,
             copy: Some(copy.to_string()),
             info: None,

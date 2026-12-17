@@ -543,7 +543,20 @@ impl WhdInstall {
             .and_then(|bytes| Slave::parse(&bytes))
             .ok_or(FillObstacle::Unreadable)?;
         let drawer = self.name.clone();
+        // WHDLoad reads the game's files from the slave's `ws_CurrentDir`; older slaves without
+        // one take the script's `#sub-dir`.
+        let data = match (header.current_dir.as_deref())
+            .filter(|folder| !folder.contains(':'))
+            .unwrap_or(&self.data)
+            .trim_matches('/')
+        {
+            "" => drawer.clone(),
+            folder => format!("{drawer}/{folder}"),
+        };
         let mut members: Vec<(String, Option<Vec<u8>>)> = vec![(drawer.clone(), None)];
+        if data != drawer {
+            members.push((data.clone(), None));
+        }
         let prefix = match package_drawer {
             "" => String::new(),
             folder => format!("{folder}/"),
@@ -562,19 +575,18 @@ impl WhdInstall {
             {
                 continue;
             }
-            let data = match entry.is_folder {
+            let bytes = match entry.is_folder {
                 true => None,
                 false => Some(package.read(entry, usize::MAX).map_err(unreadable)?),
             };
-            members.push((format!("{drawer}/{path}"), data));
+            // Old installs ship WHDLoad's OS emulation, which their slave loads like a game file;
+            // their scripts copy it into the data folder.
+            let place = match lower.starts_with("osemu.") {
+                true => &data,
+                false => &drawer,
+            };
+            members.push((format!("{place}/{path}"), bytes));
         }
-        let data = match self.data.as_str() {
-            "" => drawer.clone(),
-            folder => {
-                members.push((format!("{drawer}/{folder}"), None));
-                format!("{drawer}/{folder}")
-            }
-        };
         match self.method {
             InstallMethod::Images { disks: needed } => {
                 for (number, image) in (1..=needed).zip(disks) {

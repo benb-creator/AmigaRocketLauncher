@@ -101,12 +101,17 @@ fn cache(home: &TestHome) -> PathBuf {
 /// two disk images, Gods copies files into `data`, Gauntlet2 uses RawDIC.
 pub(crate) fn add_bulk(folder: &Path) {
     fs::create_dir_all(folder).unwrap();
-    let slave = SlaveBuilder::new().build();
     let package = |name: &str, script: String| {
+        // Gods's slave reads its files from `data`, as its script copies them there.
+        let slave = match name {
+            "Gods" => SlaveBuilder::new().current_dir("data").build(),
+            _ => SlaveBuilder::new().build(),
+        };
         LhaBuilder::new()
             .level(2)
             .add_folder(&format!("{name}Install"))
             .add_file(&format!("{name}Install/{name}.slave"), &slave)
+            .add_file(&format!("{name}Install/OSEmu.400"), b"emulation")
             .add_file(&format!("{name}Install/Install"), script.as_bytes())
             .add_file(&format!("{name}Install/Install.info"), b"\xE3\x10")
             .add_file(&format!("{name}Install/ReadMe"), b"Read me")
@@ -225,6 +230,7 @@ fn an_install_is_filled_with_disk_images_or_their_files() {
             "GoldenAxe/Disk.1",
             "GoldenAxe/Disk.2",
             "GoldenAxe/GoldenAxe.slave",
+            "GoldenAxe/OSEmu.400",
             "GoldenAxe/ReadMe"
         ]
     );
@@ -235,7 +241,7 @@ fn an_install_is_filled_with_disk_images_or_their_files() {
     );
     assert_eq!(
         built.unpacked(),
-        2 * 901_120 + 7 + built.members[3].1.as_ref().unwrap().len() as u64
+        2 * 901_120 + 9 + 7 + built.members[3].1.as_ref().unwrap().len() as u64
     );
     let mut bytes = Vec::new();
     built.write(&mut bytes).unwrap();
@@ -263,11 +269,12 @@ fn an_install_is_filled_with_disk_images_or_their_files() {
             "Gods/ReadMe",
             "Gods/data",
             "Gods/data/Gods",
+            "Gods/data/OSEmu.400",
             "Gods/data/level",
             "Gods/data/level/1"
         ]
     );
-    assert_eq!(built.members[6].1.as_deref(), Some(&[7; 2000][..]));
+    assert_eq!(built.members[7].1.as_deref(), Some(&[7; 2000][..]));
     assert_eq!(built.disks, 0);
     assert!(matches!(
         build("Gods", &[AdfBuilder::new().trackloader().build()]),
