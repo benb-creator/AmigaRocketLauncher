@@ -585,7 +585,7 @@ words! {
     SearchKeys => "F3, or just type",
     LeftButton => "Left mouse button",
     /// The ways back with the mouse; the Back button is the arrow at the top left (`ux.md` 2.13).
-    MouseBack => "Right click, the mouse's back button, or the arrow at the top left",
+    MouseBack => "Right mouse button, the mouse's back button, or the arrow at the top left",
     Wheel => "Wheel",
     /// An item of the top bar.
     InTopBar => "{} in the top bar",
