@@ -39,6 +39,7 @@ use crate::widget::grid::{Faces, Grid};
 use crate::widget::index_bar::{IndexBar, JumpRequest};
 use crate::widget::location::{LocationLine, Spot};
 use crate::widget::marquee::Marquee;
+use crate::widget::states::StateWords;
 use crate::widget::tile::{Face, TileLook};
 use crate::widget::topbar::{TopBar, TopItem};
 use crate::widget::{Direction, Handled};
@@ -127,10 +128,10 @@ impl LibraryScreen {
     pub fn new(ui: &mut Ui) -> LibraryScreen {
         let app = ui.app().clone();
         let browser = app.browser().clone();
-        let captions = Rc::new(Captions::new(
-            ui.texts().language(),
-            app.library().sources(),
-        ));
+        let language = ui.texts().language();
+        let captions = Captions::new(language, app.library().sources())
+            .with_states(StateWords::new(&app, language));
+        let captions = Rc::new(captions);
         let (width, look, frames) = (ui.width(), ui.tile_look(), ui.frames().clone());
         let scene = ui.scene();
         let parent = scene.root();
@@ -1200,6 +1201,8 @@ pub struct Captions {
     texts: Texts,
     /// For the names of sources at the top of the Folders tree.
     sources: Rc<ObservableVec<Rc<Source>>>,
+    /// The state of those sources, where the grid shows them (`ux.md` 2.14).
+    states: Option<Box<StateWords>>,
 }
 
 impl Captions {
@@ -1208,7 +1211,24 @@ impl Captions {
         Captions {
             texts: Texts::new(language),
             sources: sources.clone(),
+            states: None,
         }
+    }
+
+    /// With the words of the sources' state: the Folders tree's tiles show the scan state as their
+    /// count and the marquee what a stick is prepared for.
+    pub fn with_states(mut self, states: StateWords) -> Captions {
+        self.states = Some(Box::new(states));
+        self
+    }
+
+    /// The local source at the top of the Folders tree that `category` stands for.
+    fn local_source(&self, category: &Category) -> Option<Rc<Source>> {
+        let CategoryName::Source(id) = category.name() else {
+            return None;
+        };
+        (self.sources.snapshot().into_iter())
+            .find(|source| *source.id() == id && *source.kind() != SourceKind::Online)
     }
 
     /// The name of a source by its id (`Texts::source`); a stick that is gone is a USB stick.
@@ -1492,6 +1512,14 @@ impl Captions {
                         _ => self.texts.fill(more, &[&self.number(below as u32)]),
                     });
                 }
+                // "412 games · 3 sub-categories · Prepared for the THEA1200: ARL and Carousel".
+                let stick = self
+                    .local_source(category)
+                    .filter(|source| *source.kind() == SourceKind::Stick);
+                if let (Some(stick), Some(states)) = (stick, &self.states) {
+                    facts.push_str(DOT);
+                    facts.push_str(&states.prepared(&stick, false).0);
+                }
                 (self.category(category), facts)
             }
             Entry::All(category) => (self.all(category), self.games(category.count().get())),
@@ -1520,7 +1548,12 @@ impl Faces<Entry> for Rc<Captions> {
                     })
                     .collect(),
                 name: self.category(category).into(),
-                count: self.games(category.count().get()).into(),
+                // A game folder's or stick's tile counts with its scan state: "412 games",
+                // "scanning · 62 %", "never scanned".
+                count: match (self.local_source(category), &self.states) {
+                    (Some(source), Some(states)) => states.scan(&source, false).0.into(),
+                    _ => self.games(category.count().get()).into(),
+                },
             },
             Entry::All(category) => Face::Category {
                 covers: Vec::new(),
@@ -1550,6 +1583,9 @@ impl Faces<Entry> for Rc<Captions> {
             Entry::Category(category) => {
                 subscriptions.add(watch.on(category.count().changed()));
                 subscriptions.add(watch.on(category.mosaic().changed()));
+                if let Some(source) = self.local_source(category) {
+                    subscriptions.add(watch.on(source.changed()));
+                }
             }
             Entry::All(category) => subscriptions.add(watch.on(category.count().changed())),
         }
@@ -1719,6 +1755,42 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             self.ui.app().shutdown();
         }
+    }
+
+    #[test]
+    fn a_stick_in_the_folders_tree_tells_its_scan_and_what_it_is_prepared_for() {
+        let folder = Folder::new("library-folders-states");
+        let root = folder.0.join("stick");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut bench = Bench::new("library-folders-states", |app| {
+            let source = Source::new(
+                stick(),
+                SourceKind::Stick,
+                "GAMES-1".into(),
+                Some(root.as_path().into()),
+                None,
+            );
+            app.library().sources().push(source);
+            add(app.library(), 1, "Alpha", None);
+        });
+        bench.app().browser().open(TreeId::Folders);
+        bench.pass();
+        bench.focus_on("GAMES-1");
+        let facts = bench.screen.marquee.facts().to_owned();
+        assert!(facts.starts_with("1 game"), "{facts}");
+        assert!(
+            facts.ends_with("· Not prepared for the THEA1200"),
+            "{facts}"
+        );
+        // The tile counts with the scan state: never scanned yet.
+        let entries = bench.screen.view.entries().snapshot();
+        let tile = (entries.iter())
+            .map(|entry| bench.screen.captions.face(entry))
+            .find_map(|face| match face {
+                Face::Category { name, count, .. } if &*name == "GAMES-1" => Some(count),
+                _ => None,
+            });
+        assert_eq!(tile.as_deref(), Some("never scanned"));
     }
 
     #[test]

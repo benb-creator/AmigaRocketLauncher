@@ -20,6 +20,7 @@ use crate::texts::{Texts, Word};
 use crate::texture::Icon;
 use crate::widget::index_bar::{IndexBar, JumpRequest};
 use crate::widget::panel::Side;
+use crate::widget::states::StateWords;
 use crate::{Action, NodeId, Ui};
 
 /// What the View panel filters by: the source ticks and the browser's filters.
@@ -71,6 +72,8 @@ pub struct ViewPanel {
     browser: Rc<Browser>,
     texts: Texts,
     captions: Captions,
+    /// The scan state of the sources and what the sticks are prepared for.
+    states: StateWords,
     filtering: Filtering,
     /// Where "Jump to…" asks the library to jump.
     jump: JumpRequest,
@@ -190,6 +193,7 @@ impl ViewPanel {
         }
         let mut panel = ViewPanel {
             captions: Captions::new(language, app.library().sources()),
+            states: StateWords::new(&app, language),
             app,
             browser,
             texts,
@@ -213,6 +217,12 @@ impl ViewPanel {
     #[cfg(test)]
     pub(crate) fn rows(&self) -> Vec<(String, String, bool)> {
         self.sheet.lines()
+    }
+
+    /// The lines under the row with this text.
+    #[cfg(test)]
+    pub(crate) fn lines_of(&self, text: &str) -> Vec<String> {
+        self.sheet.lines_of(text)
     }
 
     /// Focuses the row with this text in the current list.
@@ -471,17 +481,30 @@ impl ViewPanel {
                 SourceKind::Stick => texts.fill(Word::UsbNamed, &[&source.name()]),
                 SourceKind::Online => source.name().to_string(),
             };
-            let value = match source.state() {
-                SourceState::Scanning { .. } => texts.get(Word::ScanningState).into(),
-                SourceState::Offline => texts.get(Word::OfflineState).into(),
-                SourceState::Failed(_) => texts.get(Word::ErrorState).into(),
-                SourceState::Connected | SourceState::Ready => {
-                    self.captions.number(source.game_count())
+            let line = Line::new(Key::Source(source.id().clone()), name).tick(source.ticked());
+            // A local source's scan state in short form takes the place of its count (`ux.md` 2.14);
+            // a stick says on a second line what it is prepared for.
+            match (source.kind(), source.state()) {
+                (_, SourceState::Offline) => line.value(texts.get(Word::OfflineState), false),
+                (_, SourceState::Failed(_)) => line.value(texts.get(Word::ErrorState), false),
+                (SourceKind::Online, SourceState::Scanning { .. }) => {
+                    line.value(texts.get(Word::ScanningState), false)
                 }
-            };
-            Line::new(Key::Source(source.id().clone()), name)
-                .tick(source.ticked())
-                .value(value, false)
+                (SourceKind::Online, _) => {
+                    line.value(self.captions.number(source.game_count()), false)
+                }
+                (kind, _) => {
+                    let (scan, ink) = self.states.scan(source, false);
+                    let line = line.value(scan, false).ink(ink);
+                    match kind {
+                        SourceKind::Stick => {
+                            let (prepared, colour) = self.states.prepared(source, false);
+                            line.line(prepared, colour)
+                        }
+                        _ => line,
+                    }
+                }
+            }
         };
         let (remote, local): (Vec<&Rc<Source>>, Vec<&Rc<Source>>) = sources
             .iter()

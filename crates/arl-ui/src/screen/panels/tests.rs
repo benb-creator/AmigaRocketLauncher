@@ -439,7 +439,13 @@ fn unticked_sources_hide_their_games_and_count_as_a_filter() {
     panel.enter(&mut bench.ui);
     assert_eq!(panel.row("Sources").unwrap().1, "All");
     bench.choose(&mut panel, "Sources");
-    assert!(panel.row("USB · GAMES-1").is_some());
+    // The stick's scan state in short form in the place of its count, and what it is prepared for.
+    let row = panel.row("USB · GAMES-1").unwrap();
+    assert_eq!(row.1, "never scanned");
+    assert_eq!(
+        panel.lines_of("USB · GAMES-1"),
+        ["Not prepared for the THEA1200"]
+    );
     bench.choose(&mut panel, "USB · GAMES-1");
     assert!(bench.titles().is_empty());
     // The library shows why: the source ticks are one active filter, which its button resets.
@@ -706,10 +712,15 @@ fn the_menu_prepares_a_stick_for_thea1200() {
     assert!(menu.row("Try again").is_none(), "failed: {notes:?}");
     let prepared = "Prepared for the THEA1200: ARL and Carousel";
     assert!(notes[0].starts_with(prepared), "{notes:?}");
-    let boot = notes.iter().any(|note| note.starts_with("Workbench mode shows ARL"));
+    let boot = notes
+        .iter()
+        .any(|note| note.starts_with("Workbench mode shows ARL"));
     assert!(boot, "{notes:?}");
     // The test stick has no THEA1200 Workbench: the step that puts it there is left.
-    assert!(notes.contains(&"One step is left, once:".to_string()), "{notes:?}");
+    assert!(
+        notes.contains(&"One step is left, once:".to_string()),
+        "{notes:?}"
+    );
     // Seen, the Menu row is as usual again.
     let mut menu = MenuPanel::new(&mut bench.ui, None);
     assert_eq!(
