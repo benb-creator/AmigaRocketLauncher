@@ -473,6 +473,8 @@ words! {
     StickReady => "{} is ready for the THEA1200",
     StickReadyArl => "{} on the stick; ARL on the THEA1200 starts {} of them.",
     StickSteps => "Once on the THEA1200: set Options › Device options › Boot mode to Workbench. Then open the Shell (System › System › Shell) and type  execute DH2:ARL/install\nFrom then on ARL starts with the THEA1200.",
+    /// The steps when the stick's Workbench already starts ARL.
+    StickStepsHooked => "Once on the THEA1200: set Options › Device options › Boot mode to Workbench. From then on ARL starts with the THEA1200.",
     StickReadyMenu => "{} copied, {} converted.",
     StickNotWritten => "{} could not be written: their files can't be read.",
     // The Activity panel (`ux.md` 2.12).

@@ -8,7 +8,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use arl_core::{
-    GameArt, GamePictures, PrepResult, PrepTarget, StartObstacle, StickLook, StickPainter,
+    GameArt, GamePictures, PrepResult, PrepTarget, StartHook, StartObstacle, StickLook,
+    StickPainter,
 };
 use arl_media::{
     Arlf, CategoryTile, CategoryTop, CoverFacts, FontSet, IconAtlas, Image, StickPicture, Thumb,
@@ -77,7 +78,12 @@ impl PrepareLook {
                     Word::StickReadyArl,
                     &[&games(result.games), &result.startable.to_string()],
                 );
-                format!("{got}\n{}", texts.get(Word::StickSteps))
+                // With the start hook in the stick's Workbench, nothing is typed on the device.
+                let steps = match result.hook.as_ref().is_some_and(StartHook::in_place) {
+                    true => Word::StickStepsHooked,
+                    false => Word::StickSteps,
+                };
+                format!("{got}\n{}", texts.get(steps))
             }
             PrepTarget::TheaMenu => texts.fill(
                 Word::StickReadyMenu,

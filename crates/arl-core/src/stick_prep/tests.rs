@@ -12,7 +12,9 @@ use arl_observable::Observable;
 use arl_platform::{FakePlatform, VolumeInfo};
 use arl_store::catalog::{CatalogLaunch, Returns, TreeKind};
 use arl_store::stick_state::{StateGame, StickState};
-use arl_testkit::{AdfBuilder, DmsBuilder, LhaBuilder, SlaveBuilder, StickTree, ZipBuilder};
+use arl_testkit::{
+    AdfBuilder, DmsBuilder, HardDiskBuilder, LhaBuilder, SlaveBuilder, StickTree, ZipBuilder,
+};
 
 use super::*;
 use crate::context::TestHome;
@@ -1335,7 +1337,8 @@ fn progress_names_each_stage_and_reaches_the_total() {
     };
     assert!(at(&first) < drawing);
     assert!(drawing < at(&Stage::CopyingArl));
-    assert_eq!(stages.last(), Some(&Stage::WritingLists));
+    assert!(at(&Stage::CopyingArl) < at(&Stage::WritingLists));
+    assert_eq!(stages.last(), Some(&Stage::AddingToWorkbench));
     let progress = job.progress();
     assert_eq!(progress.total, Some(progress.done));
 
@@ -1343,4 +1346,21 @@ fn progress_names_each_stage_and_reaches_the_total() {
     let (again, _) = f.run(f.plan());
     let progress = again.progress();
     assert_eq!(progress.total, Some(progress.done));
+}
+
+#[test]
+fn preparation_for_arl_adds_the_start_hook_to_the_sticks_workbench() {
+    let f = Fixture::new("arl-hook");
+    arl_sample(&f);
+    let (_, result) = f.run(f.plan());
+    assert_eq!(result.hook, Some(StartHook::NoSystemDisk));
+
+    let sequence = b"If EXISTS S:User-Startup\n  Execute S:User-Startup\nEndIf\n";
+    let disk = (HardDiskBuilder::new().file("S/Startup-Sequence", sequence)).build();
+    f.thea.add_file("thea1200_system.vhd", &disk);
+    let (_, result) = f.run(f.plan());
+    assert_eq!(result.hook, Some(StartHook::Written));
+    assert_ne!(fs::read(f.thea.path("thea1200_system.vhd")).unwrap(), disk);
+    let (_, result) = f.run(f.plan());
+    assert_eq!(result.hook, Some(StartHook::Present));
 }

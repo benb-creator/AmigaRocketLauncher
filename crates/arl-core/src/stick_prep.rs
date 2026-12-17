@@ -18,6 +18,7 @@
 
 mod arl_target;
 mod prepared;
+mod start_hook;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
@@ -46,6 +47,8 @@ use crate::whdload_kit::WhdloadKit;
 use arl_target::{ArlPart, DeviceState, Install, Played};
 pub use arl_target::{GameArt, GamePictures, OldDrawer, StartObstacle, StickLook, StickPainter};
 pub use prepared::{PreparedFor, StickContent};
+pub use start_hook::StartHook;
+use start_hook::SystemDisk;
 
 use crate::{
     Context, Job, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane, Notice, NoticeKind,
@@ -358,6 +361,7 @@ impl StickPrep {
                     games: games.len() as u32,
                     startable: report.startable,
                     cannot_start: cannot_start + report.dropped,
+                    hook: report.hook,
                 });
                 this.result.set(Some(result.clone()));
                 if report.failure.is_none() {
@@ -509,6 +513,9 @@ pub struct PrepResult {
     pub startable: u32,
     /// For ARL: the games left out of its catalog as they cannot start on the THEA1200.
     pub cannot_start: u32,
+    /// For ARL: the start hook in the stick's Workbench; without it, the user types the install
+    /// step on the THEA1200 once.
+    pub hook: Option<StartHook>,
 }
 
 /// What the worker needs of a game: its catalog record and the local copies, the chosen first.
@@ -659,6 +666,7 @@ struct Report {
     dropped: u32,
     /// What the front end recorded, now taken from the stick.
     played: Vec<Played>,
+    hook: Option<StartHook>,
 }
 
 /// Why writing a game stopped.
@@ -1358,6 +1366,10 @@ impl Task for Preparation {
                 Some(arl) => {
                     (report.played, report.startable, report.dropped) =
                         arl.write(&root, &works, &broken, &mut written)?;
+                    ctx.set_stage(Stage::AddingToWorkbench);
+                    let hook = SystemDisk::on(&root).add_hook();
+                    log::info!("start hook in the stick's Workbench: {hook:?}");
+                    report.hook = Some(hook);
                     Ok(())
                 }
                 None => Ok(()),

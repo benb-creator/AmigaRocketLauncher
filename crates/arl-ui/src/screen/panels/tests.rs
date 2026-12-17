@@ -650,12 +650,24 @@ fn the_result_of_a_preparation_shows_the_steps_on_the_thea1200() {
         games: 12,
         startable: 8,
         cannot_start: 4,
+        hook: Some(arl_core::StartHook::NoSystemDisk),
     };
     let dialog = super::prepare::PrepareLook::result::<Ui>(bench.ui.texts(), "THEA", &result);
     let (title, text) = dialog.words();
     assert!(title.contains("THEA"));
     assert!(text.contains("12 games") && text.contains("8"));
     assert!(text.contains("Boot mode to Workbench") && text.contains("execute DH2:ARL/install"));
+
+    // The stick's Workbench starts ARL already: nothing is typed.
+    for hook in [arl_core::StartHook::Written, arl_core::StartHook::Present] {
+        let result = arl_core::PrepResult {
+            hook: Some(hook),
+            ..result.clone()
+        };
+        let dialog = super::prepare::PrepareLook::result::<Ui>(bench.ui.texts(), "THEA", &result);
+        let (_, text) = dialog.words();
+        assert!(text.contains("Boot mode to Workbench") && !text.contains("execute"));
+    }
 }
 
 /// A job that counts up until it is cancelled.
