@@ -19,9 +19,10 @@ pub struct KickstartRom {
 }
 
 impl KickstartRom {
-    /// True for a ROM with the Kickstart (alone or with the extended ROM) that runs on the
-    /// machine's model: one of its own, or one of a model of the same board family.
-    fn runs_on(&self, machine: &Machine) -> bool {
+    /// How well the ROM's Kickstart (alone or with the extended ROM) fits the machine's model,
+    /// best first: made for it, for a model of the same board family, for no known model (a ROM
+    /// known by its header only); none for a ROM of other models or an extended ROM.
+    fn fit(&self, machine: &Machine) -> Option<u8> {
         // A500, A500+, A600 and CDTV share the 68000 board and its ROMs; the others have their own.
         let family = |model| match model {
             AmigaModel::A500 | AmigaModel::A500Plus | AmigaModel::A600 | AmigaModel::Cdtv => 0,
@@ -29,12 +30,21 @@ impl KickstartRom {
             AmigaModel::A4000 => 2,
             AmigaModel::Cd32 => 3,
         };
-        self.identity.role != RomRole::Extended
-            && self
-                .identity
-                .models
-                .iter()
-                .any(|&model| family(model) == family(machine.model))
+        let models = &self.identity.models;
+        if self.identity.role == RomRole::Extended {
+            None
+        } else if models.contains(&machine.model) {
+            Some(0)
+        } else if models
+            .iter()
+            .any(|&model| family(model) == family(machine.model))
+        {
+            Some(1)
+        } else if models.is_empty() {
+            Some(2)
+        } else {
+            None
+        }
     }
 }
 
@@ -55,9 +65,10 @@ impl RomSet {
         &self.list
     }
 
-    /// The Kickstart ROM for the machine: its version, for its model or its board family. A CD32 or
-    /// CDTV needs the extended ROM too: a ROM that holds both, or a Kickstart ROM while an extended
-    /// ROM is there. Preferred: the model's own ROM, one that holds both, one without `rom.key`.
+    /// The Kickstart ROM for the machine: its version, for its model, its board family or no known
+    /// model. A CD32 or CDTV needs the extended ROM too: a ROM that holds both, or a Kickstart ROM
+    /// while an extended ROM is there. Preferred: the model's own ROM, one of its family, one that
+    /// holds both, one without `rom.key`.
     pub fn best_for(&self, machine: &Machine) -> Option<Rc<KickstartRom>> {
         let extended = !Self::needs_extended(machine) || self.extended(machine).is_some();
         self.list
@@ -65,16 +76,17 @@ impl RomSet {
             .into_iter()
             .filter(|rom| {
                 rom.identity.kickstart.version == machine.kickstart
-                    && rom.runs_on(machine)
                     && (extended || rom.identity.role == RomRole::KickstartWithExtended)
             })
-            .min_by_key(|rom| {
+            .filter_map(|rom| Some((rom.fit(machine)?, rom)))
+            .min_by_key(|(fit, rom)| {
                 (
-                    !rom.identity.models.contains(&machine.model),
+                    *fit,
                     rom.identity.role != RomRole::KickstartWithExtended,
                     rom.encoded,
                 )
             })
+            .map(|(_, rom)| rom)
     }
 
     /// The extended ROM a CD32 or CDTV needs beside the Kickstart ROM of `best_for`; none when that
@@ -276,6 +288,53 @@ mod tests {
         let other = rom(V3_1, (40, 63), &[A600], RomRole::Kickstart, "other.rom");
         assert_eq!(set(&[&plain, &other]).best_for(&a600), Some(plain.clone()));
         assert_eq!(set(&[&other, &plain]).best_for(&a600), Some(other));
+    }
+
+    #[test]
+    fn a_rom_of_no_known_model_serves_its_version_after_known_ones() {
+        // Each preset's version by a ROM known by its header only, for no model.
+        for profile in [
+            MachineProfile::A500,
+            MachineProfile::A500Plus,
+            MachineProfile::A600,
+            MachineProfile::A1200,
+        ] {
+            let machine = profile.machine();
+            let unknown = rom(machine.kickstart, (0, 0), &[], RomRole::Kickstart, "x.rom");
+            assert_eq!(set(&[&unknown]).best_for(&machine), Some(unknown.clone()));
+        }
+        let a1200 = MachineProfile::A1200.machine();
+        let unknown = rom(
+            V3_1,
+            (40, 70),
+            &[],
+            RomRole::Kickstart,
+            "amiga-os-310-x.rom",
+        );
+        let a4000 = rom(V3_1, (40, 68), &[A4000], RomRole::Kickstart, "a4000.rom");
+        let a600 = rom(V3_1, (40, 63), &[A600], RomRole::Kickstart, "a600.rom");
+        let own = encoded(&rom(
+            V3_1,
+            (40, 68),
+            &[A1200],
+            RomRole::Kickstart,
+            "a1200.rom",
+        ));
+        // Another family's ROM serves no A1200; one of no known model does, after its own.
+        assert_eq!(set(&[&a4000, &a600]).best_for(&a1200), None);
+        let roms = set(&[&a4000, &unknown, &a600]);
+        assert_eq!(roms.best_for(&a1200), Some(unknown.clone()));
+        let roms = set(&[&unknown, &own]);
+        assert_eq!(roms.best_for(&a1200), Some(own));
+        // Its family's ROM comes before one of no known model.
+        let a500plus = Machine {
+            kickstart: V3_1,
+            ..MachineProfile::A500Plus.machine()
+        };
+        assert_eq!(set(&[&unknown, &a600]).best_for(&a500plus), Some(a600));
+        // A CD32 still needs its extended ROM.
+        let cd32 = MachineProfile::Cd32.machine();
+        assert_eq!(set(&[&unknown]).best_for(&cd32), None);
     }
 
     #[test]

@@ -29,6 +29,9 @@ pub enum RomError {
     NotKickstart,
     #[error("Kickstart {0}.{1} is a pre-release")]
     PreRelease(u16, u16),
+    /// A Kickstart of the A3000, which no machine here is.
+    #[error("Kickstart {0}.{1} is the A3000's")]
+    A3000(u16, u16),
 }
 
 impl RomImage {
@@ -153,7 +156,7 @@ impl RomTable {
     /// `rommgr.cpp` (https://github.com/tonioni/WinUAE/blob/master/rommgr.cpp).
     pub fn standard() -> RomTable {
         use AmigaModel::{A500, A500Plus, A600, A1200, A4000, Cd32, Cdtv};
-        use KickstartVersion::{V1_2, V1_3, V2_04, V2_05, V3_0, V3_1, V3_1_4, V3_2};
+        use KickstartVersion::{V1_2, V1_3, V1_4, V2_04, V2_05, V3_0, V3_1, V3_1_4, V3_2, V3X};
         use RomRole::{Extended, Kickstart as Main, KickstartWithExtended};
         const OLD: &[AmigaModel] = &[A500, A500Plus, A600];
         // Version, exec version and revision, models, role, CRC-32, SHA-1.
@@ -166,9 +169,18 @@ impl RomTable {
             &'static str,
         );
         #[rustfmt::skip]
-        let roms: [Row; 26] = [
+        let roms: [Row; 37] = [
             (V1_2, (33, 180), &[A500], Main, 0xA6CE1636, "11f9e62cf299f72184835b7b2a70a16333fc0d88"),
             (V1_3, (34, 5), &[A500], Main, 0xC4F0F55F, "891e9a547772fe0c6c19b610baf8bc4ea7fcb785"),
+            // The CDTV's and A570's extended ROMs, beside Kickstart 1.3.
+            (V1_3, (34, 5), &[Cdtv], Extended, 0x42BAA124, "7ba40ffa17e500ed9fed041f3424bd81d9c907be"),
+            (V1_3, (34, 5), &[Cdtv], Extended, 0xCEAE68D2, "5bc114bba29f60a614a311745b3e2464bfa06846"),
+            (V1_3, (34, 5), &[Cdtv], Extended, 0x30B54232, "ed7e461d1fff3cda321631ae42b80e3cd4fa5ebb"),
+            // The A3000's: its SuperKickstart 1.3, 1.4, 2.04 and 3.1.
+            (V1_3, (34, 5), &[], Main, 0xE0F37258, "c39bd9094d4e5f4e28c1411f3086950406062e87"),
+            (V1_4, (36, 16), &[], Main, 0xBC0EC13F, "f76316bf36dff14b20fa349ed02e4b11dd932b07"),
+            (V2_04, (37, 175), &[], Main, 0x234A7233, "d82ebb59afc53540ddf2d7187ecf239b7ea91590"),
+            (V3_1, (40, 68), &[], Main, 0xEFB239CC, "f8e210d72b4c4853e0c9b85d223ba20e3d1b36ee"),
             (V2_04, (37, 175), &[A500Plus], Main, 0xC3BDB240, "c5839f5cb98a7a8947065c3ed2f14f5f42e334a1"),
             (V2_05, (37, 299), &[A600], Main, 0x83028FB5, "87508de834dc7eb47359cede72d2e3c8a2e5d8db"),
             (V2_05, (37, 300), &[A600], Main, 0x64466C2A, "f72d89148dac39c696e30b10859ebc859226637b"),
@@ -180,6 +192,11 @@ impl RomTable {
             (V3_1, (40, 63), OLD, Main, 0xFC24AE0D, "3b7f1493b27e212830f989f26ca76c02049f09ca"),
             (V3_1, (40, 68), &[A1200], Main, 0x1483A091, "e21545723fe8374e91342617604f1b3d703094f1"),
             (V3_1, (40, 68), &[A4000], Main, 0xD6BAE334, "5fe04842d04a489720f0f4bb0e46948199406f49"),
+            (V3_1, (40, 68), &[A4000], Main, 0x43B6DD22, "c3c481160866e60d085e436a24db3617ff60b5f9"),
+            // The A4000's later 3.1, and the A4000T's.
+            (V3_1, (40, 70), &[A4000], Main, 0x2B4566F1, "81c631dd096bbb31d2af90299c76b774db74076c"),
+            (V3_1, (40, 70), &[A4000], Main, 0x75932C3A, "b0ec8b84d6768321e01209f11e6248f2f5281a21"),
+            (V3X, (45, 57), &[A4000], Main, 0x3AC99EDC, "3cbfc9e1fe396360157bd161de74fc901abee7ec"),
             (V3_1, (40, 60), &[Cd32], Main, 0x1E62D4A5, "3525be8887f79b5929e017b42380a79edfee542d"),
             (V3_1, (40, 60), &[Cd32], Extended, 0x87746BE2, "5bef3d628ce59cc02a66e6e4ae0da48f60e78f7f"),
             (V3_1, (40, 60), &[Cd32], KickstartWithExtended, 0xF5D4F3C8, "9fa14825c40a2475a2eba5cf325bd483c447e7c1"),
@@ -226,8 +243,13 @@ impl RomTable {
     pub fn identify(&self, rom: &RomImage) -> Result<RomIdentity, RomError> {
         let known =
             (self.roms.iter()).find(|known| known.crc32 == rom.crc32 && known.sha1 == rom.sha1);
-        if let Some(known) = known {
-            return Ok(known.clone());
+        match known {
+            Some(known) if known.models.is_empty() => {
+                let (version, revision) = known.kickstart.revision;
+                return Err(RomError::A3000(version, revision));
+            }
+            Some(known) => return Ok(known.clone()),
+            None => {}
         }
         let revision = rom.kickstart.ok_or(RomError::NotKickstart)?;
         Ok(RomIdentity {
@@ -380,11 +402,66 @@ mod tests {
         assert!(roms.len() >= 25);
         for (i, rom) in roms.iter().enumerate() {
             assert!(roms[i + 1..].iter().all(|other| other.crc32 != rom.crc32));
-            assert!(!rom.models.is_empty());
         }
+        let a3000 = roms.iter().filter(|rom| rom.models.is_empty()).count();
+        assert_eq!(a3000, 4);
         let a1200 = roms.iter().find(|rom| rom.crc32 == 0x1483A091).unwrap();
         assert_eq!(a1200.kickstart.revision, (40, 68));
         assert_eq!(a1200.sha1[..4], [0xe2, 0x15, 0x45, 0x72]);
+    }
+
+    #[test]
+    fn a_kickstart_known_by_its_header_serves_its_version_after_the_models_own() {
+        use std::rc::Rc;
+
+        use arl_model::{KickstartRom, MachineProfile, RomSet, SourceId};
+
+        let rom = |identity: RomIdentity, name: &str| {
+            Rc::new(KickstartRom {
+                identity,
+                source: SourceId::Device,
+                path: PathBuf::from(name).into(),
+                encoded: false,
+                from_thea1200: false,
+            })
+        };
+        let a500 = MachineProfile::A500.machine();
+        let header = RomImage::new(&RomBuilder::new(34, 5).small().exec().build(), None).unwrap();
+        let own = RomImage::new(&RomBuilder::new(34, 5).small().seed(1).build(), None).unwrap();
+        let sk = RomImage::new(&RomBuilder::new(34, 5).small().seed(2).build(), None).unwrap();
+        let known = |image: &RomImage, models: &[AmigaModel]| RomIdentity {
+            kickstart: Kickstart {
+                version: KickstartVersion::V1_3,
+                revision: (34, 5),
+            },
+            models: models.to_vec(),
+            role: RomRole::Kickstart,
+            crc32: image.crc32,
+            sha1: image.sha1,
+        };
+        // As the standard table has them: the A500's 1.3 and, without models, the A3000's.
+        let table = RomTable::new(vec![known(&own, &[AmigaModel::A500]), known(&sk, &[])]);
+
+        // A 1.3 by its header alone, for no model, serves "1.3 (A500)".
+        let unknown = rom(table.identify(&header).unwrap(), "amiga-os-130.rom");
+        assert!(unknown.identity.models.is_empty());
+        let set = RomSet::new();
+        set.list().push(unknown.clone());
+        assert_eq!(set.best_for(&a500), Some(unknown.clone()));
+        // Not a Kickstart 1.3 on an A1200, nor a 3.1.
+        assert_eq!(set.best_for(&MachineProfile::A1200.machine()), None);
+
+        // The A3000's 1.3 is no Kickstart here, so it serves no A500.
+        assert_eq!(table.identify(&sk), Err(RomError::A3000(34, 5)));
+
+        // With the A500's own 1.3, that one, whatever the order.
+        let a500_rom = rom(table.identify(&own).unwrap(), "kick34005.A500");
+        set.list().push(a500_rom.clone());
+        assert_eq!(set.best_for(&a500), Some(a500_rom.clone()));
+        let set = RomSet::new();
+        set.list().push(a500_rom.clone());
+        set.list().push(unknown);
+        assert_eq!(set.best_for(&a500), Some(a500_rom));
     }
 
     /// The user's own Amiga Forever ROMs, read in place when the folder exists (set `ARL_ROMS`
