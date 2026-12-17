@@ -201,7 +201,7 @@ impl WhdInstalls {
                 probe.headers.push(("If-None-Match".into(), etag.clone()));
             }
             let fetched = ctx.http().get(&probe).and_then(|answer| {
-                let etag = answer.header("ETag").unwrap_or_default().to_string();
+                let etag = answer.header("ETag").map_or(etag, str::to_string);
                 if answer.status == 304 {
                     return Ok(etag);
                 }
