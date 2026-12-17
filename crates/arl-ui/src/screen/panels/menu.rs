@@ -190,16 +190,20 @@ impl MenuPanel {
             Level::Identify => (self.app.metadata().unsure().snapshot().iter())
                 .map(|game| Line::new(Key::Unsure(*game.id()), game.title().as_ref()).row())
                 .collect(),
-            Level::Target(_) => vec![
-                Line::new(Key::Target(PrepTarget::Arl), word(Word::TargetArl)).row(),
-                Line::new(Key::Target(PrepTarget::TheaMenu), word(Word::TargetMenu)).row(),
-            ],
+            Level::Target(_) => [
+                (PrepTarget::Both, Word::TargetBoth),
+                (PrepTarget::Arl, Word::TargetArl),
+                (PrepTarget::TheaMenu, Word::TargetMenu),
+            ]
+            .into_iter()
+            .map(|(target, label)| Line::new(Key::Target(target), word(label)).row())
+            .collect(),
             Level::Plan(_) => {
                 let plan = self.plan.borrow();
                 let Some(plan) = plan.as_ref() else {
                     return vec![Item::Note(word(Word::Planning))];
                 };
-                if plan.target == PrepTarget::Arl {
+                if plan.target.arl() {
                     return self.arl_summary(plan);
                 }
                 let (copy, convert, impossible) =
@@ -274,23 +278,47 @@ impl MenuPanel {
         }
     }
 
-    /// What preparing a stick for ARL's front end does (`thea1200-frontend.md` 3.5): the games of
-    /// its catalog, those that cannot start there, the space it takes, what it goes without.
+    /// What preparing a stick for ARL's front end, alone or with the Carousel, does
+    /// (`thea1200-frontend.md` 4): the games for the stick, those ARL starts, those it cannot start
+    /// with the reasons, the space it takes, what it goes without, drawers it no longer uses.
     fn arl_summary(&self, plan: &PrepPlan) -> Vec<Item<Key>> {
         let texts = &self.texts;
         let word = |word| texts.get(word).to_string();
         let cannot = plan.cannot_start.len() as u32;
         let games = self.captions.games(plan.games() as u32);
+        let (summary, cannot_row) = match plan.target {
+            PrepTarget::Arl => (
+                texts.fill(
+                    Word::PrepArlSummary,
+                    &[&games, &self.captions.number(cannot)],
+                ),
+                Word::CantStartOnThea,
+            ),
+            _ => (
+                texts.fill(
+                    Word::PrepBothSummary,
+                    &[&games, &self.captions.number(plan.startable() as u32)],
+                ),
+                Word::CarouselOnly,
+            ),
+        };
         let mut items = vec![
-            Item::Note(texts.fill(
-                Word::PrepArlSummary,
-                &[&games, &self.captions.number(cannot)],
-            )),
+            Item::Note(summary),
             Item::Note(texts.fill(
                 Word::PrepSpace,
                 &[&self.size(plan.needed), &self.size(plan.free)],
             )),
         ];
+        if !plan.old_drawers.is_empty() {
+            let size = plan.old_drawers.iter().map(|drawer| drawer.size).sum();
+            items.push(Item::Note(texts.fill(
+                Word::PrepOldDrawers,
+                &[
+                    &self.captions.number(plan.old_drawers.len() as u32),
+                    &self.size(size),
+                ],
+            )));
+        }
         let full = plan.needed > plan.free;
         for (shown, note) in [
             (!plan.whdload, Word::PrepNoWhdload),
@@ -302,7 +330,7 @@ impl MenuPanel {
             }
         }
         if cannot > 0 {
-            let line = Line::new(Key::CannotStart, word(Word::CantStartOnThea))
+            let line = Line::new(Key::CannotStart, word(cannot_row))
                 .value(self.captions.number(cannot), false);
             items.push(line.more().row());
         }
@@ -410,8 +438,7 @@ impl MenuPanel {
             Key::Prepare => self.open(ui, Level::Prepare, Word::PrepareTitle),
             Key::Eject => self.open(ui, Level::Eject, Word::EjectDrive),
             Key::Impossible => {
-                let arl = (self.plan.borrow().as_ref())
-                    .is_some_and(|plan| plan.target == PrepTarget::Arl);
+                let arl = (self.plan.borrow().as_ref()).is_some_and(|plan| plan.target.arl());
                 let title = if arl {
                     Word::NotOnStick
                 } else {
@@ -419,7 +446,15 @@ impl MenuPanel {
                 };
                 self.open(ui, Level::Impossible, title);
             }
-            Key::CannotStart => self.open(ui, Level::CannotStart, Word::CantStartOnThea),
+            Key::CannotStart => {
+                let both = (self.plan.borrow().as_ref())
+                    .is_some_and(|plan| plan.target == PrepTarget::Both);
+                let title = match both {
+                    true => Word::CarouselOnly,
+                    false => Word::CantStartOnThea,
+                };
+                self.open(ui, Level::CannotStart, title);
+            }
             Key::Activity => return Transition::Open(Box::new(ActivityPanel::new(ui))),
             Key::Settings => return Transition::Push(Box::new(SettingsScreen::new(ui))),
             Key::Help => return Transition::Push(Box::new(HelpScreen::new(ui))),

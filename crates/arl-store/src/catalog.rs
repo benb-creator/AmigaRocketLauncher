@@ -311,6 +311,36 @@ impl StickCatalog {
         tree
     }
 
+    /// Keeps the games for which `keep` holds, by index, and renumbers the game lists of the trees
+    /// and categories. The new index of each game, by the old one.
+    pub fn retain_games(&mut self, keep: &[bool]) -> Vec<Option<u32>> {
+        let mut next = 0;
+        let index: Vec<Option<u32>> = (keep.iter())
+            .map(|&kept| {
+                kept.then(|| {
+                    next += 1;
+                    next - 1
+                })
+            })
+            .collect();
+        let mut kept = keep.iter();
+        self.games.retain(|_| *kept.next().unwrap_or(&false));
+        let renumber = |games: &mut Vec<u32>| {
+            *games = (games.iter())
+                .filter_map(|&game| *index.get(game as usize)?)
+                .collect()
+        };
+        for tree in &mut self.trees {
+            if let TreeKind::Games(games) = &mut tree.kind {
+                renumber(games);
+            }
+        }
+        for category in &mut self.categories {
+            renumber(&mut category.games);
+        }
+        index
+    }
+
     /// The games in each category and below it, ascending, by category index.
     pub fn category_games(&self) -> Vec<Vec<u32>> {
         let mut all: Vec<Vec<u32>> = (self.categories.iter())

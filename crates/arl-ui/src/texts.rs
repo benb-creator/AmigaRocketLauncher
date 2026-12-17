@@ -444,10 +444,16 @@ words! {
     NotOnStick => "Not on the stick",
     // Prepare stick for ARL on the THEA1200 (`thea1200-frontend.md` 3.5, 4).
     PrepTargetTitle => "Prepare it for",
+    TargetBoth => "ARL and the THEA1200 Carousel",
     TargetArl => "ARL on the THEA1200",
-    TargetMenu => "The THEA1200's own menu",
-    /// Games in the stick's catalog, and how many of them cannot start.
-    PrepArlSummary => "{} on the stick, {} of them can't start there.",
+    TargetMenu => "THEA1200 Carousel",
+    /// For ARL alone: the games of its catalog, and how many stay off the stick as they can't start.
+    PrepArlSummary => "{} for ARL on the THEA1200; {} can't start there and stay off the stick.",
+    /// For both: the games on the stick, and how many of them ARL starts.
+    PrepBothSummary => "{} for the stick; ARL on the THEA1200 starts {} of them, the THEA1200 Carousel the others too.",
+    /// WHDLoad drawers on the stick that ARL's catalog no longer uses: their number and size.
+    PrepOldDrawers => "WHDLoad drawers on the stick that ARL no longer uses: {} ({}). They stay, with any saves in them; delete them yourself once you don't need them.",
+    CarouselOnly => "Carousel only",
     PrepNoWhdload => "ARL has not fetched WHDLoad yet; games start only with it. ARL fetches it when it is online.",
     PrepNoProgram => "This ARL has no THEA1200 program. The stick gets the games without it.",
     CantStartOnThea => "Can't start on THEA1200",
@@ -455,8 +461,6 @@ words! {
     StartCopyProtected => "Its disks have a copy protection that only an original disk drive or a WHDLoad install can handle.",
     StartCd => "CD games need a WHDLoad install.",
     StartHardFile => "Hard files are not supported yet.",
-    StartLzx => "Its WHDLoad install is an LZX archive, which ARL can't unpack.",
-    StartFileNames => "Its WHDLoad install has file names that a FAT or exFAT stick can't hold.",
     StartKickstart => "It needs Kickstart {}, which ARL did not find among your ROMs.",
     StartAnyKickstart => "It needs a Kickstart that ARL did not find among your ROMs.",
     StartKickstartFiles => "It needs WHDLoad's files for Kickstart {}, which ARL fetches when it is online.",
@@ -465,7 +469,7 @@ words! {
     StartFailed => "It did not start on the THEA1200.",
     /// The result of a preparation.
     StickReady => "{} is ready for the THEA1200",
-    StickReadyArl => "{} on the stick, {} of them can't start there.",
+    StickReadyArl => "{} on the stick; ARL on the THEA1200 starts {} of them.",
     StickSteps => "Once on the THEA1200: set Options › Device options › Boot mode to Workbench. Then open the Shell (System › System › Shell) and type  execute DH2:ARL/install\nFrom then on ARL starts with the THEA1200.",
     StickReadyMenu => "{} copied, {} converted.",
     StickNotWritten => "{} could not be written: their files can't be read.",

@@ -1,7 +1,7 @@
-//! The target "ARL on the THEA1200" of "Prepare stick for THEA1200": the stick for ARL's own front
-//! end there (`thea1200-frontend.md`). WHDLoad drawers made from the user's installs, with their
-//! launch records; the catalog 2.0 in the user's language, with pictures, descriptions and the
-//! reason of every game that cannot start; `ARL/` with the program, its scripts and UI data,
+//! ARL on the THEA1200 in "Prepare stick for THEA1200": the stick for ARL's own front end there
+//! (`thea1200-frontend.md`). Launch records for the WHDLoad games on the stick, from their `.lha`
+//! or from a drawer already there; the catalog 2.1 in the user's language, with pictures and
+//! descriptions, of the games that can start; `ARL/` with the program, its scripts and UI data,
 //! WHDLoad and the Kickstarts. It takes back what the front end recorded in `ARL/state/` (R07).
 
 use std::cmp::Ordering;
@@ -10,12 +10,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use arl_formats::{
-    Container, ContainerEntry, ContainerError, Containers, FolderContainer, Limits, Slave,
-};
+use arl_formats::{Container, ContainerError, Containers, FolderContainer, Limits, Slave};
 use arl_model::{
     CategoryId, CategoryName, CoverKind, DiskImage, Game, KickstartVersion, Kind, Media, Source,
-    Timestamp, TreeId, WhdloadPacking,
+    Timestamp, TreeId,
 };
 use arl_observable::ObservableVec;
 use arl_store::StoreError;
@@ -26,7 +24,7 @@ use arl_store::catalog::{
 use arl_store::safe_file::SafeFile;
 use arl_store::stick_state::{StateGame, StickState};
 
-use super::{Candidate, Entry, KitSources, Origin, PrepObstacle, Shape, Stop, Work, Written};
+use super::{Candidate, KitSources, Origin, Shape, Stop, Work, Written};
 use crate::whdload_kit::{KickstartFile, KickstartMissing, KitError, WhdloadKit};
 use crate::{Context, Stage};
 
@@ -39,8 +37,6 @@ pub trait StickLook {
     fn tab(&self, tree: TreeId) -> String;
     /// The last tab, which lists every tree: "Browse by".
     fn browse_by(&self) -> String;
-    /// The tree of the games that cannot start: "Can't start on THEA1200".
-    fn cannot_start(&self) -> String;
     fn category(&self, name: &CategoryName) -> String;
     /// The count on a category tile: "214 games".
     fn games(&self, count: u32) -> String;
@@ -108,10 +104,6 @@ pub enum StartObstacle {
     CopyProtected,
     CdWithoutInstall,
     HardFile,
-    /// A WHDLoad install packed with LZX, which ARL cannot unpack.
-    Lzx,
-    /// The install has file names that FAT or exFAT cannot hold.
-    FileNames,
     /// The Kickstart its slave needs is not among the user's ROMs.
     Kickstart(Option<KickstartVersion>),
     /// WHDLoad's files for the Kickstart its slave needs are not fetched yet.
@@ -122,45 +114,48 @@ pub enum StartObstacle {
     FailedOnDevice,
 }
 
-/// A WHDLoad install of the user as the stick gets it.
+/// A WHDLoad install of the user as ARL starts it on the THEA1200.
 #[derive(Clone, Debug)]
 pub(super) struct Install {
-    /// The folder or archive of its files.
-    source: Origin,
-    /// The folder of the slave in `source`; "" for its root.
+    /// The folder of the slave in the archive or drawer; "" for its root.
     folder: String,
-    /// The files and folders below `folder`, by their names in `source`.
-    entries: Vec<ContainerEntry>,
     slave: String,
     quit_key: String,
     memory: u32,
-    kickstart: Option<KickstartFile>,
-    /// The drawer's path when the install is a folder on the stick being prepared: it starts there.
-    pub(super) in_place: Option<String>,
-    /// Its files come out of an archive.
-    unpacks: bool,
+    pub(super) kickstart: Option<KickstartFile>,
+    /// The bytes of the archive's files; 0 for a drawer.
+    unpacked: u64,
 }
 
-/// An install's drawer on the stick.
+/// How a game starts from ARL on the THEA1200.
 #[derive(Clone, Debug)]
-pub(super) struct Drawer {
-    pub(super) launch: CatalogLaunch,
+pub(super) struct Launch {
+    pub(super) record: CatalogLaunch,
+    /// The Kickstart file the stick needs for it.
     pub(super) kickstart: Option<KickstartFile>,
-    install: Install,
-    /// Files and folders of the install not yet in the drawer: what is there stays, also the
-    /// saves a game wrote into its files.
-    missing: Vec<ContainerEntry>,
+}
+
+/// A WHDLoad drawer on the stick that ARL's catalog no longer uses: unpacked from an archive by a
+/// preparation before catalog 2.1, or the user's own. ARL never deletes it, as the saves a game
+/// made on the THEA1200 are in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OldDrawer {
+    /// From the stick root.
+    pub path: String,
+    /// The bytes of its files.
+    pub size: u64,
 }
 
 /// What the stick's ARL part needs on the worker, made on the main thread.
 pub(super) struct ArlPart {
     /// Games, trees and categories in the user's words; launch records and pictures come on the worker.
     catalog: StickCatalog,
+    /// The index in the works of each game of the catalog.
+    members: Vec<usize>,
     /// By game.
     arts: Vec<GameArt>,
     /// By category.
     tiles: Vec<TileOrder>,
-    words: Words,
     version: u32,
     painter: Box<dyn StickPainter>,
     front_end: Vec<(String, PathBuf)>,
@@ -168,12 +163,6 @@ pub(super) struct ArlPart {
     device: DeviceState,
     /// The play data of the front end for the library, given once the state files are gone.
     played: Vec<Played>,
-}
-
-/// The sentences the worker may still need.
-struct Words {
-    cannot_start: String,
-    unreadable: String,
 }
 
 /// A category tile to draw.
@@ -202,35 +191,21 @@ pub(super) struct Played {
 #[derive(Clone, Debug, Default)]
 pub(super) struct DeviceState {
     state: StickState,
-    /// Game id, drawer and slave of every launch record that failed on the THEA1200, also those of
-    /// earlier preparations (`ARL/catalog/failed.txt`, for ARL on the PC).
+    /// Game id, place (archive or drawer) and slave of every launch record that failed on the
+    /// THEA1200, also those of earlier preparations (`ARL/catalog/failed.txt`, for ARL on the PC).
     pub(super) failed: BTreeSet<(u32, String, String)>,
     /// The ambient colour of each game in the catalog on the stick, for pictures not drawn again.
     ambient: HashMap<u32, u16>,
 }
 
-impl Entry {
-    /// For the front end: the first copy whose install can go on the stick, else why the chosen
-    /// one cannot start; a game without a copy here does not go on the stick.
-    pub(super) fn install(&self, kit: &WhdloadKit) -> Result<(usize, Shape), PrepObstacle> {
-        let mut first = None;
-        for (index, candidate) in self.candidates.iter().enumerate() {
-            match candidate.install(kit) {
-                Ok(install) => return Ok((index, Shape::Install(Ok(install)))),
-                Err(obstacle) => {
-                    first.get_or_insert(obstacle);
-                }
-            }
-        }
-        let obstacle = first.ok_or(PrepObstacle::OnlineOnly)?;
-        Ok((0, Shape::Install(Err(obstacle))))
-    }
-}
-
 impl Candidate {
-    /// For the front end: this copy's WHDLoad install and the drawer it makes, or why the game
-    /// cannot start from it.
-    pub(super) fn install(&self, kit: &WhdloadKit) -> Result<Install, StartObstacle> {
+    /// For the front end: how this copy, as `shape` puts it on the stick, starts there, or why it
+    /// cannot. Only a WHDLoad install as an archive or as a drawer on the stick starts.
+    pub(super) fn install(
+        &self,
+        shape: &Shape,
+        kit: &WhdloadKit,
+    ) -> Result<Install, StartObstacle> {
         // Slaves are small; their header and strings are near the start.
         const SLAVE_LIMIT: usize = 1 << 20;
         use StartObstacle::*;
@@ -250,55 +225,23 @@ impl Candidate {
             Media::HardFile(_) => return Err(HardFile),
         };
         let file = &package.file;
-        let path = self.root.join(file.path.as_str());
-        // An archive of one install, a folder, or a folder in an archive (`Media::needs_extraction`).
-        let (source, base) = match (package.packed, file.inner.split_last()) {
-            (WhdloadPacking::Lzx, _) => return Err(Lzx),
-            (WhdloadPacking::Folder, Some((last, outer))) => {
-                let inner = outer.to_vec();
-                (Origin { file: path, inner }, format!("{last}/"))
-            }
-            _ => {
-                let inner = file.inner.clone();
-                (Origin { file: path, inner }, String::new())
-            }
+        let source = Origin {
+            file: self.root.join(file.path.as_str()),
+            inner: file.inner.clone(),
         };
         let mut container = source.container().map_err(|_| Unreadable)?;
         let entries = container.entries().map_err(|_| Unreadable)?;
         let slave = (package.slaves.iter())
             .find_map(|slave| {
                 entries.iter().find(|entry| {
-                    !entry.is_folder
-                        && entry.name.starts_with(&base)
-                        && entry.name.rsplit('/').next() == Some(slave.name.as_str())
+                    !entry.is_folder && entry.name.rsplit('/').next() == Some(slave.name.as_str())
                 })
             })
-            .ok_or(Unreadable)?
-            .clone();
+            .ok_or(Unreadable)?;
         let (folder, name) = slave.name.rsplit_once('/').unwrap_or(("", &slave.name));
-        let header = (container.read(&slave, SLAVE_LIMIT).ok())
+        let header = (container.read(slave, SLAVE_LIMIT).ok())
             .and_then(|bytes| Slave::parse(&bytes))
             .ok_or(Unreadable)?;
-        let prefix = match folder {
-            "" => String::new(),
-            folder => format!("{folder}/"),
-        };
-        let entries: Vec<ContainerEntry> = (entries.into_iter())
-            .filter(|entry| entry.name.len() > prefix.len() && entry.name.starts_with(&prefix))
-            .collect();
-        // FAT and exFAT refuse these characters and names that end in a dot or a space, and do
-        // not tell upper from lower case.
-        let fits = |part: &str| {
-            !part.ends_with(['.', ' '])
-                && !part.contains(|c: char| c.is_control() || "\"*:<>?\\|".contains(c))
-        };
-        let mut names = HashSet::new();
-        for entry in &entries {
-            let name = &entry.name[prefix.len()..];
-            if !name.split('/').all(fits) || !names.insert(name.to_lowercase()) {
-                return Err(FileNames);
-            }
-        }
         let version =
             |image: arl_formats::KickstartImage| image.revision().and_then(KickstartVersion::of);
         let kickstart = kit.kickstart(&header).map_err(|missing| match missing {
@@ -307,21 +250,20 @@ impl Candidate {
             }
             KickstartMissing::NoRelocation(image) => KickstartFiles(version(image)),
         })?;
-        let in_place = (self.on_target && source.is_folder()).then(|| match folder {
-            "" => file.path.as_str().to_string(),
-            folder => format!("{}/{folder}", file.path.as_str()),
-        });
         Ok(Install {
             folder: folder.to_string(),
-            entries,
             slave: name.to_string(),
             // WHDLoad's own quit key when the slave names none.
             quit_key: header.quit_key_name().unwrap_or_else(|| "F10".to_string()),
             memory: header.memory(),
             kickstart,
-            in_place,
-            unpacks: !source.is_folder(),
-            source,
+            unpacked: match shape {
+                Shape::Drawer(_) => 0,
+                _ => (entries.iter())
+                    .filter(|entry| !entry.is_folder)
+                    .map(|entry| entry.size)
+                    .sum(),
+            },
         })
     }
 }
@@ -343,99 +285,110 @@ impl Origin {
 }
 
 impl Install {
-    /// The drawer at `path` on the stick at `root`; what is there already stays.
-    pub(super) fn drawer(self, path: String, root: &Path) -> Drawer {
+    /// Its launch record, from the `.lha` at `place` on the stick, or with `archive` false from the
+    /// drawer there.
+    pub(super) fn launch(&self, place: String, archive: bool) -> CatalogLaunch {
         // Every start writes no icons and waits for no splash screen (`thea1200-frontend.md` 6).
         const OPTIONS: &str = "Preload NoWriteInfo SplashDelay=0";
-        let missing = match &self.in_place {
-            Some(_) => Vec::new(),
-            None => (self.entries.iter())
-                .filter(|entry| !root.join(&path).join(self.relative(entry)).exists())
-                .cloned()
-                .collect(),
-        };
+        // Below the stick root: WHDLoad's SavePath for games started from `RAM:`.
+        const SAVES: &str = "ARL/saves";
         let launch = CatalogLaunch {
             made_from: MadeFrom::Install,
-            disks: 0,
-            returns: Drawer::returns(),
-            drawer: path,
+            returns: Install::returns(),
             slave: self.slave.clone(),
             options: OPTIONS.to_string(),
             quit_key: self.quit_key.clone(),
-            disk_key: String::new(),
             kickstart: (self.kickstart.as_ref()).map_or(String::new(), |file| file.name.clone()),
             kickstart_size: self.kickstart.as_ref().map_or(0, |file| file.size),
             memory: self.memory,
             ..CatalogLaunch::default()
         };
-        Drawer {
-            launch,
-            kickstart: self.kickstart.clone(),
-            install: self,
-            missing,
+        match (archive, self.folder.as_str()) {
+            (true, folder) => CatalogLaunch {
+                drawer: folder.to_string(),
+                archive: place,
+                unpacked: self.unpacked.min(u32::MAX.into()) as u32,
+                saves: SAVES.to_string(),
+                ..launch
+            },
+            (false, "") => CatalogLaunch {
+                drawer: place,
+                ..launch
+            },
+            (false, folder) => CatalogLaunch {
+                drawer: format!("{place}/{folder}"),
+                ..launch
+            },
         }
     }
 
-    /// An entry's name in the drawer.
-    fn relative<'a>(&self, entry: &'a ContainerEntry) -> &'a str {
-        match self.folder.as_str() {
-            "" => &entry.name,
-            folder => &entry.name[folder.len() + 1..],
-        }
-    }
-}
-
-impl Drawer {
-    /// Whether a game started from its drawer comes back to ARL with the quit key. R08 plugs in
-    /// the check on the PC here (research step 5: started in Amiberry, then the quit key gives
-    /// return code 0 = returns); until then every launch record is not tested.
+    /// Whether a game started this way comes back to ARL with the quit key. R08 plugs in the check
+    /// on the PC here (research step 5: started in Amiberry, then the quit key gives return code 0
+    /// = returns); until then every launch record is not tested.
     fn returns() -> Returns {
         Returns::NotTested
     }
+}
 
-    /// The bytes still to write.
-    pub(super) fn size(&self) -> u64 {
-        self.missing.iter().map(|entry| entry.size).sum()
-    }
-
-    /// True when its files are unpacked from an archive, not copied from a folder.
-    pub(super) fn unpacks(&self) -> bool {
-        !self.missing.is_empty() && self.install.unpacks
-    }
-
-    /// True when files of the install are still to be written.
-    pub(super) fn writes(&self) -> bool {
-        !self.missing.is_empty()
-    }
-
-    /// Writes the files the drawer lacks; the container is opened once.
-    pub(super) fn write(&self, root: &Path, written: &mut Written) -> Result<(), Stop> {
-        if self.missing.is_empty() {
-            return Ok(());
-        }
-        let unreadable = |_| Stop::Game(PrepObstacle::Unreadable);
-        let mut container = self.install.source.container().map_err(unreadable)?;
-        let drawer = root.join(&self.launch.drawer);
-        for entry in &self.missing {
-            let target = drawer.join(self.install.relative(entry));
-            if entry.is_folder {
-                fs::create_dir_all(&target).map_err(StoreError::from)?;
+impl OldDrawer {
+    /// The WHDLoad drawers below `Games/`, `Programs/` and `Demos/` on the stick at `root`, down to
+    /// a range folder in a letter's (`Games/A/AA-AL/Agony`), but those in `used` and below them.
+    pub(super) fn find(root: &Path, used: &HashSet<String>) -> Vec<OldDrawer> {
+        const DEPTH: usize = 3;
+        let mut found = Vec::new();
+        let mut folders: Vec<(String, usize)> = (["Games", "Programs", "Demos"].iter())
+            .map(|kind| (kind.to_string(), 0))
+            .collect();
+        while let Some((folder, depth)) = folders.pop() {
+            let Ok(entries) = fs::read_dir(root.join(&folder)) else {
                 continue;
+            };
+            let mut children = Vec::new();
+            let mut slave = false;
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                match entry.file_type() {
+                    Ok(kind) if kind.is_dir() => children.push(format!("{folder}/{name}")),
+                    Ok(_) => slave |= name.to_ascii_lowercase().ends_with(".slave"),
+                    Err(_) => {}
+                }
             }
-            let source = container.open(entry).map_err(unreadable)?;
-            let mut file = SafeFile::create(&target)?;
-            written.copy(source, &mut file)?;
-            file.commit()?;
+            let in_use = used.iter().any(|used| {
+                (folder.strip_prefix(used.as_str()))
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            });
+            match (slave && depth > 0, in_use) {
+                (_, true) => {}
+                (true, false) => found.push(OldDrawer {
+                    size: Self::size(&root.join(&folder)),
+                    path: folder,
+                }),
+                (false, false) if depth < DEPTH => {
+                    folders.extend(children.into_iter().map(|child| (child, depth + 1)))
+                }
+                (false, false) => {}
+            }
         }
-        Ok(())
+        found.sort_by(|a, b| a.path.cmp(&b.path));
+        found
+    }
+
+    /// The bytes of the files in `folder` and below.
+    fn size(folder: &Path) -> u64 {
+        (fs::read_dir(folder).into_iter().flatten().flatten())
+            .map(|entry| match entry.file_type() {
+                Ok(kind) if kind.is_dir() => Self::size(&entry.path()),
+                _ => entry.metadata().map_or(0, |found| found.len()),
+            })
+            .sum()
     }
 }
 
 impl ArlPart {
-    /// The catalog of `works` in the user's words (`stick-catalog.md` 6): trees and tabs as the
-    /// Library has them, categories by the Library's classifiers, the stick's own folders; the
-    /// reasons of the games that cannot start; favourites and recent ranks with what the front end
-    /// recorded. `games` and `works` are in the order of their sort titles.
+    /// The catalog of the `works` ARL can start, in the user's words (`stick-catalog.md` 6): trees
+    /// and tabs as the Library has them, categories by the Library's classifiers, the stick's own
+    /// folders; favourites and recent ranks with what the front end recorded. `games` and `works`
+    /// are in the order of their sort titles.
     pub(super) fn new(
         look: &dyn StickLook,
         games: &[Rc<Game>],
@@ -445,16 +398,17 @@ impl ArlPart {
     ) -> ArlPart {
         // Trees the front end leaves out (`thea1200-frontend.md` 1.4).
         const LEFT_OUT: [TreeId; 3] = [TreeId::RecentlyAdded, TreeId::Controls, TreeId::Languages];
+        let members: Vec<usize> = (0..works.len())
+            .filter(|&index| matches!(works[index].start, Some(Ok(_))))
+            .collect();
+        let games: Vec<Rc<Game>> = members.iter().map(|&index| games[index].clone()).collect();
+        let works: Vec<&Work> = members.iter().map(|&index| &works[index]).collect();
         let created = Timestamp(ctx.environment.clock.now());
         let played = device.played(created);
         let mut catalog = StickCatalog::new(created);
         let mut last_played: Vec<Option<Timestamp>> = Vec::with_capacity(games.len());
-        for (game, work) in games.iter().zip(works) {
+        for (game, work) in games.iter().zip(&works) {
             let mut record = work.entry.game.clone();
-            record.reason = match &work.drawer {
-                Some(Err(obstacle)) => look.reason(*obstacle),
-                _ => String::new(),
-            };
             let mine = played.iter().find(|played| played.game == record.id);
             record.favourite = mine
                 .and_then(|played| played.favourite)
@@ -492,11 +446,11 @@ impl ArlPart {
                     catalog.trees.push(tree(id, true, TreeKind::Games(all)));
                 }
                 TreeId::Folders => {
-                    let root = Self::folders(works);
+                    let root = Self::folders(&works);
                     catalog.add_tree(&look.tree(id), &look.tab(id), root);
                 }
                 id => {
-                    let root = Self::classified(id, games, ctx.library.sources(), look);
+                    let root = Self::classified(id, &games, ctx.library.sources(), look);
                     let index = catalog.add_tree(&look.tree(id), &look.tab(id), root);
                     genres = genres.or((id == TreeId::Genres).then_some(index));
                 }
@@ -510,7 +464,7 @@ impl ArlPart {
         let more = (TreeId::all().iter())
             .filter(|id| !TreeId::TABS.contains(id) && !LEFT_OUT.contains(id));
         for &id in more {
-            let root = Self::classified(id, games, ctx.library.sources(), look);
+            let root = Self::classified(id, &games, ctx.library.sources(), look);
             if !root.children.is_empty() {
                 let index = catalog.add_tree(&look.tree(id), "", root);
                 genres = genres.or((id == TreeId::Genres).then_some(index));
@@ -549,12 +503,9 @@ impl ArlPart {
         let arts = games.iter().map(|game| Self::art(look, game)).collect();
         ArlPart {
             catalog,
+            members,
             arts,
             tiles,
-            words: Words {
-                cannot_start: look.cannot_start(),
-                unreadable: look.reason(StartObstacle::Unreadable),
-            },
             version: look.version(),
             painter: look.painter(&ctx.environment.install.data),
             front_end: Self::front_end(&ctx.environment.install.root),
@@ -600,7 +551,7 @@ impl ArlPart {
     }
 
     /// The stick's own folders: `Games`, `Programs`, `Demos`, and the folders of letters or genres.
-    fn folders(works: &[Work]) -> CategoryNode {
+    fn folders(works: &[&Work]) -> CategoryNode {
         const KINDS: [&str; 3] = ["Games", "Programs", "Demos"];
         let mut root = Node::default();
         for (index, work) in works.iter().enumerate() {
@@ -666,38 +617,36 @@ impl ArlPart {
         files.iter().any(|(name, _)| name == "arl")
     }
 
-    /// Writes what the stick gets besides the drawers: pictures, `ARL/` and the catalog, then
-    /// takes back the front end's state. `broken`: the games whose drawers could not be written.
-    /// Gives the play data for the library.
+    /// Writes what the stick gets besides the games' files: pictures, `ARL/` and the catalog,
+    /// then takes back the front end's state. `broken`: the works whose files could not be
+    /// written; they leave the catalog. Gives the play data for the library, the games of the
+    /// catalog and those that left it.
     pub(super) fn write(
         mut self,
         root: &Path,
         works: &[Work],
         broken: &HashSet<usize>,
         written: &mut Written,
-    ) -> Result<(Vec<Played>, u32), Stop> {
+    ) -> Result<(Vec<Played>, u32, u32), Stop> {
         let folder = root.join(StickCatalog::FOLDER);
-        let mut stuck = Vec::new();
-        for (index, work) in works.iter().enumerate() {
-            let game = &mut self.catalog.games[index];
-            match &work.drawer {
-                Some(Ok(drawer)) if !broken.contains(&index) => {
-                    game.launches = vec![drawer.launch.clone()]
-                }
-                Some(Ok(_)) => game.reason = self.words.unreadable.clone(),
-                _ => {}
-            }
-            if game.launches.is_empty() {
-                stuck.push(index as u32);
+        for (game, &work) in self.catalog.games.iter_mut().zip(&self.members) {
+            if let Some(Ok(launch)) = &works[work].start {
+                game.launches = vec![launch.record.clone()];
             }
         }
-        let cannot = stuck.len() as u32;
-        if !stuck.is_empty() {
-            self.catalog.trees.push(CatalogTree {
-                name: self.words.cannot_start.clone(),
-                tab: String::new(),
-                kind: TreeKind::Games(stuck),
-            });
+        let keep: Vec<bool> = (self.members.iter())
+            .map(|work| !broken.contains(work))
+            .collect();
+        let dropped = keep.iter().filter(|kept| !**kept).count() as u32;
+        if dropped > 0 {
+            let index = self.catalog.retain_games(&keep);
+            let mut kept = keep.iter();
+            self.arts.retain(|_| *kept.next().unwrap_or(&false));
+            for tile in &mut self.tiles {
+                tile.covers = (tile.covers.iter())
+                    .filter_map(|&game| Some(index[game]? as usize))
+                    .collect();
+            }
         }
 
         // Pictures: a slot is drawn only when its picture is new.
@@ -827,9 +776,9 @@ impl ArlPart {
         for (name, bytes) in self.painter.ui() {
             save(arl.join("ui").join(name), &bytes)?;
         }
-        let kickstarts: Vec<KickstartFile> = (works.iter().enumerate())
-            .filter(|(index, _)| !broken.contains(index))
-            .filter_map(|(_, work)| work.drawer.as_ref()?.as_ref().ok()?.kickstart.clone())
+        let kickstarts: Vec<KickstartFile> = (self.members.iter())
+            .filter(|work| !broken.contains(work))
+            .filter_map(|&work| works[work].start.as_ref()?.as_ref().ok()?.kickstart.clone())
             .collect();
         match self.kit.kit(root).write(&kickstarts) {
             Ok(()) => {}
@@ -843,7 +792,7 @@ impl ArlPart {
         written.ctx.set_stage(Stage::WritingLists);
         self.catalog.write(&folder)?;
         self.device.take(root)?;
-        Ok((self.played, cannot))
+        Ok((self.played, self.catalog.games.len() as u32, dropped))
     }
 }
 
@@ -972,7 +921,7 @@ impl DeviceState {
             let launch = (game.launch)
                 .and_then(|launch| old_games.get(&game.id)?.launches.get(usize::from(launch)));
             if let Some(launch) = launch {
-                failed.insert((game.id, launch.drawer.clone(), launch.slave.clone()));
+                failed.insert((game.id, launch.place().to_string(), launch.slave.clone()));
             }
         }
         DeviceState {

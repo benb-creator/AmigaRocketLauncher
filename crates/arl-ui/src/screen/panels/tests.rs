@@ -612,24 +612,29 @@ fn the_menu_prepares_a_stick_for_thea1200() {
     bench.choose(&mut menu, "GAMES-1");
     assert_eq!(
         menu.texts(),
-        ["ARL on the THEA1200", "The THEA1200's own menu"]
+        [
+            "ARL and the THEA1200 Carousel",
+            "ARL on the THEA1200",
+            "THEA1200 Carousel"
+        ]
     );
-    bench.choose(&mut menu, "ARL on the THEA1200");
+    bench.choose(&mut menu, "ARL and the THEA1200 Carousel");
     let deadline = Instant::now() + Duration::from_secs(5);
     while menu.row("Start").is_none() {
         assert!(Instant::now() < deadline, "no plan");
         bench.ui.app().wait(Some(Duration::from_millis(10)));
         bench.update(&mut menu);
     }
-    // The game goes into the stick's catalog, marked as one that cannot start, with the reason.
+    // The game goes on the stick for the Carousel; ARL's catalog leaves it out, with the reason.
     let notes = menu.notes();
-    assert!(notes[0].starts_with("1 game on the stick, 1"), "{notes:?}");
+    assert!(notes[0].starts_with("1 game for the stick"), "{notes:?}");
+    assert!(notes[0].contains("starts 0 of them"), "{notes:?}");
     assert_eq!(
-        menu.row("Can't start on THEA1200").map(|row| row.1),
+        menu.row("Carousel only").map(|row| row.1),
         Some("1".to_string())
     );
     assert_eq!(menu.row("Start").map(|row| row.2), Some(true));
-    bench.choose(&mut menu, "Can't start on THEA1200");
+    bench.choose(&mut menu, "Carousel only");
     assert_eq!(menu.texts(), ["Hard Drivin'"]);
     assert!(menu.notes()[0].contains("Hard files"));
 }
@@ -643,12 +648,13 @@ fn the_result_of_a_preparation_shows_the_steps_on_the_thea1200() {
         converted: 1,
         failed: Vec::new(),
         games: 12,
+        startable: 8,
         cannot_start: 4,
     };
     let dialog = super::prepare::PrepareLook::result::<Ui>(bench.ui.texts(), "THEA", &result);
     let (title, text) = dialog.words();
     assert!(title.contains("THEA"));
-    assert!(text.contains("12 games") && text.contains("4"));
+    assert!(text.contains("12 games") && text.contains("8"));
     assert!(text.contains("Boot mode to Workbench") && text.contains("execute DH2:ARL/install"));
 }
 

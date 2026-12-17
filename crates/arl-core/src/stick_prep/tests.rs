@@ -48,10 +48,6 @@ impl StickLook for TestLook {
         "Browse by".to_string()
     }
 
-    fn cannot_start(&self) -> String {
-        "Can't start on THEA1200".to_string()
-    }
-
     fn category(&self, name: &CategoryName) -> String {
         match name {
             CategoryName::Genre(genre) if &*genre.0 == "unknown" => "Genre not known".to_string(),
@@ -628,12 +624,7 @@ fn genre_folders_and_categories() {
     f.run(plan);
     assert_eq!(
         f.written(),
-        [
-            "Games/Other/Beta/Beta.info",
-            "Games/Other/Beta/Beta.slave",
-            "Games/Shooter/Alpha/Alpha.info",
-            "Games/Shooter/Alpha/Alpha.slave"
-        ]
+        ["Games/Other/Beta.lha", "Games/Shooter/Alpha.lha"]
     );
 
     let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
@@ -836,10 +827,8 @@ fn slaves(media: Media, names: &[&str]) -> Media {
     Media::Whdload(package)
 }
 
-#[test]
-fn prepares_a_stick_for_arl_on_the_thea1200() {
-    let f = Fixture::new("arl");
-    arl_sample(&f);
+/// WHDLoad, as ARL fetches it.
+fn fetch_whdload(f: &Fixture) {
     let whdboot = f.ctx.environment.paths.data.join("amiberry/whdboot");
     fs::create_dir_all(&whdboot).unwrap();
     fs::write(
@@ -847,15 +836,39 @@ fn prepares_a_stick_for_arl_on_the_thea1200() {
         b"\0$VER: WHDLoad 20.1 (13.10.2026)\0",
     )
     .unwrap();
-    let plan = f.plan();
-    assert_eq!(plan.target, PrepTarget::Arl);
-    assert!(plan.whdload);
+}
+
+/// The titles and reasons of a plan's games ARL cannot start, by title.
+fn cannot_start(plan: &PrepPlan) -> Vec<(String, StartObstacle)> {
     let mut cannot: Vec<(String, StartObstacle)> = (plan.cannot_start.iter())
         .map(|(game, obstacle)| (game.title().to_string(), *obstacle))
         .collect();
     cannot.sort_by(|a, b| a.0.cmp(&b.0));
+    cannot
+}
+
+/// The titles and reasons of a plan's games that stay off the stick, by title.
+fn impossible(plan: &PrepPlan) -> Vec<(String, PrepObstacle)> {
+    let mut left_out: Vec<(String, PrepObstacle)> = (plan.impossible.iter())
+        .map(|(game, obstacle)| (game.title().to_string(), *obstacle))
+        .collect();
+    left_out.sort_by(|a, b| a.0.cmp(&b.0));
+    left_out
+}
+
+/// The default: each game once in the Carousel's formats, and ARL's catalog of the games it can
+/// start, from the same files.
+#[test]
+fn prepares_one_stick_for_both() {
+    let f = Fixture::new("both");
+    arl_sample(&f);
+    fetch_whdload(&f);
+    let plan = f.plan();
+    assert_eq!(plan.target, PrepTarget::Both);
+    assert!(plan.whdload);
+    // On the stick for the Carousel, not in ARL's catalog.
     assert_eq!(
-        cannot,
+        cannot_start(&plan),
         [
             ("Delta".to_string(), StartObstacle::FloppiesWithoutInstall),
             ("Iota".to_string(), StartObstacle::CdWithoutInstall),
@@ -863,45 +876,42 @@ fn prepares_a_stick_for_arl_on_the_thea1200() {
                 "Kappa".to_string(),
                 StartObstacle::Kickstart(Some(KickstartVersion::V1_3))
             ),
-            ("Lambda".to_string(), StartObstacle::CopyProtected),
-            ("Nu".to_string(), StartObstacle::Lzx),
-            ("Omega".to_string(), StartObstacle::FileNames),
             ("Sigma".to_string(), StartObstacle::HardFile),
         ]
     );
-    // Only games with a copy here go on the stick.
+    // Neither the Carousel nor ARL can take these.
     assert_eq!(
-        titles(
-            &plan
-                .impossible
-                .iter()
-                .map(|(game, _)| game.clone())
-                .collect::<Vec<_>>()
-        ),
-        ["Mu"]
+        impossible(&plan),
+        [
+            ("Gamma".to_string(), PrepObstacle::UnsupportedWhdload),
+            ("Lambda".to_string(), PrepObstacle::UnsupportedImage),
+            ("Mu".to_string(), PrepObstacle::OnlineOnly),
+            ("Nu".to_string(), PrepObstacle::UnsupportedWhdload),
+        ]
     );
-    assert_eq!(plan.games(), 10);
-    assert_eq!(
-        (titles(&plan.convert), titles(&plan.copy)),
-        (
-            vec!["Alpha".to_string(), "Beta".to_string()],
-            vec!["Gamma".to_string()]
-        )
-    );
-    assert!(plan.needed > 10 * (144 * 180 + 224 * 280) * 2);
+    assert_eq!((plan.games(), plan.startable()), (7, 3));
+    assert!(plan.old_drawers.is_empty());
+    assert!(plan.needed > 3 * (144 * 180 + 224 * 280) * 2);
 
     let (job, result) = f.run(plan);
     assert_eq!(job.state(), JobState::Done);
-    assert_eq!((result.games, result.cannot_start), (10, 7));
+    assert_eq!(
+        (result.games, result.startable, result.cannot_start),
+        (7, 3, 4)
+    );
+    // No drawers, no second copy.
     assert_eq!(
         f.written(),
         [
-            "Games/A/Alpha/Alpha.info",
-            "Games/A/Alpha/Alpha.slave",
-            "Games/B/Beta/Beta.info",
-            "Games/B/Beta/Beta.slave",
-            "Games/G/Gamma/Gamma.info",
-            "Games/G/Gamma/Gamma.slave",
+            "Games/A/Alpha.lha",
+            "Games/B/Beta.lha",
+            "Games/D/Delta.m3u",
+            "Games/D/Delta/Delta (Disk 1 of 2).adf",
+            "Games/D/Delta/Delta (Disk 2 of 2).adf",
+            "Games/I/Iota.iso",
+            "Games/K/Kappa.lha",
+            "Games/O/Omega.lha",
+            "Games/S/Sigma.hdf",
         ]
     );
     for file in [
@@ -915,45 +925,41 @@ fn prepares_a_stick_for_arl_on_the_thea1200() {
     }
     assert!(f.thea.path(StickState::FOLDER).is_dir());
 
+    // Only the games ARL can start, each from its archive on the stick.
     let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
-    let names: Vec<&str> = catalog
-        .games
-        .iter()
+    let names: Vec<&str> = (catalog.games.iter())
         .map(|game| game.title.as_str())
         .collect();
+    assert_eq!(names, ["Alpha", "Beta", "Omega"]);
+    let launch = &catalog.games[0].launches[0];
+    assert!(launch.unpacked > 0);
     assert_eq!(
-        names,
-        [
-            "Alpha", "Beta", "Delta", "Gamma", "Iota", "Kappa", "Lambda", "Nu", "Omega", "Sigma"
-        ]
-    );
-    assert_eq!(
-        catalog.games[0].launches,
-        [CatalogLaunch {
-            drawer: "Games/A/Alpha".to_string(),
+        *launch,
+        CatalogLaunch {
+            drawer: "Alpha".to_string(),
             slave: "Alpha.slave".to_string(),
             options: "Preload NoWriteInfo SplashDelay=0".to_string(),
             quit_key: "F10".to_string(),
             memory: 0x8_0000,
             returns: Returns::NotTested,
+            archive: "Games/A/Alpha.lha".to_string(),
+            unpacked: launch.unpacked,
+            saves: "ARL/saves".to_string(),
             ..CatalogLaunch::default()
-        }]
+        }
     );
+    // A file the stick cannot hold is no matter in RAM:.
+    assert_eq!(catalog.games[2].launches[0].drawer, "Omega");
     for game in &catalog.games {
-        assert_eq!(
-            game.launches.is_empty(),
-            !game.reason.is_empty(),
-            "{}",
-            game.title
-        );
+        assert!(game.reason.is_empty() && !game.launches.is_empty());
         assert!(
-            game.tile.is_some() && game.cover.is_some(),
+            f.thea.path(&game.launches[0].archive).is_file(),
             "{}",
             game.title
         );
+        assert!(game.tile.is_some() && game.cover.is_some());
         assert_eq!(game.ambient, 0x1234);
     }
-    assert_eq!(catalog.games[2].reason, "FloppiesWithoutInstall");
     let tabs: Vec<(&str, &str)> = (catalog.trees.iter())
         .map(|tree| (tree.name.as_str(), tree.tab.as_str()))
         .collect();
@@ -968,9 +974,13 @@ fn prepares_a_stick_for_arl_on_the_thea1200() {
             ("Browse by", "Browse by"),
         ]
     );
-    let last = catalog.trees.last().unwrap();
-    assert_eq!(last.name, "Can't start on THEA1200");
-    assert_eq!(last.kind, TreeKind::Games(vec![2, 4, 5, 6, 7, 8, 9]));
+    assert!(
+        catalog
+            .trees
+            .iter()
+            .all(|tree| !tree.name.contains("start"))
+    );
+    assert_eq!(catalog.trees[4].kind, TreeKind::Games(vec![0, 1, 2]));
     assert!(
         catalog
             .categories
@@ -978,22 +988,50 @@ fn prepares_a_stick_for_arl_on_the_thea1200() {
             .all(|category| category.tile.is_some())
     );
 
-    // Again: no picture is drawn twice, no file of a drawer is written again, and what a game
-    // wrote into its drawer stays.
+    // Again: nothing is written twice, no picture is drawn twice.
     let drawn = f.drawn.load(Ordering::Relaxed);
-    fs::write(f.thea.path("Games/A/Alpha/Alpha.slave"), b"patched").unwrap();
-    fs::write(f.thea.path("Games/A/Alpha/highscores"), b"1000").unwrap();
     let again = f.plan();
     assert!(again.copy.is_empty() && again.convert.is_empty());
+    assert_eq!(again.startable(), 3);
     f.run(again);
     assert_eq!(f.drawn.load(Ordering::Relaxed), drawn);
-    assert_eq!(
-        fs::read(f.thea.path("Games/A/Alpha/Alpha.slave")).unwrap(),
-        b"patched"
-    );
-    assert!(f.thea.path("Games/A/Alpha/highscores").is_file());
     let again = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
     assert_eq!(again.games, catalog.games);
+}
+
+/// ARL alone: only the games it can start go on the stick, in the same places as for both.
+#[test]
+fn arl_alone_takes_only_the_games_it_can_start() {
+    let f = Fixture::new("arl");
+    arl_sample(&f);
+    f.prep.target().set(PrepTarget::Arl);
+    let plan = f.plan();
+    assert_eq!(cannot_start(&plan).len(), 4);
+    assert_eq!((plan.games(), plan.startable()), (3, 3));
+    assert_eq!(titles(&plan.copy), ["Alpha", "Beta", "Omega"]);
+    let (_, result) = f.run(plan);
+    assert_eq!((result.games, result.cannot_start), (3, 4));
+    assert_eq!(
+        f.written(),
+        ["Games/A/Alpha.lha", "Games/B/Beta.lha", "Games/O/Omega.lha"]
+    );
+
+    // Both afterwards add the Carousel's games and copy nothing twice.
+    f.prep.target().set(PrepTarget::Both);
+    let plan = f.plan();
+    assert_eq!(
+        titles(
+            &plan
+                .convert
+                .iter()
+                .chain(&plan.copy)
+                .cloned()
+                .collect::<Vec<_>>()
+        ),
+        ["Delta", "Iota", "Kappa", "Sigma"]
+    );
+    f.run(plan);
+    assert_eq!(f.written().len(), 9);
 }
 
 #[test]
@@ -1012,6 +1050,7 @@ fn an_install_on_the_stick_starts_where_it_is() {
     f.game("Zeta", Kind::Game, zeta);
     let plan = f.plan();
     assert_eq!(plan.copy.len() + plan.convert.len(), 0);
+    assert!(plan.old_drawers.is_empty());
     f.run(plan);
     let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
     let launch = &catalog.games[0].launches[0];
@@ -1019,7 +1058,48 @@ fn an_install_on_the_stick_starts_where_it_is() {
         (launch.drawer.as_str(), launch.quit_key.as_str()),
         ("Games/Z/Zeta", "Del")
     );
+    assert_eq!((launch.archive.as_str(), launch.unpacked), ("", 0));
     assert_eq!(f.written(), ["Games/Z/Zeta/Zeta.slave"]);
+}
+
+/// A stick prepared before catalog 2.1, with a drawer unpacked from each archive: the archive goes
+/// beside it, and the drawer stays with what the game saved in it, named in the plan.
+#[test]
+fn drawers_of_an_earlier_preparation_stay() {
+    let f = Fixture::new("arl-old");
+    let alpha = whdload(f.file("Games/Alpha.lha"), WhdloadPacking::Lha);
+    f.game("Alpha", Kind::Game, slaves(alpha, &["Alpha.slave"]));
+    let slave = SlaveBuilder::new().build();
+    f.thea.add_file("Games/A/Alpha/Alpha.slave", &slave);
+    f.thea.add_file("Games/A/Alpha/highscores", b"1000");
+    f.thea
+        .add_file("Games/B/BA-BE/Bomb Jack/BombJack.Slave", &slave);
+    // Disks of a game for the Carousel are no drawer.
+    f.thea
+        .add_file("Games/D/Delta/Delta (Disk 1 of 2).adf", b"disk");
+    let plan = f.plan();
+    let size = (slave.len() + 4) as u64;
+    assert_eq!(
+        plan.old_drawers,
+        [
+            OldDrawer {
+                path: "Games/A/Alpha".to_string(),
+                size,
+            },
+            OldDrawer {
+                path: "Games/B/BA-BE/Bomb Jack".to_string(),
+                size: slave.len() as u64,
+            },
+        ]
+    );
+    assert_eq!(titles(&plan.copy), ["Alpha"]);
+    f.run(plan);
+    assert!(f.thea.path("Games/A/Alpha/highscores").is_file());
+    assert!(f.thea.path("Games/A/Alpha.lha").is_file());
+    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
+    assert_eq!(catalog.games[0].launches[0].archive, "Games/A/Alpha.lha");
+    // They stay named until the user deletes them.
+    assert_eq!(f.plan().old_drawers.len(), 2);
 }
 
 #[test]
@@ -1107,7 +1187,7 @@ fn takes_back_what_the_front_end_recorded() {
                 ..StateGame::default()
             },
             StateGame {
-                id: id("Gamma"),
+                id: id("Omega"),
                 last_start: Some(1),
                 starts: 1,
                 result: 109,
@@ -1128,7 +1208,7 @@ fn takes_back_what_the_front_end_recorded() {
         .filter(|(_, obstacle)| *obstacle == StartObstacle::FailedOnDevice)
         .map(|(game, _)| game.title().to_string())
         .collect();
-    assert_eq!(failed, ["Gamma"]);
+    assert_eq!(failed, ["Omega"]);
     f.run(plan);
     let game = |title: &str| {
         let games = f.ctx.library.games().snapshot();
@@ -1138,48 +1218,43 @@ fn takes_back_what_the_front_end_recorded() {
             .unwrap()
     };
     assert_eq!(game("Alpha").play_count(), 2);
-    assert_eq!(game("Gamma").play_count(), 1);
-    assert!(game("Alpha").last_played() > game("Gamma").last_played());
+    assert_eq!(game("Omega").play_count(), 1);
+    assert!(game("Alpha").last_played() > game("Omega").last_played());
     assert!(game("Beta").favourite() && !game("Alpha").favourite());
     assert!(!folder.join("state.dat").exists() && !folder.join("state.new").exists());
     let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
-    let record = |title: &str| {
-        catalog
-            .games
-            .iter()
-            .find(|game| game.title == title)
-            .unwrap()
-            .clone()
-    };
-    assert!(record("Beta").favourite);
-    assert_eq!((record("Alpha").recent, record("Gamma").recent), (1, 2));
-    assert!(record("Gamma").launches.is_empty());
-    assert_eq!(record("Gamma").reason, "FailedOnDevice");
+    let record = |title: &str| catalog.games.iter().find(|game| game.title == title);
+    assert!(record("Beta").unwrap().favourite);
+    assert_eq!(record("Alpha").unwrap().recent, 1);
+    // A game that failed there leaves the catalog; its file stays for the Carousel.
+    assert!(record("Omega").is_none());
+    assert!(f.thea.path("Games/O/Omega.lha").is_file());
 
-    // Once: a preparation without a state file changes nothing, and Gamma still does not start.
+    // Once: a preparation without a state file changes nothing, and Omega still does not start.
     let plan = f.plan();
+    assert_eq!(
+        (plan.cannot_start.iter())
+            .filter(|(_, obstacle)| *obstacle == StartObstacle::FailedOnDevice)
+            .count(),
+        1
+    );
     f.run(plan);
     assert_eq!(game("Alpha").play_count(), 2);
     let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
-    let gamma = catalog
-        .games
-        .iter()
-        .find(|game| game.title == "Gamma")
-        .unwrap();
-    assert!(gamma.launches.is_empty());
+    assert!(catalog.games.iter().all(|game| game.title != "Omega"));
 }
 
 #[test]
 fn a_catalog_holds_at_most_16000_games() {
     let f = Fixture::new("arl-limit");
-    f.games.add_file("Games/Sigma.hdf", b"DOS\0");
-    let file = f.file("Games/Sigma.hdf");
+    let file = f.file("Games/Alpha.lha");
     for i in 0..=StickCatalog::MAX_GAMES {
-        let sigma = Media::HardFile(HardFile {
-            file: file.clone(),
-            partitioned: false,
-        });
-        f.game(&format!("Game {i:05}"), Kind::Game, sigma);
+        let alpha = whdload(file.clone(), WhdloadPacking::Lha);
+        f.game(
+            &format!("Game {i:05}"),
+            Kind::Game,
+            slaves(alpha, &["Alpha.slave"]),
+        );
     }
     let plan = f.plan();
     assert_eq!(plan.games(), StickCatalog::MAX_GAMES);

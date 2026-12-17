@@ -50,8 +50,6 @@ impl PrepareLook {
             StartObstacle::CopyProtected => Word::StartCopyProtected,
             StartObstacle::CdWithoutInstall => Word::StartCd,
             StartObstacle::HardFile => Word::StartHardFile,
-            StartObstacle::Lzx => Word::StartLzx,
-            StartObstacle::FileNames => Word::StartFileNames,
             StartObstacle::Kickstart(Some(version)) => {
                 return texts.fill(Word::StartKickstart, &[version.name()]);
             }
@@ -77,10 +75,10 @@ impl PrepareLook {
             count => texts.fill(Word::Games, &[&count.to_string()]),
         };
         let text = match result.target {
-            PrepTarget::Arl => {
+            PrepTarget::Both | PrepTarget::Arl => {
                 let got = texts.fill(
                     Word::StickReadyArl,
-                    &[&games(result.games), &result.cannot_start.to_string()],
+                    &[&games(result.games), &result.startable.to_string()],
                 );
                 format!("{got}\n{}", texts.get(Word::StickSteps))
             }
@@ -115,10 +113,6 @@ impl StickLook for PrepareLook {
 
     fn browse_by(&self) -> String {
         self.texts.get(Word::BrowseBy).to_owned()
-    }
-
-    fn cannot_start(&self) -> String {
-        self.texts.get(Word::CantStartOnThea).to_owned()
     }
 
     fn category(&self, name: &CategoryName) -> String {
