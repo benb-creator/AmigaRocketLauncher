@@ -145,7 +145,17 @@ impl ActivityPanel {
             let texts = &self.texts;
             items.extend(history.iter().map(|job| {
                 let took = texts.fill(Word::Took, &[&texts.clock(job.elapsed())]);
-                let state = [self.words.state(job), took].join(Texts::DOT);
+                let mut parts = vec![self.words.state(job)];
+                // A scan says what it counted: "412 games, 37 new".
+                parts.extend(job.counts().map(|counts| match counts.new {
+                    0 => texts.games(counts.games),
+                    new => texts.fill(
+                        Word::GamesNew,
+                        &[&texts.games(counts.games), &texts.number(u64::from(new))],
+                    ),
+                }));
+                parts.push(took);
+                let state = parts.join(Texts::DOT);
                 Line::new(Key::Ended(*job.id()), self.words.title(job))
                     .value(state, false)
                     .row()

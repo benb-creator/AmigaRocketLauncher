@@ -97,6 +97,15 @@ impl CacheDb {
             .pop())
     }
 
+    /// The number of games that have variants on `source`.
+    pub fn game_count(&self, source: &SourceId) -> Result<u32, StoreError> {
+        Ok(self.connection.query_row(
+            "SELECT COUNT(DISTINCT game) FROM variant WHERE source = ?1",
+            [Json(source)],
+            |row| row.get(0),
+        )?)
+    }
+
     /// One batch of the games that have variants on `source`, each with those variants: the first
     /// `limit` games by id after `after`. The next batch starts after the last game of this one.
     pub fn games_on(

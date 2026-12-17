@@ -228,6 +228,15 @@ impl Texts {
             ScanState::NotFinished { games } => {
                 self.fill(Word::ScanNotFinished, &[&self.games(*games)])
             }
+            ScanState::NotPluggedIn { at: None, .. } => self.get(Word::NotPluggedIn).into(),
+            ScanState::NotPluggedIn {
+                at: Some(at),
+                games,
+            } => {
+                let when = self.when(Timestamp(at.0 + offset), now);
+                let away = self.fill(Word::NotPluggedInScanned, &[&when]);
+                [away, self.games(*games)].join(Self::DOT)
+            }
         }
     }
 
@@ -351,5 +360,15 @@ mod tests {
             texts.scan_state(&ScanState::NotFinished { games: 212 }, now, 0),
             "Scan not finished · 212 games so far"
         );
+        let away = ScanState::NotPluggedIn {
+            at: Some(Timestamp(now.0 - 3 * 86_400)),
+            games: 412,
+        };
+        assert_eq!(
+            texts.scan_state(&away, now, 0),
+            "Not plugged in · scanned 3 days ago · 412 games"
+        );
+        let never = ScanState::NotPluggedIn { at: None, games: 0 };
+        assert_eq!(texts.scan_state(&never, now, 0), "Not plugged in");
     }
 }

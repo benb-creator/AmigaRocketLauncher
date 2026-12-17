@@ -39,6 +39,9 @@ pub struct Sources {
     offered: Rc<ObservableVec<Rc<Source>>>,
     /// The serial of each offered stick, for its row once chosen.
     waiting: RefCell<Vec<(Rc<Source>, Option<String>)>>,
+    /// What the library remembers of the sticks in use that are not plugged in: when each was last
+    /// scanned and its games. From the database at the start, then from each stick that goes.
+    away: RefCell<HashMap<SourceId, (Option<Timestamp>, u32)>>,
     this: Weak<Sources>,
 }
 
@@ -68,6 +71,7 @@ impl Sources {
             database: RefCell::new(None),
             offered: ObservableVec::new(),
             waiting: RefCell::new(Vec::new()),
+            away: RefCell::new(HashMap::new()),
             this: this.clone(),
         })
     }
@@ -258,7 +262,8 @@ impl Sources {
     }
 
     /// Whether a local source was scanned: scanning or waiting for its scan, or when the last scan
-    /// ended well with the games it has.
+    /// ended well with the games it has; not finished with the games so far when it failed or
+    /// was stopped.
     pub fn scan_state(&self, source: &Source) -> ScanState {
         let subject = JobSubject::Source(source.id().clone());
         let queued = (self.ctx.jobs.running().snapshot().iter()).any(|job| {
@@ -271,9 +276,19 @@ impl Sources {
             (SourceState::Scanning { .. }, _) if queued => ScanState::Waiting,
             (SourceState::Scanning { done, total }, _) => ScanState::Scanning { done, total },
             (SourceState::Failed(_), _) => ScanState::NotFinished { games },
+            _ if self.sync.was_stopped(source.id()) => ScanState::NotFinished { games },
             (_, Some(at)) => ScanState::Scanned { at, games },
             (_, None) => ScanState::Never,
         }
+    }
+
+    /// The scan state of a stick in use that is not plugged in: when it was last scanned and its
+    /// games, as the library remembers them.
+    pub fn away_scan(&self, stick: &StickId) -> ScanState {
+        let (at, games) = (self.away.borrow().get(&SourceId::Stick(*stick)))
+            .copied()
+            .unwrap_or_default();
+        ScanState::NotPluggedIn { at, games }
     }
 
     /// The scan state of one of the user's game folders: that of the source they make up, with
@@ -376,6 +391,7 @@ impl Sources {
             Self::name_folders(&device, &folders.get());
             sources.connect(device, None);
             sources.watch();
+            sources.remember_sticks();
             let this = sources.this.clone();
             folders.changed().attach(move |folders: &Arc<[PathBuf]>| {
                 if let Some(sources) = this.upgrade()
@@ -390,6 +406,44 @@ impl Sources {
                 }
             });
         });
+    }
+
+    /// Reads what the database remembers of the chosen sticks, for those that are not plugged in;
+    /// a stick that went meanwhile is remembered as it went.
+    fn remember_sticks(&self) {
+        let sticks = self.ctx.settings.library.chosen_sticks.value().get();
+        let ids: Vec<SourceId> = sticks
+            .iter()
+            .map(|stick| SourceId::Stick(stick.id))
+            .collect();
+        let this = self.this.clone();
+        self.ctx.db.read(
+            move |db| {
+                (ids.into_iter())
+                    .map(|id| {
+                        let at = db.source(&id)?.and_then(|row| row.last_scan);
+                        let games = db.game_count(&id)?;
+                        Ok((id, (at, games)))
+                    })
+                    .collect::<Result<Vec<_>, StoreError>>()
+            },
+            move |remembered| {
+                let Some(sources) = this.upgrade() else {
+                    return;
+                };
+                match remembered {
+                    Ok(remembered) => {
+                        let mut away = sources.away.borrow_mut();
+                        for (id, stick) in remembered {
+                            away.entry(id).or_insert(stick);
+                        }
+                    }
+                    Err(error) => {
+                        log::warn!("the rows of the chosen sticks cannot be read: {error}")
+                    }
+                }
+            },
+        );
     }
 
     /// The device source is the user's game folders: named after the only one (empty for several,
@@ -676,6 +730,7 @@ impl Sources {
             !variants.is_empty() && variants.iter().all(|variant| variant.source() == id)
         });
         let hidden = hidden.count() as u32;
+        (self.away.borrow_mut()).insert(id.clone(), (source.last_scan(), source.game_count()));
         self.ctx.library.remove_source(id);
         if let Some(row) = self.rows.borrow_mut().get_mut(id) {
             row.last_seen = Timestamp(self.ctx.environment.clock.now());
@@ -774,7 +829,7 @@ mod tests {
     use super::*;
     use crate::context::TestHome;
     use crate::sync::ScanEnd;
-    use crate::{App, Environment, Startup, Task, TaskContext};
+    use crate::{App, Environment, JobCounts, Startup, Task, TaskContext};
 
     const GAMES: [(&str, &str); 2] = [("Games/Alpha.adf", "Alpha"), ("Games/Beta.adf", "Beta")];
 
@@ -1088,6 +1143,77 @@ mod tests {
                 ..
             }
         )));
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_stopped_scan_and_a_stick_that_is_out_keep_what_was_found() {
+        let world = World::new("sources-stopped");
+        let (app, _) = world.start(vec![world.volume()], found(), &Gate::opened());
+        pump_until_written(&app);
+        let stick = source(&app, SourceKind::Stick).unwrap();
+        let SourceId::Stick(id) = stick.id().clone() else {
+            unreachable!("a stick")
+        };
+        // A finished scan's row counts the games and the new ones.
+        let subject = JobSubject::Source(stick.id().clone());
+        let scan = |app: &App| {
+            (app.jobs().history().snapshot().into_iter())
+                .chain(app.jobs().running().snapshot())
+                .find(|job| *job.kind() == JobKind::Scan && *job.subject() == subject)
+                .unwrap()
+        };
+        assert_eq!(scan(&app).counts(), Some(JobCounts { games: 2, new: 2 }));
+        app.shutdown();
+        drop(app);
+
+        // The next run: the scan is stopped before its end and says so, with the games so far.
+        let (app, platform) = world.start(vec![world.volume()], found(), &Gate::closed());
+        pump_until(&app, || {
+            source(&app, SourceKind::Stick)
+                .is_some_and(|stick| matches!(stick.state(), SourceState::Scanning { .. }))
+        });
+        let stick = source(&app, SourceKind::Stick).unwrap();
+        pump_until(&app, || stick.game_count() == 2);
+        scan(&app).cancel();
+        pump_until(&app, || stick.state() == SourceState::Ready);
+        assert_eq!(
+            app.sources().scan_state(&stick),
+            ScanState::NotFinished { games: 2 }
+        );
+        // Pulled out, it is remembered as it was.
+        platform.set_volumes(Vec::new());
+        pump_until(&app, || source(&app, SourceKind::Stick).is_none());
+        assert!(matches!(
+            app.sources().away_scan(&id),
+            ScanState::NotPluggedIn {
+                at: Some(_),
+                games: 2
+            }
+        ));
+        app.shutdown();
+        drop(app);
+
+        // A run without it: what the database remembers of the chosen stick.
+        let (app, _) = world.desktop(Vec::new(), Script::default());
+        let chosen = ChosenStick {
+            id,
+            name: "GAMES".into(),
+        };
+        app.settings()
+            .library
+            .chosen_sticks
+            .set(Arc::from([chosen]));
+        pump_until(&app, || {
+            matches!(
+                app.sources().away_scan(&id),
+                ScanState::NotPluggedIn { at: Some(_), .. }
+            )
+        });
+        assert!(matches!(
+            app.sources().away_scan(&id),
+            ScanState::NotPluggedIn { games: 2, .. }
+        ));
         app.shutdown();
     }
 

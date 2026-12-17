@@ -154,6 +154,15 @@ pub enum WaitReason {
     Queue,
 }
 
+/// What a finished scan counted, for its row (`ux.md` 2.15: "412 games, 37 new").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct JobCounts {
+    /// The games of the source.
+    pub games: u32,
+    /// Those the scan added.
+    pub new: u32,
+}
+
 /// Why a job failed; the technical text travels along.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum JobFailure {
@@ -174,6 +183,8 @@ observable! {
         subject: JobSubject,
         progress / set_progress: Progress => Progress,
         state / set_state: JobState => State,
+        /// What it counted, once it is done; set a moment after its end.
+        counts / set_counts: Option<JobCounts> => Counts,
         can_pause: bool,
         can_cancel: bool,
     }
@@ -195,6 +206,7 @@ impl Job {
             subject: spec.subject.clone(),
             progress: Prop::new(Progress::default()),
             state: Prop::new(JobState::Queued),
+            counts: Prop::new(None),
             can_pause: spec.can_pause,
             can_cancel: spec.can_cancel,
             priority: spec.priority,
@@ -315,7 +327,8 @@ impl Jobs {
                 waiting: Cell::new(None),
                 handlers: RefCell::new(HashMap::new()),
                 running,
-                history: ObservableVec::new(),
+                // Tracking: a scan's counts come after its end.
+                history: ObservableVec::tracking(),
                 summary: Value::new(JobSummary::default()),
             }
         })

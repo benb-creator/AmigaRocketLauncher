@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use arl_core::{App, Job, JobKind, JobState, JobSubject, PreparedFor, StickContent};
 use arl_media::Colour;
-use arl_model::{Language, ScanState, Source, SourceId, Timestamp};
+use arl_model::{Language, ScanState, Source, SourceId, StickId, Timestamp};
 use arl_observable::List;
 
 use crate::texts::{Texts, Word};
@@ -87,9 +87,10 @@ impl StateWords {
         self.scan_words(&state, &SourceId::Device, true)
     }
 
-    /// A stick in use that is not plugged in.
-    pub fn away(&self) -> StateLine {
-        (self.texts.get(Word::NotPluggedIn).into(), theme::TEXT_FAINT)
+    /// A stick in use that is not plugged in, with when it was scanned and its games.
+    pub fn away(&self, stick: &StickId) -> StateLine {
+        let state = self.app.sources().away_scan(stick);
+        self.scan_words(&state, &SourceId::Stick(*stick), true)
     }
 
     fn scan_words(&self, state: &ScanState, id: &SourceId, full: bool) -> StateLine {
@@ -97,7 +98,7 @@ impl StateWords {
         let colour = match state {
             ScanState::Scanning { .. } => theme::ACCENT,
             ScanState::NotFinished { .. } => theme::ERROR,
-            ScanState::Never => theme::TEXT_FAINT,
+            ScanState::Never | ScanState::NotPluggedIn { .. } => theme::TEXT_FAINT,
             ScanState::Waiting | ScanState::Scanned { .. } => theme::TEXT_DIM,
         };
         let percent =
@@ -135,6 +136,7 @@ impl StateWords {
             (ScanState::NotFinished { games }, false) => {
                 texts.fill(Word::ScanNotFinishedShort, &[&texts.games(*games)])
             }
+            (ScanState::NotPluggedIn { .. }, false) => texts.get(Word::NotPluggedIn).into(),
         };
         (words, colour)
     }

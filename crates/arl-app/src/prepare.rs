@@ -430,6 +430,15 @@ impl PrepareStick {
             let name = texts.fill(Word::UsbNamed, &[&stick.name()]);
             let _ = writeln!(console.out, "  {name}  {state}");
         }
+        // Sticks in use that are out, as the library remembers them.
+        let chosen = self.app.settings().library.chosen_sticks.value().get();
+        let away = (chosen.iter())
+            .filter(|stick| !(sticks.iter()).any(|other| *other.id() == SourceId::Stick(stick.id)));
+        for stick in away {
+            let state = texts.scan_state(&sources.away_scan(&stick.id), local, offset);
+            let name = texts.fill(Word::UsbNamed, &[&stick.name]);
+            let _ = writeln!(console.out, "  {name}  {state}");
+        }
         let finished = Rc::new(RefCell::new(Vec::new()));
         let mut subscriptions = Subscriptions::default();
         subscriptions.add(self.app.notices().events().subscribe({

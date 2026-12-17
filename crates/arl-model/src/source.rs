@@ -38,8 +38,14 @@ pub enum ScanState {
         at: Timestamp,
         games: u32,
     },
-    /// The last scan failed, or the stick was pulled; the games found so far.
+    /// The last scan failed or was stopped; the games found so far.
     NotFinished {
+        games: u32,
+    },
+    /// A stick in use that is not plugged in, as the library remembers it: when it was last
+    /// scanned and its games.
+    NotPluggedIn {
+        at: Option<Timestamp>,
         games: u32,
     },
 }

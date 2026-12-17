@@ -311,6 +311,8 @@ words! {
     ScanFinished => "{}: {}",
     /// A stick, its number of games and how many are new.
     ScanFinishedNew => "{}: {}, {} new",
+    /// A finished scan's games and how many are new, in its row of the Activity panel.
+    GamesNew => "{}, {} new",
     SourceRemoved => "{} removed",
     /// A stick and the number of games no longer shown.
     SourceRemovedHidden => "{} removed – {} hidden",
@@ -928,6 +930,8 @@ words! {
     /// The games so far.
     ScanNotFinishedShort => "{} · scan not finished",
     NotPluggedIn => "Not plugged in",
+    /// A stick in use that is out, and when it was last scanned: "Not plugged in · scanned 3 days ago".
+    NotPluggedInScanned => "Not plugged in · scanned {}",
     /// More scans after the one named.
     MoreToScan => "{} more to scan",
     /// A preparation waits for the scan of its stick.

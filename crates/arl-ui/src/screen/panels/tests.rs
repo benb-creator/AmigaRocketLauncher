@@ -5,7 +5,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use arl_core::{
-    App, Environment, JobKind, JobSpec, JobSubject, Lane, Priority, Startup, Task, TaskContext,
+    App, Environment, JobCounts, JobKind, JobSpec, JobSubject, Lane, Priority, Startup, Task,
+    TaskContext,
 };
 use arl_model::{
     ControlDevice, Cover, Entry, EntryId, FileRef, Game, GameId, GameKey, GameRow, GenreId,
@@ -799,6 +800,14 @@ fn the_activity_panel_shows_jobs_with_progress_and_cancels_them() {
     let ended = panel.row("Scanning Your folders").map(|row| row.1);
     assert!(ended.is_some_and(|state| state.starts_with("cancelled · took 0:")));
     assert!(panel.progress().is_empty());
+    // What a scan counted comes a moment after its end, and its row says it.
+    job.set_counts(Some(JobCounts {
+        games: 412,
+        new: 37,
+    }));
+    bench.update(&mut panel);
+    let ended = panel.row("Scanning Your folders").map(|row| row.1);
+    assert!(ended.is_some_and(|state| state.contains("412 games, 37 new")));
 }
 
 /// Texts that change while they show leave nothing behind and lie over no other text or icon:

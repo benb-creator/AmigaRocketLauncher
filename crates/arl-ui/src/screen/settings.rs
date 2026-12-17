@@ -427,7 +427,7 @@ impl SettingsScreen {
                             Some(source) => {
                                 vec![states.scan(source, true), states.prepared(source, true)]
                             }
-                            None => vec![states.away()],
+                            None => vec![states.away(&stick.id)],
                         };
                         Line::row(&name, remove, Act::DropStick(stick.id)).states(lines)
                     }));

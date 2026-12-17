@@ -25,8 +25,8 @@ use arl_store::pegasus::{PegasusFile, PegasusFiles};
 use crate::jobs::task::Call;
 use crate::scan::Scanner;
 use crate::{
-    Context, Job, JobChange, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane, Notice,
-    NoticeKind, Priority, Task, TaskContext,
+    Context, Job, JobChange, JobCounts, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane,
+    Notice, NoticeKind, Priority, Task, TaskContext,
 };
 
 /// What the scan of one local source needs; the `Scanner` is made from it.
@@ -115,6 +115,8 @@ pub(crate) struct LibrarySync {
     scanner: RefCell<Rc<dyn Fn(ScanOrder) -> Scan>>,
     /// The running scan of each source.
     scans: RefCell<HashMap<SourceId, Rc<Job>>>,
+    /// Sources whose last scan was stopped before its end.
+    stopped: RefCell<HashSet<SourceId>>,
     /// Pegasus writes queued or running, per source.
     writes: RefCell<HashMap<SourceId, u32>>,
     /// Games whose user data changed in this turn: their rows and Pegasus blocks are written at its end.
@@ -134,6 +136,7 @@ impl LibrarySync {
             ctx: ctx.clone(),
             scanner: RefCell::new(Rc::new(|order| Scan::new(Scanner::new(order)))),
             scans: RefCell::new(HashMap::new()),
+            stopped: RefCell::new(HashSet::new()),
             writes: RefCell::new(HashMap::new()),
             changed: RefCell::new(Vec::new()),
             settings: RefCell::new(Vec::new()),
@@ -285,6 +288,11 @@ impl LibrarySync {
                 let _ = send.send(scan);
             },
         );
+    }
+
+    /// Whether the last scan of the source was stopped before its end.
+    pub(crate) fn was_stopped(&self, source: &SourceId) -> bool {
+        self.stopped.borrow().contains(source)
     }
 
     /// Cancels the scan of the source.
@@ -585,12 +593,14 @@ impl LibrarySync {
     /// that replaced it.
     fn finish(&self, source: &Rc<Source>, end: JobEnd<ScanEnd>, new: u32, scanned: impl FnOnce()) {
         let id = source.id();
-        let running = {
+        // The job that ended, unless another scan of the source runs already.
+        let (ended, running) = {
             let mut scans = self.scans.borrow_mut();
-            if scans.get(id).is_some_and(|job| job.state().is_ended()) {
-                scans.remove(id);
-            }
-            scans.contains_key(id)
+            let ended = match scans.get(id).is_some_and(|job| job.state().is_ended()) {
+                true => scans.remove(id),
+                false => None,
+            };
+            (ended, scans.contains_key(id))
         };
         if !self.is_connected(source) {
             return;
@@ -598,6 +608,11 @@ impl LibrarySync {
         match end {
             JobEnd::Done(Ok(())) => {
                 self.count();
+                self.stopped.borrow_mut().remove(id);
+                if let Some(job) = &ended {
+                    let games = source.game_count();
+                    job.set_counts(Some(JobCounts { games, new }));
+                }
                 source.set_state(SourceState::Ready);
                 // This device is scanned at every start; it reports only what is new.
                 if *source.kind() == SourceKind::Stick || new > 0 {
@@ -618,7 +633,10 @@ impl LibrarySync {
             JobEnd::Panicked(message) => source.set_state(SourceState::Failed(
                 SourceFailure::Unreadable(message.into()),
             )),
-            JobEnd::Cancelled if !running => source.set_state(SourceState::Ready),
+            JobEnd::Cancelled if !running => {
+                self.stopped.borrow_mut().insert(id.clone());
+                source.set_state(SourceState::Ready);
+            }
             JobEnd::Cancelled => {}
         }
     }
