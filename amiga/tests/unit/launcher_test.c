@@ -155,7 +155,7 @@ void test_launcher_runs_whdload_with_the_record(void)
     CHECK(s.heard[LAUNCH_GIVE_BACK] == 1 && s.heard[LAUNCH_TAKE_BACK] == 1);
     CHECK(ends_with(s.script.drawers[0], "/Games/A/Agony"));
     CHECK(strcmp(s.script.programs[0], l->whdload) == 0);
-    CHECK(strcmp(s.script.arguments[0], "\"Agony.slave\" Preload NoWriteInfo SplashDelay=0") == 0);
+    CHECK(strcmp(s.script.arguments[0], "\"Agony.slave\" Preload NoWriteInfo SplashDelay=0 QuitKey=89") == 0);
     CHECK(l->result == LAUNCH_FINE && l->code == 0);
     CHECK(l->started - l->played < 1000 && l->returned >= l->started);
     StateGame agony = state_game(&s.state, 101);
@@ -170,23 +170,24 @@ void test_launcher_runs_whdload_with_the_record(void)
     stick_close(&s);
 }
 
-void test_launcher_adds_a_quit_key_for_old_slaves(void)
+void test_launcher_gives_every_game_the_one_quit_key(void)
 {
     Stick s;
     stick_open(&s, "launch-quitkey");
+    /* Old slaves without ws_keyexit and new ones alike. */
     put_slave(&s, "Games/A/Agony/Agony.slave", 3);
     CHECK(stick_play(&s, 0) == LAUNCH_STARTED);
     CHECK(ends_with(s.script.arguments[0], "SplashDelay=0 QuitKey=89"));
-    /* Not when the catalog's options name one. */
+    /* The catalog's own QuitKey makes room for it, in either form; other words stay. */
     Launch *agony = &s.catalog.launches[s.catalog.games[0].launch];
-    agony->options = "Preload quitKEY=69";
+    agony->options = "Preload quitKEY=69 Data=\"a QuitKey=1\"  QuitKey 70 QuitKeys Custom1=2 QUITKEY";
+    put_slave(&s, "Games/A/Agony/Agony.slave", 17);
     CHECK(stick_play(&s, 0) == LAUNCH_STARTED);
-    CHECK(strcmp(s.script.arguments[1], "\"Agony.slave\" Preload quitKEY=69") == 0);
-    /* Version 4 has ws_keyexit. */
-    put_slave(&s, "Games/A/Agony/Agony.slave", 4);
+    CHECK(strcmp(s.script.arguments[1],
+              "\"Agony.slave\" Preload Data=\"a QuitKey=1\" QuitKeys Custom1=2 QuitKey=89") == 0);
     agony->options = "";
     CHECK(stick_play(&s, 0) == LAUNCH_STARTED);
-    CHECK(strcmp(s.script.arguments[2], "\"Agony.slave\"") == 0);
+    CHECK(strcmp(s.script.arguments[2], "\"Agony.slave\" QuitKey=89") == 0);
     stick_close(&s);
 }
 

@@ -37,6 +37,11 @@ typedef enum {
                              would read as commands */
 } LaunchResult;
 
+/* The one key that ends every game (user, 2026-12-17): WHDLoad's QuitKey, a raw key code, given
+   to every start in place of the slave's own key, and its name on Details and the launch screen. */
+enum { LAUNCH_QUIT_KEY = 0x59 };
+#define LAUNCH_QUIT_NAME "F10"
+
 /* The listeners' what. */
 enum { LAUNCH_SHOW, LAUNCH_GIVE_BACK, LAUNCH_TAKE_BACK };
 

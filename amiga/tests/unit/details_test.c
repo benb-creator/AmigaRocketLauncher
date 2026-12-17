@@ -316,7 +316,9 @@ void test_details_of_a_game_that_does_not_return(void)
     run_open(&run);
     App *app = run.app;
     app_show_details(app, 5);
-    CHECK(app->details.stays && strstr(app->details.keys, "Del") != NULL);
+    /* Its slave's own key is Del; every game ends with the one key. */
+    CHECK(app->details.stays && strstr(app->details.keys, LAUNCH_QUIT_NAME) != NULL);
+    CHECK(strstr(app->details.keys, "Del") == NULL);
     press(&run, RETURN, 0, 0);
     /* The launch screen says it too, and stands 2 s. */
     CHECK(top(&run) == &app->launch.screen && app->launch.stays);

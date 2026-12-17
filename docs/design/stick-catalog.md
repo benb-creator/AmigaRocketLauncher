@@ -141,7 +141,7 @@ The launch records of a game follow one another, the preferred one first. The fr
 | 4 | 4 | drawer (string): method 1, path of the WHDLoad drawer from the stick root; method 2, path of the drawer inside the archive from the archive's root (`Agony`), empty when the slave is at the archive's root |
 | 8 | 4 | slave (string): file name of the slave in the drawer |
 | 12 | 4 | options (string): all WHDLoad options after the slave name, e.g. `Preload NoWriteInfo SplashDelay=0 Custom1=1` |
-| 16 | 4 | quit key (string): the key's name as shown, e.g. `F10` |
+| 16 | 4 | quit key (string): the slave's own key (`ws_keyexit`) by name, e.g. `F10`. The front end shows and passes one key for every game instead (`thea1200-frontend.md` A, quit key), so this is for ARL on the PC only |
 | 20 | 4 | disk key (string): the key that puts in the next disk, as shown; empty when there is none |
 | 24 | 4 | Kickstart (string): the file the slave needs in `DEVS:Kickstarts/`, e.g. `kick34005.A500`; empty for none |
 | 28 | 4 | size of that Kickstart file in bytes, 0 when not known |
@@ -150,13 +150,13 @@ The launch records of a game follow one another, the preferred one first. The fr
 | 40 | 4 | unpacked size (2.1): method 2, the bytes of all files in the archive; 0 for method 1 |
 | 44 | 4 | saves (string, 2.1): method 2, the folder for the game's saves, from the stick root: `ARL/saves`; empty for method 1, where the game writes into its drawer |
 
-Method 1: the front end runs `WHDLoad "<slave>" <options>` with the drawer as current directory. It adds no options of its own, so what a start does can change without a new front end.
+Method 1: the front end runs `WHDLoad "<slave>" <options> QuitKey=89` with the drawer as current directory: every game ends with F10 (user, 2026-12-17), and a `QuitKey` in the options is left out. It adds no other option, so what a start does can change without a new front end.
 
 Method 2: the archive is the file the THEA1200 Carousel loads; ARL keeps no second copy of the game.
 
 1. Checks as for method 1 (`thea1200-frontend.md` 3.3), with the archive in place of the drawer, and: the free memory holds `unpacked size` and `memory` together; else "Did not start: not enough memory" and the next record.
 2. Unpack the whole archive into an empty folder in `RAM:` (the front end chooses its name and empties it first).
-3. Run `WHDLoad "<slave>" <options> SavePath=<stick><saves>/` with `<RAM folder>/<drawer>` as current directory, where `<stick>` is the stick's root as the front end finds it (the parent of its own folder). `SavePath` is the one option the front end adds, as only it knows the stick's name. WHDLoad's `SavePath/K` redirects every write of the game into a folder of its own below that path and reads from there first next time ([WHDLoad options](http://www.whdload.de/docs/en/opt.html)), so saves outlive the copy in `RAM:`.
+3. Run `WHDLoad "<slave>" <options> QuitKey=89 SavePath=<stick><saves>/` with `<RAM folder>/<drawer>` as current directory, where `<stick>` is the stick's root as the front end finds it (the parent of its own folder). `SavePath` is added by the front end, as only it knows the stick's name; `QuitKey` as for method 1. WHDLoad's `SavePath/K` redirects every write of the game into a folder of its own below that path and reads from there first next time ([WHDLoad options](http://www.whdload.de/docs/en/opt.html)), so saves outlive the copy in `RAM:`.
 4. When WHDLoad returns, delete the folder in `RAM:`.
 
 Not verified: how much `RAM:` takes beyond the unpacked size, and how long unpacking takes on a 68020. WHDLoad can also read a game's data straight from an `.lha` given as `Data/K` through its plugin `WHDLoad.VFS` (WHDLoadArchiveFS, same page); the slave itself still has to be a file.

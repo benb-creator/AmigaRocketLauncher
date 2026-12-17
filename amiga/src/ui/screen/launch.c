@@ -10,8 +10,8 @@ enum { COVER_Y = 110, TITLE_W = 1000 };
 
 void launch_keys(char *keys, uint32_t size, const Launch *launch)
 {
-    snprintf(keys, size, "Back to ARL: %s%s%s", launch->quit_key[0] ? launch->quit_key : "F10",
-        launch->disk_key[0] ? " \xB7 Next disk: " : "", launch->disk_key);
+    snprintf(keys, size, "Back to ARL: " LAUNCH_QUIT_NAME "%s%s", launch->disk_key[0] ? " \xB7 Next disk: " : "",
+        launch->disk_key);
 }
 
 static void launch_input(Screen *screen, App *app, const InputEvent *event)

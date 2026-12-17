@@ -18,8 +18,7 @@ typedef struct {
 /* The note of a game that does not return (stick-catalog.md 5). */
 #define LAUNCH_NOTE "Leaving this game restarts the THEA1200: HOME \x9B Start Workbench, then ARL starts again."
 
-/* "Back to ARL: F10 · Next disk: F9" for launch. A slave without a quit key of its own gets F10
-   (thea1200-frontend.md A, B06). */
+/* "Back to ARL: F10 · Next disk: F9" for launch: the one quit key of every game (LAUNCH_QUIT_KEY). */
 void launch_keys(char *keys, uint32_t size, const Launch *launch);
 
 struct App;

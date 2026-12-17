@@ -40,12 +40,11 @@ static LaunchResult whdload_prepare(Launcher *launcher, const Launch *launch)
     uint32_t size = file.size < sizeof head ? file.size : sizeof head, id = 0;
     bool read = file_read(&file, 0, head, size);
     file_close(&file);
-    /* The slave's structure starts 4 bytes before its id "WHDLOADS"; ws_Version follows the id. */
-    while (read && id + 10 <= size && memcmp(head + id, "WHDLOADS", 8) != 0)
+    /* A slave has its id "WHDLOADS" near the start of its first hunk; a file without it is none. */
+    while (read && id + 8 <= size && memcmp(head + id, "WHDLOADS", 8) != 0)
         id++;
-    if (!read || id + 10 > size)
+    if (!read || id + 8 > size)
         return LAUNCH_NO_FILES;
-    uint16_t version = be16(head + id + 8);
 
     if (launch->kickstart[0]) {
         bool found = file_join(path, sizeof path, launcher->kickstarts, launch->kickstart) && file_open(&file, path);
@@ -61,19 +60,37 @@ static LaunchResult whdload_prepare(Launcher *launcher, const Launch *launch)
             return LAUNCH_NO_KICKSTART;
     }
 
-    /* A slave before version 4 has no quit key of its own (ws_keyexit): F10, which Details
-       names, unless the catalog's options set one. */
+    /* Every game ends with the same key: a QuitKey of the catalog's options ("QuitKey=69" or
+       "QuitKey 69") makes room for it. WHDLoad writes the option over the slave's ws_keyexit and
+       checks the key itself on each interrupt (whdload.doc, ws_keyexit). */
     static const char key[] = "quitkey";
-    bool quit = version < 4;
-    for (const char *c = launch->options; quit && *c; c++) {
+    char *arguments = launcher->arguments;
+    uint32_t room = sizeof launcher->arguments;
+    int used = snprintf(arguments, room, "\"%s\"", launch->slave);
+    for (const char *c = launch->options; used >= 0 && (uint32_t)used < room && *c;) {
+        if (*c == ' ') {
+            c++;
+            continue;
+        }
+        const char *word = c;
+        bool quoted = false;
+        for (; *c && (quoted || *c != ' '); c++)
+            quoted ^= *c == '"';
         size_t i = 0;
-        while (key[i] && tolower((unsigned char)c[i]) == key[i])
+        while (key[i] && tolower((unsigned char)word[i]) == key[i])
             i++;
-        quit = key[i] != 0;
+        if (key[i] || (word + i != c && word[i] != '='))
+            used += snprintf(arguments + used, room - (uint32_t)used, " %.*s", (int)(c - word), word);
+        else if (word + i == c) {
+            while (*c == ' ')
+                c++;
+            while (*c && *c != ' ')
+                c++;
+        }
     }
-    int length = snprintf(launcher->arguments, sizeof launcher->arguments, "\"%s\"%s%s%s", launch->slave,
-        launch->options[0] ? " " : "", launch->options, quit ? " QuitKey=89" : "");
-    if (length < 0 || (size_t)length >= sizeof launcher->arguments)
+    if (used >= 0 && (uint32_t)used < room)
+        used += snprintf(arguments + used, room - (uint32_t)used, " QuitKey=%d", LAUNCH_QUIT_KEY);
+    if (used < 0 || (uint32_t)used >= room)
         return LAUNCH_BAD_RECORD;
     launcher->program = launcher->whdload;
     return LAUNCH_STARTED;
