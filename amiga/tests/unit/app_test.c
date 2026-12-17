@@ -72,6 +72,25 @@ void test_app_shows_the_library(void)
     run_close(&run);
 }
 
+void test_app_reads_no_tiles_while_a_slide_runs(void)
+{
+    Run run;
+    CHECK(run_open(&run, script_folder("app-slide", false), 10 << 20));
+    /* A row scroll slides: the tiles wait until the rows are in place, so that no frame comes late. */
+    Grid *grid = &run.app->library_screen.grid;
+    grid->offset = grid->from = PITCH_Y;
+    grid->started = grid->frame = run.script.now;
+    for (int i = 0; i < 10 && grid->offset; i++) {
+        CHECK(run.app->cache.reads == 0 && app_busy(run.app));
+        app_step(run.app, 20);
+    }
+    CHECK(grid->offset == 0 && grid->cuts == 0 && grid->frames > 3);
+    for (int i = 0; i < 10 && app_busy(run.app); i++)
+        app_step(run.app, 20);
+    CHECK(run.app->cache.reads == 4);
+    run_close(&run);
+}
+
 void test_app_messages_of_a_missing_or_damaged_catalog(void)
 {
     Run run;

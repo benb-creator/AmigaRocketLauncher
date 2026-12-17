@@ -361,11 +361,11 @@ One task, no threads. It sleeps until there is something to do and never polls i
 
 ```c
 for (;;) {
-    input_wait(input, app_busy(app) ? 20 : 500);  /* ms until the next tick; busy: a pad is connected, a slide runs, tiles are wanted */
+    input_wait(input, app_busy(app) ? 20 : 500);  /* ms until the next tick; busy: a pad is connected, a slide runs (20 less the last pass's work), tiles are wanted */
     while (input_next(input, &event))             /* messages of the window; on a tick: pad, repeats, holds */
         screen_input(app_top(app), &event);       /* changes logic; listeners mark rectangles as changed */
     screen_tick(app_top(app), clock_ms());        /* a running slide, pointer hiding, session save after 5 s */
-    cache_step(cache, 3);                         /* reads at most 3 wanted tiles */
+    cache_step(cache, 3);                         /* reads at most 3 wanted tiles; none while a slide runs */
     canvas_redraw(canvas, app_top(app));          /* draws the changed rectangles into the back buffer */
     display_flush(display, canvas_changed(canvas)); /* copies them to the screen */
 }
@@ -657,3 +657,6 @@ What the tasks of section 7 did differently from this design, or added to it.
 | B12 | Quit: F10 from the slave and `QuitKey=89` from the front end; an NMI also ends WHDLoad (no `NoAutoVec`). No quit of its own in the vertical blank: the research's try did not run (`thea1200-route-b.md` 1.3) | WHDLoad's defaults |
 | B12 | WHDLoad's developer package is not in the repository: `make slave` fetches `WHDLoad_dev.lha` (20.1) from `http://archive.whdload.de/` once into `build/whdload/` and checks its SHA-256; it needs `lha` (lhasa, installed in the workflow's THEA1200 job) and the toolchain's `vasmm68k_mot`. `kick13.s`/`kick31.s` are public domain, `whdload.i`/`whdmacros.i` name no licence (`amiga/slave/README`) | Only what is freely redistributable goes into the repository; that server has no https |
 | B12 | Not run: "a freely distributable disk image boots under it in Amiberry and the quit key returns" (Done-when), and the F9 disk change. The research ran the same configuration without the F9 code and `INITAGA` (6 of 16 returned) | User, 2026-12-17: no emulator runs on the shared machine |
+| Pointer | A key without a role hides the pointer too (`input_raw`), as 2 says: "on any key or pad input" | Leftover of B07 (`TODO.md` 6) |
+| `arl bench` | Writes `ARL/state/bench.txt` (`log_save_as`, `base/log.c`) instead of `log.txt`, so the last run's log stays for the user to send; `tests/e2e/bench.sh` waits for and renames `bench.txt` | Leftover of B04 |
+| Slides | No tiles are read while a slide runs (`app_step`: not while `animating`); the rows ahead were read before. Between a slide's frames the loop waits 20 ms less the last pass's work (`app_run`), so frames come every 20 ms unless the work takes longer | The final emulator run: slides always became cuts (a frame more than 40 ms after the last), partly because a frame also read up to 3 tiles. Not measured since (no emulator runs) |

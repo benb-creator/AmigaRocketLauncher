@@ -129,4 +129,4 @@ See `docs/design/thea1200-frontend.md` and `docs/research/thea1200-route-b.md`.
 - T63: LaunchBox, TheGamesDB and OpenRetro data once their owners give permission. An email draft for OpenRetro is in `docs/research/api-registration.md` §12.3.
 - T62: online clients for Dream17 and itch.io.
 - Navigation leftovers: the tab bar's slide animation, a count on every row of the "Browse by" list, and the Help page's mouse line.
-- THEA1200 leftovers: `arl bench` still overwrites `log.txt`; slide frames over 40 ms fall back to cuts; a key without a role does not hide the pointer.
+- THEA1200 leftovers: done (2026-12-17): `arl bench` writes `bench.txt`, so `log.txt` stays; no tiles are read while a slide runs, and its frames are paced at 20 ms including the drawing (whether slides now stay slides on the device is not measured); a key without a role hides the pointer.

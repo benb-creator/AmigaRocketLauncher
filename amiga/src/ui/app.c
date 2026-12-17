@@ -397,8 +397,9 @@ void app_step(App *app, uint32_t ms)
     app->animating = false;
     if (top->kind->tick)
         top->kind->tick(top, app, app->input.now);
-    /* A few tiles per pass, so that reading never holds up the input (5.3). */
-    if (app->cache_open)
+    /* A few tiles per pass, so that reading never holds up the input (5.3); none while a slide
+       runs, whose frames must not come late (1.3). */
+    if (app->cache_open && !app->animating)
         cache_step(&app->cache, 3);
     if (quiet && app->canvas.change_count == 0)
         app->idle++;
@@ -473,8 +474,11 @@ int app_run(App *app, Mem *mem, const AppSetup *setup)
 {
     if (!app_open(app, mem, setup))
         return app->code;
-    while (app->running)
-        app_step(app, app_busy(app) ? 20 : 500);
+    while (app->running) {
+        /* A slide's frames are 20 ms apart, the pass's own work included. */
+        uint32_t spent = clock_ms() - app->pass;
+        app_step(app, !app_busy(app) ? 500 : !app->animating ? 20 : spent < 20 ? 20 - spent : 0);
+    }
     app_close(app);
     return app->code;
 }
