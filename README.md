@@ -8,10 +8,10 @@ Written in Rust. Licensed under the EUPL 1.2 with additional terms, see [LICENSE
 
 | Area | State |
 |---|---|
-| Linux desktop (x86_64) | Works end to end: scan, browse, details, start a game in Amiberry, quit, come back. End-to-end tests with real Amiberry 8.5.0 and real Kickstart ROMs pass. |
+| Linux desktop (x86_64) | Works end to end: scan, browse, details, start a game in Amiberry, quit, come back. End-to-end tests with real Amiberry 8.5.0 and real Kickstart ROMs pass. Packages (`.deb`, Arch, `.tar.gz`) are built in CI. |
 | Raspberry Pi 4/5 | Kiosk mode (boots into ARL, mounts sticks, hands the display to Amiberry) built and tested with stand-ins; not yet run on a real Pi. |
-| Windows, macOS | Packages and CI workflow written; not yet built. USB-stick detection on these systems is still a stub (device folders work). |
-| THEA1200 | ARL prepares USB sticks that the THEA1200's own menu loads (ADF, multi-disk `.m3u`, WHDLoad, CD). ARL itself can't run on the device: host execution is refused there (see [docs/research/thea1200-route.md](docs/research/thea1200-route.md) section 9). |
+| Windows, macOS | Packages (Windows x64 `.zip`, macOS arm64 `.dmg`) are built and started in CI. USB-stick detection on these systems is still a stub (device folders work), so sticks can't be prepared there yet. |
+| THEA1200 | ARL runs there as an Amiga program in Workbench mode, started from the USB stick; ARL on a Linux PC or Raspberry Pi prepares the stick (Menu › Prepare stick for THEA1200). WHDLoad games start and come back with F10 in Amiberry; the real device is not tested yet: [first-run checklist](docs/thea1200-first-run.md). ADF games are planned through WHDLoad. ARL also prepares sticks for the THEA1200's own menu (ADF, `.m3u`, WHDLoad, CD). |
 | Online sources | Amigaland, archive.org (public-domain collection only), Aminet. |
 | Metadata | Shipped with the app: AmigaVision's titles, Wikidata, Amiberry's WHDLoad database (with Amiberry) and Wikipedia descriptions in English. Fetched online once and stored next to the games on the stick: covers and screenshots (libretro-thumbnails), whdload.de's install notes, descriptions in the user's language and the other info. |
 
