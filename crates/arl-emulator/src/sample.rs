@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use arl_model::{GameId, Machine, VariantId};
 
-use crate::{LaunchMedia, LaunchPlan, SaveFolders};
+use crate::{GameScreen, LaunchMedia, LaunchPlan, SaveFolders};
 
-/// A plan with ROMs and save folders on a stick at `/stick`.
+/// A plan on a kiosk with ROMs and save folders on a stick at `/stick`.
 pub fn plan(machine: Machine, media: LaunchMedia) -> LaunchPlan {
     LaunchPlan {
         game: GameId(1),
@@ -27,5 +27,6 @@ pub fn plan(machine: Machine, media: LaunchMedia) -> LaunchPlan {
         amiga_drawer: None,
         pads: vec!["THEGamepad".to_string()],
         controls: Vec::new(),
+        screen: GameScreen::Kiosk,
     }
 }

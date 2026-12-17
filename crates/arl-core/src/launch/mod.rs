@@ -17,8 +17,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arl_emulator::{
-    ControllerFiles, Emulator, HostConfig, LaunchMedia, LaunchPlan, RunOutcome, SaveFolders,
-    StartFailure, WhdloadFailure, WhdloadState,
+    ControllerFiles, Emulator, GameScreen, HostConfig, LaunchMedia, LaunchPlan, RunOutcome,
+    SaveFolders, StartFailure, WhdloadFailure, WhdloadState,
 };
 use arl_model::{
     Availability, CdFormat, Details, Format, Game, Kickstart, KickstartRom, KickstartVersion,
@@ -415,6 +415,13 @@ impl Launcher {
                 amiga_drawer: self.drawer.clone().filter(|_| !whdload),
                 pads: Vec::new(),
                 controls: Vec::new(),
+                screen: if ctx.environment.platform.capabilities().kiosk {
+                    GameScreen::Kiosk
+                } else if ctx.settings.screen.fullscreen.value().get() {
+                    GameScreen::FullScreen
+                } else {
+                    GameScreen::Window
+                },
             }),
             controllers: ControllerFiles::new(HostConfig::new(amiberry).controllers()),
             details: self.metadata.details(game),

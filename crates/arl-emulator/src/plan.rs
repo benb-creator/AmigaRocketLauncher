@@ -26,6 +26,18 @@ pub struct LaunchPlan {
     pub pads: Vec<String>,
     /// The game's controls from its metadata; its pad mapping is among them.
     pub controls: Vec<ControlLine>,
+    pub screen: GameScreen,
+}
+
+/// How the game shows on the host; on a desktop it follows the launcher's own window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameScreen {
+    /// A desktop window the user can move, resize and make full screen.
+    Window,
+    /// Full screen on a desktop.
+    FullScreen,
+    /// Full screen on a kiosk, where the emulator has the display to itself (KMSDRM).
+    Kiosk,
 }
 
 /// The real paths of the media after extraction.

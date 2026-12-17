@@ -12,4 +12,4 @@ pub use emulator::{
     Emulator, EmulatorError, EmulatorInfo, RunOutcome, StartFailure, WhdloadFailure, WhdloadState,
 };
 pub use fake::FakeEmulator;
-pub use plan::{CommandLine, LaunchMedia, LaunchPlan, SaveFolders};
+pub use plan::{CommandLine, GameScreen, LaunchMedia, LaunchPlan, SaveFolders};

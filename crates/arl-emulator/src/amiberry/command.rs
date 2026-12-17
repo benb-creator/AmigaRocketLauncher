@@ -5,7 +5,7 @@ use std::path::Path;
 
 use arl_model::{AmigaModel, Chipset, Cpu, CpuSpeed, MachineProfile, PortDevice, VideoStandard};
 
-use crate::{LaunchMedia, LaunchPlan};
+use crate::{GameScreen, LaunchMedia, LaunchPlan};
 
 /// Amiberry's arguments for one game start (Builder).
 ///
@@ -198,6 +198,11 @@ impl AmiberryCommand {
             if device == PortDevice::Cd32Pad {
                 command.add_setting(&format!("joyport{port}mode"), "cd32joy");
             }
+        }
+        // Amiberry grabs the keyboard with the mouse unless this is set; on Wayland that grab inhibits
+        // the desktop's shortcuts (Alt+Tab, Alt+F4) and asks the user first.
+        if plan.screen != GameScreen::Kiosk {
+            command.add_setting("amiberry.alt_tab_release", "true");
         }
         for (key, value) in &plan.overrides {
             command.add_setting(key, value);
@@ -641,6 +646,25 @@ mod tests {
         let arguments = arguments(&a500plus);
         assert_eq!(arguments[..2], ["--apply-preset", "a500plus:0:0"]);
         assert!(arguments.contains(&"chipmem_size=1".to_string()));
+    }
+
+    #[test]
+    fn desktop_keeps_its_shortcuts_and_a_kiosk_grabs_the_keyboard() {
+        let mut plan = plan(
+            MachineProfile::A1200.machine(),
+            LaunchMedia::Whdload(PathBuf::from("/g/Game.lha")),
+        );
+        plan.overrides = vec![("amiberry.alt_tab_release".to_string(), "false".to_string())];
+        for screen in [GameScreen::Window, GameScreen::FullScreen] {
+            plan.screen = screen;
+            let arguments = arguments(&plan);
+            let position = |text: &str| arguments.iter().position(|argument| argument == text);
+            let release = position("amiberry.alt_tab_release=true").expect("desktop");
+            // Before the overrides, so the user's own setting wins.
+            assert!(release < position("amiberry.alt_tab_release=false").unwrap());
+        }
+        plan.screen = GameScreen::Kiosk;
+        assert!(!arguments(&plan).contains(&"amiberry.alt_tab_release=true".to_string()));
     }
 
     #[test]
