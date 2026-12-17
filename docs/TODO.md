@@ -62,6 +62,16 @@ Done on 2026-12-17: ARL runs on the user's THEA1200 in Workbench mode ("runs fin
 - The way out must work from the keyboard (user: "Remember that my gamepad does not work. There should also be a keyboard key."). Preferably a single key, the same for every game; if a combination is needed, use Alt+F4. A pad combination may come in addition, never instead. Research how that key can still work when a game takes over the keyboard or hangs: keyboard interrupt or CIA hooks under WHDLoad, an NMI that WHDLoad catches, other WHDLoad options, a keyboard way into the device's HOME menu, and the THEA1200 JIT as a cause of hangs (B06 saw a stall with Amiberry's JIT).
 - Games that start but didn't come back when tested stay on the stick (user decision). Their Details screen says so directly below the [Play] button, with what to do (e.g. the way out that works for them, or that switching off is the only way). The same place shows other start information, such as an error the game had last time.
 
+**RGL's WHDLoad package on the user's stick (listing, 2026-12-17).** `THEA1200/` holds:
+- `version.txt`;
+- `whdboot/` with `WHDLoad`, `AmiQuit`, `boot-data.zip`, `game-data/whdload_db.xml` (XML, older than Amiberry 8.5's JSON), `keymaps/usa1`, and `save-data/` with `Autoboots`, `Debugs`, `Kickstarts/*.RTB` and `Savegames`;
+- `Kickstarts/`, which the device filled from its own memory, unencrypted: kick33180.A500 (1.2), kick34005.A500 (1.3), kick37175.A500 (2.04), kick37350.A600 (2.05), kick39106.A1200 (3.0), kick40060.CD32 + CD32_EXT, kick40063.A600 (3.1), kick40068.A1200 and .A4000 (3.1), most with `.RTB` files; kick33192 has only an `.RTB`.
+
+Consequences:
+- On the device, WHDLoad can use these Kickstarts, which may make more games startable (2.04, 2.05, 3.0, CD32). Their licence covers the device; use them there, never copy them to the PC (`decisions.md`).
+- Check whether ARL should use RGL's `WHDLoad` and its `whdload_db.xml` (per-game options, quit keys) on the device.
+- Check what `AmiQuit` does on the device, for the way-out research.
+
 ## 4. THEA1200: ADF games through WHDLoad
 
 See `docs/design/thea1200-frontend.md` and `docs/research/thea1200-route-b.md`.
