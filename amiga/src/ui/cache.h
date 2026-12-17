@@ -8,8 +8,9 @@
 #include "base/listener.h"
 #include "logic/catalog.h"
 
-/* Tiles held: 64 at most; fewer than 28 is not enough memory (1.5). */
-enum { CACHE_MOST = 64, CACHE_LEAST = 28, CACHE_WANTED = 64 };
+/* Tiles held: 64 at most; fewer than 28 is not enough memory (1.5). Up to CACHE_RUN slots that
+   follow one another in the pack and in the wanted list come in one read. */
+enum { CACHE_MOST = 64, CACHE_LEAST = 28, CACHE_WANTED = 64, CACHE_RUN = 3 };
 
 /* The listeners' what: a slot was read, or could not be (index: the slot); the stick can't be read
    any more (its catalog is gone). */
@@ -39,11 +40,12 @@ typedef struct {
     uint32_t slots;
     CachedTile tiles[CACHE_MOST];
     uint32_t count; /* tiles that have memory */
+    uint16_t *run;  /* CACHE_RUN tiles read at once, when the budget had room for it; else NULL */
     uint32_t wanted[CACHE_WANTED];
     uint32_t wanted_count, stamp;
     bool unreadable;
-    /* For log.txt: reads and their milliseconds, the longest. */
-    uint32_t reads, read_ms, read_most;
+    /* For log.txt: tiles read, the reads of the file that brought them, their milliseconds, the longest. */
+    uint32_t reads, requests, read_ms, read_most;
 } PictureCache;
 
 /* The tiles of catalog in folder (ARL/catalog); without tiles.dat every picture fails. Holds none

@@ -161,7 +161,8 @@ void test_grid_reads_rows_shown_first(void)
     CHECK(!grid_complete(&grid, &sample.library, &cache));
     while (cache_busy(&cache))
         cache_step(&cache, 3);
-    CHECK(grid_complete(&grid, &sample.library, &cache) && cache.reads == 4);
+    /* Agony, Cannon Fodder, Hard Drivin' and Zool have the slots 0, 1, 2, 4: 0 to 2 in one read. */
+    CHECK(grid_complete(&grid, &sample.library, &cache) && cache.reads == 4 && cache.requests == 2);
     cache_close(&cache);
     sample_close(&sample);
 }
@@ -303,5 +304,36 @@ void test_location_line_path_and_back(void)
     library_back(library);
     location_set(&line, ui, library);
     CHECK(line.count == 2 && line.parts[1].bounds.x + line.parts[1].bounds.w <= 1216 - 32);
+    sample_close(&sample);
+}
+
+void test_cache_reads_slots_that_follow_in_one_read(void)
+{
+    Sample sample;
+    sample_open(&sample, "cache-run");
+    char folder[450];
+    snprintf(folder, sizeof folder, "%s/catalog", sample.folder);
+    PictureCache cache;
+    uint32_t bytes = sample.catalog.tile_width * sample.catalog.tile_height * 2u;
+    cache_open(&cache, &mem, &sample.catalog, folder);
+    CHECK(cache_take_back(&cache, bytes * (CACHE_MOST + CACHE_RUN)) == CACHE_OK && cache.run != NULL);
+    uint32_t slots[] = {5, 6, 7, 8, 2, 9};
+    cache_want(&cache, slots, 6);
+    /* 5 to 7 at once, then 8 alone (2 does not follow it), 2 alone, 9 alone. */
+    CHECK(cache_step(&cache, 3) == 3 && cache.requests == 1);
+    CHECK(cache_step(&cache, 3) == 3 && cache.requests == 4);
+    /* Each in its own tile: slot s has key s + 1. */
+    for (uint32_t i = 0; i < 6; i++) {
+        const uint16_t *tile = cache_tile(&cache, slots[i]);
+        CHECK(tile && tile[0] == (slots[i] + 1) * 256 && tile[1] == (slots[i] + 1) * 256 + 1);
+    }
+    CHECK(!cache_busy(&cache));
+    /* Without room for the run, one read per tile. */
+    cache_close(&cache);
+    cache_open(&cache, &mem, &sample.catalog, folder);
+    CHECK(cache_take_back(&cache, bytes * CACHE_LEAST) == CACHE_OK && cache.run == NULL);
+    cache_want(&cache, slots, 3);
+    CHECK(cache_step(&cache, 3) == 3 && cache.requests == 3);
+    cache_close(&cache);
     sample_close(&sample);
 }

@@ -35,8 +35,12 @@ static void library_screen_check_tiles(LibraryScreen *page)
     App *app = page->app;
     if (page->started)
         app_add_time(app, TIME_TILES, clock_ms() - page->opened);
-    else
-        log_add(&app->log, "library: tiles shown");
+    else {
+        const PictureCache *cache = page->cache;
+        log_add(&app->log, "library: tiles shown; %lu read in %lu reads of %lu ms, the longest %lu ms",
+            (unsigned long)cache->reads, (unsigned long)cache->requests, (unsigned long)cache->read_ms,
+            (unsigned long)cache->read_most);
+    }
     page->opened = 0;
     page->started = true;
 }

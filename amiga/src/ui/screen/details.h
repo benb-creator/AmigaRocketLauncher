@@ -37,9 +37,7 @@ void cover_draw(Ui *ui, const uint16_t *cover, const char *title, int x, int y);
 /* Reads description and cover, lays the page out; the focus on Play, or on Favourite when the
    game can't start. The failure line tells the game's last start here. */
 void details_show(DetailsScreen *details, struct App *app, uint32_t game);
-/* Before a game: the cover goes (3.3 step 5). */
-void details_give_back(DetailsScreen *details, Mem *mem);
-/* After a game: the cover again, the start's result, the focus on Play (3.3 step 7). */
+/* After a game: the start's result, the focus on Play (3.3 step 7); the cover stayed. */
 void details_take_back(DetailsScreen *details, struct App *app);
 /* What a start that did not happen or failed gives, for the failure line: WHDLoad's code and the
    AmigaDOS error its message named (0 for none). */

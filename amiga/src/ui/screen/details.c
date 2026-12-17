@@ -425,12 +425,6 @@ void details_show(DetailsScreen *details, App *app, uint32_t game)
         last.result > STATE_NO_SLAVE ? last.result : 0, last.error);
 }
 
-void details_give_back(DetailsScreen *details, Mem *mem)
-{
-    mem_free(mem, details->cover);
-    details->cover = NULL;
-}
-
 void details_take_back(DetailsScreen *details, App *app)
 {
     details_read_cover(details, app);

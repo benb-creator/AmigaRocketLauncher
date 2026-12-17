@@ -33,6 +33,8 @@ CacheError cache_take_back(PictureCache *cache, uint32_t budget)
         cache_give_back(cache);
         return CACHE_NO_MEMORY;
     }
+    if (cache->count + CACHE_RUN <= fit)
+        cache->run = mem_alloc(cache->mem, CACHE_RUN * bytes);
     return CACHE_OK;
 }
 
@@ -41,6 +43,8 @@ void cache_give_back(PictureCache *cache)
     for (uint32_t t = 0; t < cache->count; t++)
         mem_free(cache->mem, cache->tiles[t].pixels);
     cache->count = 0;
+    mem_free(cache->mem, cache->run);
+    cache->run = NULL;
 }
 
 void cache_close(PictureCache *cache)
@@ -113,24 +117,38 @@ uint32_t cache_step(PictureCache *cache, uint32_t most)
     uint32_t bytes = (uint32_t)cache->width * cache->height * 2, read = 0, at;
     int victim;
     while (read < most && (victim = cache_next(cache, &at)) >= 0) {
-        CachedTile *tile = &cache->tiles[victim];
-        uint32_t slot = cache->wanted[at], start = clock_ms();
-        bool ok = slot < cache->slots && file_read(&cache->file, slot * bytes, tile->pixels, bytes);
+        /* Slots that follow in the pack as in the wanted list (a row of games in title order) come
+           in one read: one request to the stick instead of one per tile. */
+        uint32_t slot = cache->wanted[at], run = 1, start = clock_ms();
+        while (cache->run && run < CACHE_RUN && read + run < most && at + run < cache->wanted_count
+            && cache->wanted[at + run] == slot + run && slot + run < cache->slots && cache_find(cache, slot + run) < 0)
+            run++;
+        bool ok = slot < cache->slots
+            && file_read(&cache->file, slot * bytes, run > 1 ? cache->run : cache->tiles[victim].pixels, run * bytes);
         uint32_t took = clock_ms() - start;
-        cache->reads++;
+        cache->requests++;
         cache->read_ms += took;
         cache->read_most = took > cache->read_most ? took : cache->read_most;
+        for (uint32_t i = 0; i < run; i++) {
+            /* The next tile to read into is the next of the run: those before are held now. */
+            if (i > 0 && (victim = cache_next(cache, &at)) < 0)
+                break;
+            CachedTile *tile = &cache->tiles[victim];
+            if (run > 1 && ok)
+                memcpy(tile->pixels, cache->run + i * (bytes / 2), bytes);
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-        /* The pack holds big-endian pixels. */
-        for (uint32_t i = 0; ok && i < bytes / 2; i++)
-            tile->pixels[i] = (uint16_t)(tile->pixels[i] >> 8 | tile->pixels[i] << 8);
+            /* The pack holds big-endian pixels. */
+            for (uint32_t p = 0; ok && p < bytes / 2; p++)
+                tile->pixels[p] = (uint16_t)(tile->pixels[p] >> 8 | tile->pixels[p] << 8);
 #endif
-        tile->slot = slot;
-        tile->rank = (uint8_t)at;
-        tile->wanted = cache->stamp;
-        tile->failed = !ok;
-        read++;
-        listeners_call(&cache->listeners, CACHE_LOADED, slot);
+            tile->slot = slot + i;
+            tile->rank = (uint8_t)at;
+            tile->wanted = cache->stamp;
+            tile->failed = !ok;
+            cache->reads++;
+            read++;
+            listeners_call(&cache->listeners, CACHE_LOADED, slot + i);
+        }
         /* A read that fails in a pack of the right size: the stick may be gone. */
         if (!ok && slot < cache->slots && !cache->unreadable && !file_exists(cache->header)) {
             cache->unreadable = true;

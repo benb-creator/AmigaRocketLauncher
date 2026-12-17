@@ -119,30 +119,15 @@ static CacheError app_take_tiles(App *app)
     return error;
 }
 
-/* Opens fonts and screen, at start and after a game (3.3 step 7, 5.5); false when it can't, with
-   the user told and app->code set. */
+/* Opens the screen and takes the tiles, at start and after a game (3.3 step 7, 5.5); false when it
+   can't, with the user told and app->code set. The fonts stay open across games. */
 static bool app_take_back(App *app)
 {
     uint32_t before = app->mem->used;
-    char path[256];
-    FontError fonts = file_join(path, sizeof path, app->setup.folder, "ui") ? fonts_open(&app->fonts, app->mem, path)
-                                                                            : FONT_MISSING;
-    if (fonts != FONT_OK) {
-        log_add(&app->log, "fonts: %s", fonts == FONT_NO_MEMORY ? "not enough memory" : "missing or damaged in ui/");
-        log_save(&app->log, app->state_folder);
-        if (fonts == FONT_NO_MEMORY)
-            app->setup.alert("Not enough memory", "ARL needs 4 MB of free memory.", "Quit to Workbench");
-        else
-            app->setup.alert("No game list on this stick", "Prepare the stick with ARL on a PC or Raspberry Pi.",
-                "Quit to Workbench");
-        app->code = 20;
-        return false;
-    }
     /* After a game the screen comes back as before, without measuring the ways of copying again. */
     DisplayError display = app->display.kind ? display_reopen(&app->display, app->mem, app->setup.displays, &app->log)
                                              : display_open(&app->display, app->mem, app->setup.displays, &app->log);
     if (display != DISPLAY_OK) {
-        fonts_close(&app->fonts);
         log_save(&app->log, app->state_folder);
         if (display == DISPLAY_NO_MEMORY)
             app->setup.alert("Not enough memory", "ARL needs 4 MB of free memory.", "Quit to Workbench");
@@ -161,15 +146,14 @@ static bool app_take_back(App *app)
     return true;
 }
 
-/* Gives back what app_take_back took, and the pictures: before a game (3.3 step 5) and at the end. */
+/* Gives back what app_take_back took: before a game (3.3 step 5) and at the end. Fonts and Details'
+   cover stay: reading them from the stick again made the way back slow (thea1200-frontend.md A). */
 static void app_give_back(App *app)
 {
-    details_give_back(&app->details, app->mem);
     if (app->cache_open)
         cache_give_back(&app->cache);
     app->setup.input->kind->attach(app->setup.input, NULL);
     display_close(&app->display);
-    fonts_close(&app->fonts);
 }
 
 /* What the launcher says (thea1200-frontend.md A, B06): the launch screen, then everything given
@@ -195,10 +179,12 @@ static void app_heard(void *observer, int what, uint32_t game)
         app_give_back(app);
         return;
     }
+    uint32_t start = clock_ms();
     if (!app_take_back(app)) {
         app_quit(app, app->code);
         return;
     }
+    uint32_t screen = clock_ms() - start;
     app_pop(app);
     input_reset(&app->input);
     details_take_back(&app->details, app);
@@ -206,8 +192,9 @@ static void app_heard(void *observer, int what, uint32_t game)
     Hint hints[HINTS];
     hints_set(&app->hints, &app->ui, hints, top->kind->hints(top, hints));
     app_redraw(app);
-    log_add(&app->log, "Details complete %lu ms after WHDLoad returned",
-        (unsigned long)(clock_ms() - app->launcher.returned));
+    log_add(&app->log, "Details complete %lu ms after WHDLoad returned: screen and tiles' memory %lu ms, page %lu ms",
+        (unsigned long)(clock_ms() - app->launcher.returned), (unsigned long)screen,
+        (unsigned long)(clock_ms() - start - screen));
     log_save(&app->log, app->state_folder);
 }
 
@@ -336,8 +323,23 @@ bool app_open(App *app, Mem *mem, const AppSetup *setup)
     if (!file_join(app->state_folder, sizeof app->state_folder, setup->folder, "state"))
         return false;
     log_keep_previous(app->state_folder);
-    if (!app_take_back(app))
+    char path[256];
+    FontError fonts = file_join(path, sizeof path, setup->folder, "ui") ? fonts_open(&app->fonts, mem, path)
+                                                                        : FONT_MISSING;
+    if (fonts != FONT_OK) {
+        log_add(&app->log, "fonts: %s", fonts == FONT_NO_MEMORY ? "not enough memory" : "missing or damaged in ui/");
+        log_save(&app->log, app->state_folder);
+        if (fonts == FONT_NO_MEMORY)
+            setup->alert("Not enough memory", "ARL needs 4 MB of free memory.", "Quit to Workbench");
+        else
+            setup->alert("No game list on this stick", "Prepare the stick with ARL on a PC or Raspberry Pi.",
+                "Quit to Workbench");
         return false;
+    }
+    if (!app_take_back(app)) {
+        fonts_close(&app->fonts);
+        return false;
+    }
     app->ui = (Ui){&app->canvas, &app->fonts, DEVICE_KEYBOARD};
     app->hints.pointed = -1;
     input_init(&app->input, setup->input);
@@ -455,13 +457,15 @@ void app_close(App *app)
     }
     const PictureCache *cache = &app->cache;
     const Grid *grid = &app->library_screen.grid;
-    uint32_t tenths = cache->reads ? cache->read_ms * 10 / cache->reads : 0;
-    log_add(&app->log, "tiles: %lu read, %lu.%lu ms on average, %lu ms at most; slides: %lu, %lu frames, %lu cut",
-        (unsigned long)cache->reads, (unsigned long)(tenths / 10), (unsigned long)(tenths % 10),
-        (unsigned long)cache->read_most, (unsigned long)grid->slides, (unsigned long)grid->frames,
-        (unsigned long)grid->cuts);
+    uint32_t tenths = cache->requests ? cache->read_ms * 10 / cache->requests : 0;
+    log_add(&app->log,
+        "tiles: %lu read in %lu reads, %lu.%lu ms a read on average, %lu ms at most; slides: %lu, %lu frames, %lu cut",
+        (unsigned long)cache->reads, (unsigned long)cache->requests, (unsigned long)(tenths / 10),
+        (unsigned long)(tenths % 10), (unsigned long)cache->read_most, (unsigned long)grid->slides,
+        (unsigned long)grid->frames, (unsigned long)grid->cuts);
     app_close_catalog(app);
     app_give_back(app);
+    fonts_close(&app->fonts);
     log_save(&app->log, app->state_folder);
 }
 
