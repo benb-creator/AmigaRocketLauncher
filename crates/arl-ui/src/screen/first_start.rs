@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use arl_core::{App, Job, JobKind, JobState};
 use arl_media::text::Fit;
-use arl_model::{RomRole, SourceId, SourceKind, SourceState};
+use arl_model::{RomRole, Source, SourceId, SourceKind, SourceState};
 use arl_observable::{List, Subscriptions};
 
 use super::library::{Captions, LibraryScreen};
@@ -46,6 +46,9 @@ pub struct FirstStart {
     progress: NodeId,
     /// A desktop's: the progress block of the first scan that runs, below the status line.
     block: Option<(Rc<Job>, ProgressBlock)>,
+    /// A desktop's: "Look for games on <stick>" for each plugged-in stick the user has not chosen,
+    /// below the block (`ux.md` 2.10).
+    offers: Vec<(Rc<Source>, Button)>,
     words: JobWords,
     /// A desktop's: game folders, and the ROM folder ("Change …" once ROMs are found).
     choose_games: Button,
@@ -71,6 +74,8 @@ pub struct FirstStart {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Item {
     GameFolders,
+    /// "Look for games on <stick>" of the stick at this place among the offered ones.
+    UseStick(usize),
     RomFolder,
     GetRoms,
     Online,
@@ -312,8 +317,9 @@ impl FirstStart {
             true => Item::GameFolders,
             false => Item::Start,
         };
-        // The scans that start and end.
+        // The scans that start and end, the sticks offered.
         subscriptions.add(changed.on(app.jobs().running().changed()));
+        subscriptions.add(changed.on(app.sources().offered().changed()));
         let mut first = FirstStart {
             words: JobWords::new(&app, texts.language()),
             app,
@@ -329,6 +335,7 @@ impl FirstStart {
             track,
             progress,
             block: None,
+            offers: Vec::new(),
             choose_games,
             choose_roms,
             get_roms,
@@ -541,6 +548,7 @@ impl FirstStart {
         let first = (scans.iter())
             .find(|job| job.state() == JobState::Running)
             .or(scans.first());
+        self.show_offers(ui);
         match first {
             Some(job) => {
                 if self
@@ -555,15 +563,42 @@ impl FirstStart {
                         ProgressBlock::new(ui, self.root, width, true, &self.texts, &frames);
                     self.block = Some((job.clone(), block));
                 }
-                self.games.room = ProgressBlock::height(true) + 12.0;
+                self.games.room = ProgressBlock::height(true) + 12.0 + self.offers_height();
                 self.show_progress(ui, 0, 0);
             }
             None => {
                 self.drop_block(ui);
-                self.games.room = 0.0;
+                self.games.room = self.offers_height();
                 self.show_progress(ui, done, total);
             }
         }
+    }
+
+    /// A button "Look for games on <stick>" for each stick offered now, made again when they
+    /// changed.
+    fn show_offers(&mut self, ui: &mut Ui) {
+        let offered = self.app.sources().offered().snapshot();
+        let same = offered.len() == self.offers.len()
+            && offered
+                .iter()
+                .zip(&self.offers)
+                .all(|(a, (b, _))| Rc::ptr_eq(a, b));
+        if same {
+            return;
+        }
+        for (_, button) in self.offers.drain(..) {
+            ui.scene().remove(button.root());
+        }
+        for stick in offered {
+            let words = self.texts.fill(Word::LookForGames, &[&stick.name()]);
+            let button = Button::new(ui, self.root, &words, Look::FLAT);
+            self.offers.push((stick, button));
+        }
+    }
+
+    /// The room the offers take in the games card.
+    fn offers_height(&self) -> f32 {
+        self.offers.len() as f32 * (Button::HEIGHT + 8.0)
     }
 
     fn drop_block(&mut self, ui: &mut Ui) {
@@ -695,9 +730,14 @@ impl FirstStart {
         set_position(scene, self.choose_games.root(), left, top);
         let top = self.online.middle(scene, Switch::HEIGHT);
         set_position(scene, self.switch.root(), right - self.switch.width(), top);
+        let (room_x, mut room_y) = self.games.room_at(scene);
         if let Some((_, block)) = &self.block {
-            let (x, y) = self.games.room_at(scene);
-            set_position(scene, block.root(), x, y);
+            set_position(scene, block.root(), room_x, room_y);
+            room_y += ProgressBlock::height(true) + 12.0;
+        }
+        for (_, button) in &self.offers {
+            set_position(scene, button.root(), room_x, room_y);
+            room_y += Button::HEIGHT + 8.0;
         }
         let games = scene.get(self.games.plate).map_or(0.0, |plate| plate.y);
         let bar = games + self.games.height() - Self::BAR_Y;
@@ -714,20 +754,25 @@ impl FirstStart {
 
     /// The items that can have the focus, top to bottom.
     fn items(&self) -> Vec<Item> {
-        [
-            (Item::GameFolders, self.desktop),
-            (Item::RomFolder, self.desktop),
-            (Item::GetRoms, self.roms_missing),
-            (Item::Online, true),
-            (Item::Start, true),
-        ]
-        .into_iter()
-        .filter_map(|(item, shown)| shown.then_some(item))
-        .collect()
+        let offers = (0..self.offers.len()).map(|at| (Item::UseStick(at), true));
+        [(Item::GameFolders, self.desktop)]
+            .into_iter()
+            .chain(offers)
+            .chain([
+                (Item::RomFolder, self.desktop),
+                (Item::GetRoms, self.roms_missing),
+                (Item::Online, true),
+                (Item::Start, true),
+            ])
+            .filter_map(|(item, shown)| shown.then_some(item))
+            .collect()
     }
 
     fn set_focus(&mut self, ui: &mut Ui, item: Item) {
         self.choose_games.set_focus(ui, item == Item::GameFolders);
+        for (at, (_, button)) in self.offers.iter_mut().enumerate() {
+            button.set_focus(ui, item == Item::UseStick(at));
+        }
         self.choose_roms.set_focus(ui, item == Item::RomFolder);
         self.get_roms.set_focus(ui, item == Item::GetRoms);
         self.switch.set_focus(ui, item == Item::Online);
@@ -745,6 +790,9 @@ impl FirstStart {
             && y < switch.y + switch.height;
         self.items().into_iter().find(|item| match item {
             Item::GameFolders => self.choose_games.contains(scene, (x, y)),
+            Item::UseStick(at) => {
+                (self.offers.get(*at)).is_some_and(|(_, button)| button.contains(scene, (x, y)))
+            }
             Item::RomFolder => self.choose_roms.contains(scene, (x, y)),
             Item::GetRoms => self.get_roms.contains(scene, (x, y)),
             Item::Online => on_switch,
@@ -768,6 +816,14 @@ impl FirstStart {
                     .cloned();
                 let title = self.texts.get(Word::WhereGames);
                 self.picker.ask(ui, title, start.as_deref(), true);
+                Transition::Stay
+            }
+            Item::UseStick(at) => {
+                // It becomes a game source and its scan starts; the button goes with the offer.
+                if let Some((stick, button)) = self.offers.get(at) {
+                    button.press(ui);
+                    self.app.sources().use_stick(stick);
+                }
                 Transition::Stay
             }
             Item::RomFolder => {
@@ -851,6 +907,9 @@ impl Screen for FirstStart {
             &mut self.get_roms,
             &mut self.start,
         ] {
+            button.update(ui);
+        }
+        for (_, button) in &mut self.offers {
             button.update(ui);
         }
         self.switch.update(ui);
@@ -1151,6 +1210,29 @@ mod tests {
         assert!(!first.items().contains(&Item::GetRoms));
         assert_eq!(first.choose_roms.text(), "Change …");
         assert_eq!(first.note.text(), "", "no warning with ROMs");
+    }
+
+    #[test]
+    fn plugged_in_sticks_not_used_are_offered_on_the_games_card() {
+        let mut bench = Bench::new("first-start-offers");
+        let app = bench.app();
+        let mut first = FirstStart::new(&mut bench.ui);
+        first.enter(&mut bench.ui);
+        let id = SourceId::Stick(StickId([9; 16]));
+        let photo = Source::new(id, SourceKind::Stick, "PHOTO".into(), None, None);
+        app.sources().offered().push(photo.clone());
+        settle(&mut bench, &mut first);
+        assert!(first.items().contains(&Item::UseStick(0)));
+        assert_eq!(first.offers[0].1.text(), "Look for games on PHOTO");
+        for _ in 0..2 {
+            bench.ui.settle();
+            bench.pass(&mut first);
+        }
+        assert_eq!(bench.ui.scene().overlapping_texts(), []);
+        // Taken up elsewhere (Settings, the toast), the row goes.
+        app.sources().offered().remove(&photo);
+        bench.pass(&mut first);
+        assert!(!first.items().contains(&Item::UseStick(0)));
     }
 
     /// A scan that reads until it is cancelled.
