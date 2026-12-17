@@ -215,7 +215,7 @@ Which WHDLoad: `ARL/WHDLoad` (the copy ARL on the PC fetched from whdload.de), e
 
 ### 3.5 Games that cannot start
 
-A game without a launch record is in every list like the others, with the `play-off` badge. Details shows, in place of Play, the disabled button "Can't start on THEA1200" and under it the reason from the catalog. ARL on the PC writes the reason as one sentence, such as:
+From catalog 2.1 such games are not in the catalog at all (user, 2026-12-17); the PC's summary lists them with their reasons. What follows holds for 2.0 catalogs. A game without a launch record is in every list like the others, with the `play-off` badge. Details shows, in place of Play, the disabled button "Can't start on THEA1200" and under it the reason from the catalog. ARL on the PC writes the reason as one sentence, such as:
 
 | Case | Reason |
 |---|---|
@@ -268,8 +268,13 @@ ARL/devs/Kickstarts/  Kickstart files for WHDLoad that THEA1200/Kickstarts/ does
 ARL/ui/               fonts, icons, shapes
 ARL/catalog/          the catalog
 ARL/state/            state.dat, log.txt; written on the THEA1200
-Games/ Programs/ Demos/   one WHDLoad drawer per launch record, by letter as before
+ARL/saves/            saves of games started from their archive (WHDLoad SavePath)
+Games/ Programs/ Demos/   the games in the THEA1200 Carousel's formats, by letter or genre
 ```
+
+**One stick for both** (user, 2026-12-17). A prepared stick works for ARL in Workbench mode and for the THEA1200 Carousel, by default. Each game is on it once, in the Carousel's format, below `Games/`, `Programs/` and `Demos/` by letter or genre (split into ranges such as `AA-AL` above 200 games): a WHDLoad game as its `.lha`, a floppy game as `.adf`, several disks as `<Title>.m3u` with the disks in `<Title>/`, a CD as `.iso` or a cue sheet with its tracks in `<Title>/`, a hard file as `.hdf` or `.vhd`. ARL's catalog points at the same files: a WHDLoad game starts from its `.lha`, unpacked to `RAM:` at Play (method 2, `stick-catalog.md` 5). Games already on the stick stay where they are. A WHDLoad drawer already on the stick (the user's own) is started where it is (method 1). ARL's own files stay under `ARL/`. ADF, CD and hard-file games are on the stick for the Carousel only, until ARL can start them (R08, R09).
+
+The targets "ARL on the THEA1200 only" (the startable games alone, in the same layout) and "THEA1200 Carousel only" (no `ARL/`, no catalog) stay. Sticks prepared before 2.1 had a drawer unpacked from each archive (`Games/A/Agony/`). A new preparation writes the archive beside it and no longer uses the drawer; it never deletes such drawers, as saves made on the THEA1200 are in them. The summary names them with their size.
 
 `ARL/start`:
 
