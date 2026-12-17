@@ -1,0 +1,49 @@
+# TODO
+
+The project is paused (2026-12-17). Open work, most important first. Nothing here is started until the user says so.
+
+## 1. Command line: prepare a THEA1200 stick (top priority)
+
+A command the user can run in a terminal, e.g. `arl prepare-stick [--stick <mount point>]`:
+
+- With `--stick <mount point>` (the stick's root): prepare everything for ARL on the THEA1200 at once, the same as the UI's "Prepare stick for THEA1200 › ARL on the THEA1200", with progress and the result printed.
+- Without it: a small terminal app lists the USB sticks it detects and lets the user pick one, then prepares it.
+- No stick found: say so, tell the user to plug in a stick or to give `--stick <mount point>`, and quit.
+- It uses the library, game folders and ROM folder the user chose in ARL's settings.
+
+## 2. Preparing a stick for the THEA1200 must be easy to find in the UI
+
+The user could not find how to prepare a stick. "Prepare stick for THEA1200…" shows in the Menu only after the stick was picked as a game source. On a desktop, the only way to pick it is a short-lived toast ("<stick> is left untouched · Look for games on <stick>"), which works with the mouse only (`crates/arl-ui/src/screen/panels/menu.rs`, the `Word::PrepareStick` row).
+
+Fix:
+
+- Show "Prepare stick for THEA1200…" in the Menu whenever a writable USB stick is plugged in, picked or not. Choosing the stick in that flow is the user's explicit selection (`decisions.md`: use only what the user selected), and it must not make the stick a game source.
+- With no stick plugged in, show the row anyway with "Plug in a USB stick to prepare it for the THEA1200".
+- List plugged-in sticks that were not picked under Settings › Game folders, with "Look for games on <stick>", so the offer does not vanish with the toast and works with keyboard and pad.
+- Update `ux.md` and `docs/thea1200-first-run.md` (section 1, step 1).
+
+## 3. THEA1200: first run on the real device
+
+The user runs `docs/thea1200-first-run.md` and sends `ARL/state/log.txt` and `log-previous.txt`. Then fix what the device shows: RGL's RTG driver, the pad through lowlevel.library, free memory, WHDLoad with the device's JIT, and tile reads from the stick.
+
+## 4. THEA1200: ADF games through WHDLoad
+
+See `docs/design/thea1200-frontend.md` and `docs/research/thea1200-route-b.md`.
+
+- R08: build WHDLoad installs from the user's disk images. Fetch the official weekly WHDLoad bulk archive from archive.whdload.de (the user approved this); check on the PC in Amiberry whether a game returns to ARL, which fills the "returns" field.
+- B12 + R09: the generic kickemu slave, which boots an ADF as `Disk.1`.
+- Optional research: a quit key for games that take over the keyboard under the generic slave (about 15–20 % of ADF games).
+
+## 5. Questions waiting for the user
+
+- Downloads into a game folder named "Amiga" land in `Amiga/Amiga/<Title (Year)>/`. Should they go into the chosen folder directly?
+- Should a game's save games be deleted together with the game?
+- Should we spend effort on the quit-key research above?
+
+## 6. Later
+
+- T56/T57: USB-stick detection on Windows and macOS. Until then, sticks can only be prepared on Linux.
+- T63: LaunchBox, TheGamesDB and OpenRetro data once their owners give permission. An email draft for OpenRetro is in `docs/research/api-registration.md` §12.3.
+- T62: online clients for Dream17 and itch.io.
+- Navigation leftovers: the tab bar's slide animation, a count on every row of the "Browse by" list, and the Help page's mouse line.
+- THEA1200 leftovers: `arl bench` still overwrites `log.txt`; slide frames over 40 ms fall back to cuts; a key without a role does not hide the pointer.
