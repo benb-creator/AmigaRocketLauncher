@@ -76,10 +76,13 @@ impl Answers for io::StdinLock<'_> {
             };
             let time = time.as_millis().min(i32::MAX as u128) as libc::c_int;
             // SAFETY: poll reads and writes the one struct it is given.
-            return unsafe { libc::poll(&mut input, 1, time) } != 0;
+            unsafe { libc::poll(&mut input, 1, time) != 0 }
         }
         #[cfg(not(unix))]
-        true
+        {
+            let _ = time;
+            true
+        }
     }
 
     fn discard(&mut self) {
