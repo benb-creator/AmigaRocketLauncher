@@ -139,17 +139,16 @@ fn sample(folder: &Path) -> StickCatalog {
         },
         CatalogGame {
             launches: vec![CatalogLaunch {
-                made_from: MadeFrom::GenericSlave,
-                disks: 1,
                 kickstart: "kick40068.A1200".into(),
                 kickstart_size: 524_288,
-                ..install("Demos/Lodz Demo", "ARLBoot.slave")
+                archive: "Demos/Lodz Demo.lha".into(),
+                unpacked: 1 << 20,
+                saves: "ARL/saves".into(),
+                ..install("LodzDemo", "LodzDemo.slave")
             }],
             ambient: 0xF81F,
             recent: 2,
             kind: Kind::Demo,
-            media: Some(CatalogMedia::Floppies),
-            disks: 1,
             chipset: Some(Chipset::Aga),
             model: Some(AmigaModel::A1200),
             ..game(105, "Lodz Demo", b'L')
@@ -329,12 +328,12 @@ fn records_hold_the_ranges_of_the_specification() {
     let file = |name: &str| fs::read(folder.0.join(name)).unwrap();
     let header = file("catalog.hdr");
     assert_eq!(header.len(), 64);
-    assert_eq!((word(&header, 4), word(&header, 6)), (2, 0));
+    assert_eq!((word(&header, 4), word(&header, 6)), (2, 1));
     // Games, launch records, trees, categories.
     let counts: Vec<u32> = (12..28).step_by(4).map(|at| long(&header, at)).collect();
     assert_eq!(counts, [6, 7, 8, catalog.categories.len() as u32]);
     let sizes: Vec<u16> = (48..64).step_by(2).map(|at| word(&header, at)).collect();
-    assert_eq!(sizes, [64, 36, 24, 36, 4, 5, 6, 8]);
+    assert_eq!(sizes, [64, 48, 24, 36, 4, 5, 6, 8]);
 
     let strings = file("strings.dat");
     let string = |offset: u32| {
@@ -353,10 +352,20 @@ fn records_hold_the_ranges_of_the_specification() {
     // Cannon Fodder's two records follow Börje's Quest's two.
     assert_eq!((long(record(2), 16), record(2)[48]), (3, 2));
     let launches = file("launch.dat");
-    assert_eq!(&launches[3 * 36..][..4], &[1, 0, 0, 1]);
-    assert_eq!(&launches[4 * 36..][..4], &[1, 1, 2, 1]);
+    let launch = |index: usize| &launches[index * 48..][..48];
+    assert_eq!(&launch(3)[..4], &[1, 0, 0, 1]);
+    assert_eq!(&launch(4)[..4], &[1, 1, 2, 1]);
+    assert_eq!((long(launch(4), 36), long(launch(4), 40)), (0, 0));
+    // Lodz Demo starts from its archive (method 2), with the drawer in the archive.
+    assert_eq!(&launch(5)[..4], &[2, 0, 0, 1]);
+    assert_eq!(string(long(launch(5), 36)), b"Demos/Lodz Demo.lha");
+    assert_eq!(string(long(launch(5), 4)), b"LodzDemo");
+    assert_eq!(
+        (long(launch(5), 40), string(long(launch(5), 44))),
+        (1 << 20, b"ARL/saves".to_vec())
+    );
     // Börje's Quest's generic slave is not tested; Zool takes over the keyboard.
-    assert_eq!((launches[2 * 36 + 3], launches[6 * 36 + 3]), (0, 2));
+    assert_eq!((launch(2)[3], launch(6)[3]), (0, 2));
     let texts = file("texts.dat");
     let description = &texts[long(record(0), 20) as usize..][..usize::from(word(record(0), 36))];
     assert_eq!(
@@ -454,7 +463,32 @@ fn strings_in_latin1() {
     assert_eq!(latin1("one\ntwo", true), b"one\ntwo");
 }
 
-/// A reader of 2.0 reads a catalog of 2.1: longer records, a longer header, another file, and
+/// A catalog of 2.0, as sticks prepared before 2.1 have it: launch records of 36 bytes.
+#[test]
+fn reads_2_0() {
+    let folder = Folder::new("two-zero");
+    let catalog = sample(&folder.0);
+    catalog.write(&folder.0).unwrap();
+    let path = |name: &str| folder.0.join(name);
+    let launches: Vec<u8> = (fs::read(path("launch.dat")).unwrap().chunks_exact(48))
+        .flat_map(|record| record[..36].to_vec())
+        .collect();
+    fs::write(path("launch.dat"), launches).unwrap();
+    let mut header = fs::read(path("catalog.hdr")).unwrap();
+    header[6..8].copy_from_slice(&0u16.to_be_bytes());
+    header[50..52].copy_from_slice(&36u16.to_be_bytes());
+    fs::write(path("catalog.hdr"), header).unwrap();
+    let read = StickCatalog::read(&folder.0).unwrap();
+    assert_eq!(read.games[0].launches, catalog.games[0].launches);
+    assert_eq!(read.games[2].launches, catalog.games[2].launches);
+    let lodz = &read.games[4].launches[0];
+    assert_eq!(
+        (lodz.drawer.as_str(), lodz.archive.as_str()),
+        ("LodzDemo", "")
+    );
+}
+
+/// A reader of 2.1 reads a catalog of 2.2: longer records, a longer header, another file, and
 /// codes it does not know.
 #[test]
 fn reads_a_later_minor_version() {
@@ -476,7 +510,7 @@ fn reads_a_later_minor_version() {
         fs::write(path(name), records).unwrap();
         header[at..at + 2].copy_from_slice(&(size as u16 + 4).to_be_bytes());
     }
-    header[6..8].copy_from_slice(&1u16.to_be_bytes());
+    header[6..8].copy_from_slice(&2u16.to_be_bytes());
     header.extend([0xCD; 8]);
     fs::write(path("catalog.hdr"), &header).unwrap();
     fs::write(path("screens.dat"), [1, 2, 3]).unwrap();
@@ -490,7 +524,7 @@ fn reads_a_later_minor_version() {
     games[5 * 68 + 50] = 9;
     fs::write(path("games.dat"), games).unwrap();
     let mut launches = fs::read(path("launch.dat")).unwrap();
-    launches[2 * 40] = 2;
+    launches[2 * 52] = 9;
     fs::write(path("launch.dat"), launches).unwrap();
     let mut trees = fs::read(path("trees.dat")).unwrap();
     trees[2 * 28 + 8] = 9;

@@ -118,7 +118,7 @@ void test_catalog_reads_the_sample(void)
     Catalog catalog;
     CatalogFault fault;
     CHECK(catalog_open(&catalog, &mem, SAMPLE, &fault) == CATALOG_OK);
-    CHECK(catalog.major == 2 && catalog.minor == 0);
+    CHECK(catalog.major == 2 && catalog.minor == 1);
     CHECK(catalog.created == 1544918400u);
     CHECK(catalog.game_count == 6 && catalog.launch_count == 7 && catalog.tree_count == 8);
     CHECK(catalog.category_count == 17 && catalog.entry_count == 32);

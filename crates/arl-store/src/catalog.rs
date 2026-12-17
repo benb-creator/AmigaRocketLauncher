@@ -1,4 +1,4 @@
-//! The stick catalog 2.0 for ARL on the THEA1200 (`docs/design/stick-catalog.md`): fixed-size
+//! The stick catalog 2.1 for ARL on the THEA1200 (`docs/design/stick-catalog.md`): fixed-size
 //! big-endian records, strings by offset, lists stored sorted and as ranges, pictures as raw RGB565,
 //! so that a 68020 program reads it without parsing, decoding or sorting.
 
@@ -75,7 +75,8 @@ pub struct CatalogGame {
     pub section: u8,
 }
 
-/// A start through WHDLoad, method 1, the only method of 2.0.
+/// A start through WHDLoad: from a drawer on the stick (method 1), or from an LhA archive on the
+/// stick that the front end unpacks to `RAM:` (method 2, when `archive` is set).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CatalogLaunch {
     pub made_from: MadeFrom,
@@ -83,7 +84,7 @@ pub struct CatalogLaunch {
     pub disks: u8,
     /// Whether the quit key brings the user back to ARL.
     pub returns: Returns,
-    /// The WHDLoad drawer, from the stick root.
+    /// The WHDLoad drawer, from the stick root; in an archive, from the archive's root ("" for it).
     pub drawer: String,
     /// The slave's file name in the drawer.
     pub slave: String,
@@ -99,6 +100,22 @@ pub struct CatalogLaunch {
     pub kickstart_size: u32,
     /// Memory the slave asks for, base and expansion, in bytes; 0 when not known.
     pub memory: u32,
+    /// The `.lha` holding the drawer, from the stick root; empty for a drawer on the stick.
+    pub archive: String,
+    /// The bytes of the archive's files; 0 for a drawer on the stick.
+    pub unpacked: u32,
+    /// The folder for the saves of a game started from its archive, from the stick root.
+    pub saves: String,
+}
+
+impl CatalogLaunch {
+    /// Where its files are on the stick: the archive, else the drawer.
+    pub fn place(&self) -> &str {
+        match self.archive.as_str() {
+            "" => &self.drawer,
+            archive => archive,
+        }
+    }
 }
 
 /// What a WHDLoad drawer was made from.
@@ -235,13 +252,16 @@ impl StickCatalog {
     const HEADER_SIZE: usize = 64;
     const MAGIC: &'static [u8; 4] = b"ARLC";
     const MAJOR: u16 = 2;
-    const MINOR: u16 = 0;
+    const MINOR: u16 = 1;
     const GAME_SIZE: usize = 64;
-    const LAUNCH_SIZE: usize = 36;
+    const LAUNCH_SIZE: usize = 48;
+    /// The launch record of 2.0, without archive, unpacked size and saves.
+    const LAUNCH_SIZE_2_0: usize = 36;
     const TREE_SIZE: usize = 24;
     const CATEGORY_SIZE: usize = 36;
-    /// The launch method WHDLoad.
+    /// The launch methods: WHDLoad from a drawer, WHDLoad from an archive.
     const WHDLOAD: u8 = 1;
+    const WHDLOAD_ARCHIVE: u8 = 2;
     /// Seconds from 1970 to the Amiga's epoch, 1978-01-01.
     const AMIGA_EPOCH: i64 = 252_460_800;
 
@@ -343,8 +363,12 @@ impl StickCatalog {
                 _ => (launches.len() / Self::LAUNCH_SIZE) as u32,
             };
             for launch in &game.launches[..count] {
+                let method = match launch.archive.is_empty() {
+                    true => Self::WHDLOAD,
+                    false => Self::WHDLOAD_ARCHIVE,
+                };
                 launches.extend([
-                    Self::WHDLOAD,
+                    method,
                     code(MADE_FROM.iter().position(|made| *made == launch.made_from)),
                     launch.disks,
                     code(
@@ -365,6 +389,9 @@ impl StickCatalog {
                 }
                 launches.extend(launch.kickstart_size.to_be_bytes());
                 launches.extend(launch.memory.to_be_bytes());
+                launches.extend(strings.add(&launch.archive).to_be_bytes());
+                launches.extend(launch.unpacked.to_be_bytes());
+                launches.extend(strings.add(&launch.saves).to_be_bytes());
             }
             let flags = u16::from(game.ntsc)
                 | u16::from(game.favourite) << 1
@@ -534,7 +561,8 @@ impl StickCatalog {
         }
     }
 
-    /// The reference reader: reads any catalog of major version 2. Fields and files of a later
+    /// The reference reader: reads any catalog of major version 2, also 2.0 with its shorter launch
+    /// records. Fields and files of a later
     /// minor version are passed over; games and trees of an unknown kind and launch records of an
     /// unknown method are left out, and so are the references to them. A bad reference counts as
     /// none; a bad header, a short file, a list outside `catgames.dat` or a game index past
@@ -554,7 +582,7 @@ impl StickCatalog {
         let (game_size, launch_size, tree_size, category_size) =
             (size(48), size(50), size(52), size(54));
         if game_size < Self::GAME_SIZE
-            || launch_size < Self::LAUNCH_SIZE
+            || launch_size < Self::LAUNCH_SIZE_2_0
             || tree_size < Self::TREE_SIZE
             || category_size < Self::CATEGORY_SIZE
         {
@@ -719,7 +747,7 @@ impl StickCatalog {
                 publisher: text(long(record, 8)),
                 reason: text(long(record, 12)),
                 launches: (records.chunks_exact(launch_size))
-                    .filter(|launch| launch[0] == Self::WHDLOAD)
+                    .filter(|launch| [Self::WHDLOAD, Self::WHDLOAD_ARCHIVE].contains(&launch[0]))
                     .map(|launch| CatalogLaunch {
                         // A later way to make a drawer starts the same.
                         made_from: MADE_FROM
@@ -740,6 +768,17 @@ impl StickCatalog {
                         kickstart: text(long(launch, 24)),
                         kickstart_size: long(launch, 28),
                         memory: long(launch, 32),
+                        ..match launch_size >= Self::LAUNCH_SIZE
+                            && launch[0] == Self::WHDLOAD_ARCHIVE
+                        {
+                            true => CatalogLaunch {
+                                archive: text(long(launch, 36)),
+                                unpacked: long(launch, 40),
+                                saves: text(long(launch, 44)),
+                                ..CatalogLaunch::default()
+                            },
+                            false => CatalogLaunch::default(),
+                        }
                     })
                     .collect(),
                 description: (texts.get(description..description + length))

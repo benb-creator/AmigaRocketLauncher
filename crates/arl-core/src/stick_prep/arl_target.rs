@@ -366,6 +366,7 @@ impl Install {
             kickstart: (self.kickstart.as_ref()).map_or(String::new(), |file| file.name.clone()),
             kickstart_size: self.kickstart.as_ref().map_or(0, |file| file.size),
             memory: self.memory,
+            ..CatalogLaunch::default()
         };
         Drawer {
             launch,
