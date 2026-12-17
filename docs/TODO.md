@@ -15,7 +15,7 @@ A command the user can run in a terminal, e.g. `arl prepare-stick [--stick <moun
 **One stick for both (user's question, 2026-12-17).** Prepare a stick for ARL on the THEA1200 and for the THEA1200 Carousel at the same time, by default, in the GUI and the terminal tool. Workbench mode then starts ARL; Carousel mode shows the same games in the device's own menu, including ADF games that ARL can't start yet. To check first:
 
 - Layout: the Carousel reads `Games/`, `Programs/` and `Demos/` (older firmware only these) and loads WHDLoad games only as `.lha`. ARL's unpacked WHDLoad drawers must not land there; move them under `ARL/` (e.g. `ARL/Games/`). Whether the Carousel ignores or lists the extra `ARL/` folder at the stick's root is not verified.
-- Space: a WHDLoad game would be on the stick twice (`.lha` for the Carousel, a drawer for ARL). Alternative: ARL starts from the `.lha` by unpacking it to RAM: first; measure whether that stays within the 1 s start budget on a 68020.
+- No copies (user decision): each game is on the stick once, in the Carousel's format (`.lha`, `.adf`, `.m3u`). ARL uses those same files and starts a WHDLoad game by unpacking its `.lha` to RAM: when Play is pressed. Games already on the stick stay where they are. Measure the start time on a 68020; if unpacking makes it slow, show progress on the launch screen rather than keeping a second copy.
 - Both write their own catalog; a second preparation must update both without touching saves.
 
 ## 2. Preparing a stick for the THEA1200 must be easy to find in the UI
