@@ -4,6 +4,7 @@
 //! 2.13; `ux.md` 4, row 10). The overlay that uses it fills the lists and decides what a chosen row
 //! does.
 
+use arl_media::Colour;
 use arl_media::text::Fit;
 
 use crate::anim::{Animation, Target, Timeline};
@@ -82,6 +83,8 @@ enum Item {
     Divider(NodeId),
     /// A sentence under the items.
     Note(Label),
+    /// Room the owner fills, such as a progress block.
+    Space(NodeId),
 }
 
 impl Item {
@@ -90,7 +93,7 @@ impl Item {
             Item::Heading(label, _) | Item::Note(label) => label.root(),
             Item::Row(row) => row.root(),
             Item::Switch(switch) => switch.root(),
-            Item::Divider(node) => *node,
+            Item::Divider(node) | Item::Space(node) => *node,
         }
     }
 
@@ -98,7 +101,7 @@ impl Item {
         match self {
             Item::Row(row) => row.is_enabled(),
             Item::Switch(_) => true,
-            Item::Heading(..) | Item::Divider(_) | Item::Note(_) => false,
+            Item::Heading(..) | Item::Divider(_) | Item::Note(_) | Item::Space(_) => false,
         }
     }
 
@@ -106,7 +109,7 @@ impl Item {
         match self {
             Item::Row(row) => row.set_focus(stage, focused),
             Item::Switch(switch) => switch.set_focus(stage, focused),
-            Item::Heading(..) | Item::Divider(_) | Item::Note(_) => {}
+            Item::Heading(..) | Item::Divider(_) | Item::Note(_) | Item::Space(_) => {}
         }
     }
 
@@ -116,7 +119,7 @@ impl Item {
             Item::Note(label) => label.update(stage),
             Item::Row(row) => row.update(stage),
             Item::Switch(switch) => switch.update(stage),
-            Item::Divider(_) => false,
+            Item::Divider(_) | Item::Space(_) => false,
         }
     }
 }
@@ -333,12 +336,70 @@ impl Panel {
         list.place(Item::Note(label), height + 2.0 * MARGIN)
     }
 
+    /// Adds room `height` high across the content, which the owner fills (`space`).
+    pub fn add_space(&mut self, stage: &mut impl Stage, height: f32) -> usize {
+        const MARGIN: f32 = 12.0;
+        let (x, width) = (self.content_x(), self.content_width());
+        let list = self.lists.last_mut().expect("a panel has a list");
+        let scene = stage.scene();
+        let node = scene.add(list.content, NodeKind::Group);
+        set_area(scene, node, [x, list.bottom + MARGIN, width, height]);
+        list.place(Item::Space(node), height + 2.0 * MARGIN)
+    }
+
+    /// The group of the room at `index` of the current list.
+    pub fn space(&self, index: usize) -> NodeId {
+        match &self.top().items[index].item {
+            Item::Space(node) => *node,
+            _ => panic!("item {index} of the panel is not room to fill"),
+        }
+    }
+
+    /// The width of the content, which rooms and notes take.
+    pub fn content_width(&self) -> f32 {
+        self.width - theme::SAFE_X - Self::INNER
+    }
+
+    /// The colour of the note at `index` of the current list.
+    pub fn set_note_colour(&mut self, scene: &mut Scene, index: usize, colour: Colour) {
+        if let Item::Note(label) = &mut self.top_mut().items[index].item {
+            label.set_colour(scene, colour);
+        }
+    }
+
     /// The row at `index` of the current list.
     pub fn row(&mut self, index: usize) -> &mut Row {
         match &mut self.top_mut().items[index].item {
             Item::Row(row) => row,
             _ => panic!("item {index} of the panel is not a row"),
         }
+    }
+
+    /// Sets the lines under the row at `index` of the current list; the items below move with its
+    /// height.
+    pub fn set_row_lines(
+        &mut self,
+        stage: &mut impl Stage,
+        index: usize,
+        lines: &[(String, Colour)],
+    ) {
+        let list = self.top_mut();
+        let placed = &mut list.items[index];
+        let Item::Row(row) = &mut placed.item else {
+            panic!("item {index} of the panel is not a row");
+        };
+        row.set_lines(stage, lines);
+        let shift = row.height() - placed.height;
+        if shift == 0.0 {
+            return;
+        }
+        placed.height += shift;
+        let scene = stage.scene();
+        for placed in &mut list.items[index + 1..] {
+            placed.y += shift;
+            scene.node(placed.item.root()).y += shift;
+        }
+        list.bottom += shift;
     }
 
     /// The switch at `index` of the current list.
@@ -622,10 +683,6 @@ impl Panel {
             Side::Left => theme::SAFE_X,
             Side::Right => Self::INNER,
         }
-    }
-
-    fn content_width(&self) -> f32 {
-        self.width - theme::SAFE_X - Self::INNER
     }
 
     /// One line up to the content's end.

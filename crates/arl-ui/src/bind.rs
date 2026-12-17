@@ -6,12 +6,13 @@
 use std::cell::{Cell, RefCell};
 use std::mem;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use arl_observable::{List, ListChange, Notifier, Subscription};
 
-/// Requests for another pass of the main loop; clones share one flag.
+/// Requests for another pass of the main loop, now or at a time; clones share them.
 #[derive(Clone, Debug, Default)]
-pub struct Frames(Rc<Cell<bool>>);
+pub struct Frames(Rc<(Cell<bool>, Cell<Option<Instant>>)>);
 
 impl Frames {
     pub fn new() -> Frames {
@@ -20,12 +21,31 @@ impl Frames {
 
     /// The loop does not wait for input before its next pass.
     pub fn request(&self) {
-        self.0.set(true);
+        self.0.0.set(true);
+    }
+
+    /// The loop makes a pass at `at` at the latest (a clock that ticks each second).
+    pub fn request_at(&self, at: Instant) {
+        let due = &self.0.1;
+        if due.get().is_none_or(|due| at < due) {
+            due.set(Some(at));
+        }
     }
 
     /// True if a frame was requested since the last call; the loop calls it before it waits.
     pub fn take(&self) -> bool {
-        self.0.replace(false)
+        self.0.0.replace(false)
+    }
+
+    /// How long the loop may wait for the earliest timed request; a request that is due is used up.
+    pub fn wait(&self, now: Instant) -> Option<Duration> {
+        let due = &self.0.1;
+        let at = due.get()?;
+        if at <= now {
+            due.set(None);
+            return Some(Duration::ZERO);
+        }
+        Some(at - now)
     }
 }
 
@@ -143,6 +163,20 @@ mod tests {
         assert!(!watch.take());
         value.set(7);
         assert!(watch.take() && frames.take(), "marks again after take()");
+    }
+
+    #[test]
+    fn timed_requests_keep_the_earliest_and_are_used_up_when_due() {
+        let frames = Frames::new();
+        let now = Instant::now();
+        assert_eq!(frames.wait(now), None);
+        frames.request_at(now + Duration::from_secs(2));
+        frames.request_at(now + Duration::from_secs(1));
+        assert_eq!(frames.wait(now), Some(Duration::from_secs(1)));
+        let later = now + Duration::from_secs(1);
+        assert_eq!(frames.wait(later), Some(Duration::ZERO));
+        assert_eq!(frames.wait(later), None, "used up");
+        assert!(!frames.take(), "no frame for now");
     }
 
     #[test]

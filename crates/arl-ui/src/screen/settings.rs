@@ -26,6 +26,7 @@ use crate::widget::button::{add_rect, set_position};
 use crate::widget::folder_picker::FolderPicker;
 use crate::widget::panel::{Panel, PanelEvent, Side as Edge};
 use crate::widget::rom_dialog::RomDialog;
+use crate::widget::states::{StateLine, StateWords};
 use crate::{Action, GamepadInfo, NodeId, NodeKind, Ui, theme};
 
 /// The settings, one section at a time.
@@ -33,6 +34,8 @@ pub struct SettingsScreen {
     app: Rc<App>,
     texts: Texts,
     captions: Captions,
+    /// The state lines of folders and sticks.
+    states: StateWords,
     root: NodeId,
     sections: Panel,
     /// Made again for each section, with its name as title.
@@ -111,6 +114,8 @@ struct Line {
     text: String,
     /// A row's value on the right; a heading's note at its end.
     value: String,
+    /// A row's state lines (`ux.md` 2.14); they belong to it and take no focus.
+    states: Vec<StateLine>,
 }
 
 enum Kind {
@@ -161,7 +166,14 @@ impl Line {
             kind: Kind::Row(act),
             text: text.to_string(),
             value,
+            states: Vec::new(),
         }
+    }
+
+    /// The row with its state lines.
+    fn states(mut self, states: Vec<StateLine>) -> Line {
+        self.states = states;
+        self
     }
 
     fn note(text: String) -> Line {
@@ -169,6 +181,7 @@ impl Line {
             kind: Kind::Note,
             text,
             value: String::new(),
+            states: Vec::new(),
         }
     }
 
@@ -177,6 +190,7 @@ impl Line {
             kind: Kind::Heading,
             text: text.to_string(),
             value: aside,
+            states: Vec::new(),
         }
     }
 }
@@ -223,11 +237,15 @@ impl SettingsScreen {
         subscriptions.add(changed.on(app.library().sources().changed()));
         subscriptions.add(changed.on(app.online().sources().changed()));
         subscriptions.add(changed.on(app.sources().offered().changed()));
+        // Scans and preparations change the state lines.
+        subscriptions.add(changed.on(app.jobs().running().changed()));
+        subscriptions.add(changed.on(app.stick_prep().job().changed()));
         subscriptions.add(changed.on(app.roms().set().list().changed()));
         subscriptions.add(changed.on(app.roms().scanning().changed()));
         // A pad used for the first time is a new controller.
         subscriptions.add(changed.on(ui.input().device().changed()));
         let mut screen = SettingsScreen {
+            states: StateWords::new(&app, texts.language()),
             app,
             texts,
             captions,
@@ -313,9 +331,12 @@ impl SettingsScreen {
                     && std::mem::discriminant(&new.kind) == std::mem::discriminant(&old.kind)
             });
         if same {
-            for (at, line) in lines.iter().enumerate() {
+            for (at, (line, old)) in lines.iter().zip(&self.lines).enumerate() {
                 if let Kind::Row(_) = line.kind {
                     self.options.row(at).set_value(ui, &line.value, false);
+                    if line.states != old.states {
+                        self.options.set_row_lines(ui, at, &line.states);
+                    }
                 }
             }
         } else {
@@ -328,6 +349,9 @@ impl SettingsScreen {
                     Kind::Row(_) => {
                         let at = self.options.add_row(ui, &line.text);
                         self.options.row(at).set_value(ui, &line.value, false);
+                        if !line.states.is_empty() {
+                            self.options.set_row_lines(ui, at, &line.states);
+                        }
                         at
                     }
                 };
@@ -376,8 +400,9 @@ impl SettingsScreen {
                     command(Word::RescanDrives, Act::Rescan),
                     heading(Word::GameFoldersCard),
                 ];
-                // Each folder by its path; choosing one removes it.
+                // Each folder by its path with its scan state; choosing one removes it.
                 let folders = settings.library.device_folders.value().get();
+                let states = &self.states;
                 lines.extend(folders.iter().map(|folder| {
                     let remove = texts.get(Word::Remove).to_string();
                     Line::row(
@@ -385,15 +410,26 @@ impl SettingsScreen {
                         remove,
                         Act::RemoveFolder(folder.clone()),
                     )
+                    .states(vec![states.folder(folder)])
                 }));
-                // A desktop's sticks in use: the user chose each.
+                // A desktop's sticks in use: the user chose each. Their scan state and what they are
+                // prepared for, or that they are not plugged in.
                 let sticks = settings.library.chosen_sticks.value().get();
                 let kiosk = self.app.capabilities().kiosk;
                 if !kiosk {
+                    let sources = self.app.library().sources().snapshot();
                     lines.extend(sticks.iter().map(|stick| {
                         let name = texts.fill(Word::UsbNamed, &[&stick.name]);
                         let remove = texts.get(Word::Remove).to_string();
-                        Line::row(&name, remove, Act::DropStick(stick.id))
+                        let id = SourceId::Stick(stick.id);
+                        let source = sources.iter().find(|source| *source.id() == id);
+                        let lines = match source {
+                            Some(source) => {
+                                vec![states.scan(source, true), states.prepared(source, true)]
+                            }
+                            None => vec![states.away()],
+                        };
+                        Line::row(&name, remove, Act::DropStick(stick.id)).states(lines)
                     }));
                 }
                 if folders.is_empty() && (kiosk || sticks.is_empty()) {
@@ -405,9 +441,16 @@ impl SettingsScreen {
                     lines.push(setting(Word::AllSticks, |settings| {
                         &settings.library.all_sticks
                     }));
-                    for stick in self.app.sources().offered().snapshot() {
+                    // Plugged-in sticks the user has not chosen: a row each makes it a game source.
+                    let offered = self.app.sources().offered().snapshot();
+                    if !offered.is_empty() {
+                        lines.push(heading(Word::UnusedSticks));
+                    }
+                    for stick in offered {
                         let words = texts.fill(Word::LookForGames, &[&stick.name()]);
-                        lines.push(Line::row(&words, String::new(), Act::UseStick(stick)));
+                        let state = states.prepared(&stick, true);
+                        let row = Line::row(&words, String::new(), Act::UseStick(stick));
+                        lines.push(row.states(vec![state]));
                     }
                 }
                 lines
@@ -1209,6 +1252,66 @@ pub(crate) mod tests {
     /// The texts of the options list, in order.
     fn items(screen: &SettingsScreen) -> Vec<String> {
         screen.lines.iter().map(|line| line.text.clone()).collect()
+    }
+
+    #[test]
+    fn game_folders_and_sticks_say_their_state_and_unused_sticks_are_offered() {
+        let mut bench = Bench::new("settings-states");
+        let app = bench.app();
+        let folder = bench.home().join("Amiga games");
+        app.settings().library.add_folders([folder.clone()]);
+        // GAMES-1 is in use and plugged in; GAMES-2 is in use and away; PHOTO is plugged in only.
+        let root = bench.home().join("stick");
+        std::fs::create_dir_all(&root).unwrap();
+        let games = stick();
+        let plugged = Source::new(
+            games.id().clone(),
+            SourceKind::Stick,
+            "GAMES-1".into(),
+            Some(root.into()),
+            None,
+        );
+        app.library().sources().push(plugged);
+        let away = StickId([8; 16]);
+        let chosen =
+            [(StickId([7; 16]), "GAMES-1"), (away, "GAMES-2")].map(|(id, name)| ChosenStick {
+                id,
+                name: name.into(),
+            });
+        app.settings().library.chosen_sticks.set(Arc::from(chosen));
+        let photo = SourceId::Stick(StickId([9; 16]));
+        let photo = Source::new(photo, SourceKind::Stick, "PHOTO".into(), None, None);
+        app.sources().offered().push(photo);
+        let mut screen = SettingsScreen::new(&mut bench.ui);
+        screen.enter(&mut bench.ui);
+        bench.pass(&mut screen);
+        let states = |text: &str| -> Vec<String> {
+            let line = (screen.lines.iter()).find(|line| line.text.ends_with(text));
+            let line = line.unwrap_or_else(|| panic!("{text} in {:?}", items(&screen)));
+            line.states.iter().map(|(words, _)| words.clone()).collect()
+        };
+        assert_eq!(states("Amiga games").len(), 1, "the folder's scan state");
+        let games = states("USB · GAMES-1");
+        assert_eq!(games.len(), 2, "{games:?}");
+        assert!(
+            games[1].contains("Not prepared for the THEA1200"),
+            "{games:?}"
+        );
+        assert!(states("USB · GAMES-2")[0].contains("Not plugged in"));
+        let texts = items(&screen);
+        let heading = (texts.iter()).position(|text| text == "USB sticks plugged in, not used");
+        let photo = (texts.iter()).position(|text| text == "Look for games on PHOTO");
+        assert!(heading.is_some() && heading < photo, "{texts:?}");
+        assert_eq!(states("Look for games on PHOTO"), ["Left untouched so far"]);
+        // Once no stick is left unused, the group goes.
+        let photo = app.sources().offered().get(0).unwrap();
+        app.sources().offered().remove(&photo);
+        bench.pass(&mut screen);
+        let texts = items(&screen);
+        assert!(
+            !texts.contains(&"USB sticks plugged in, not used".to_string()),
+            "{texts:?}"
+        );
     }
 
     #[test]

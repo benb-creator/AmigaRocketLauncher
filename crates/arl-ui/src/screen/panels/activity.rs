@@ -1,7 +1,9 @@
-//! `ActivityPanel` (`ux.md` 2.12): the running background jobs with a bar, numbers and Pause or
-//! Cancel where possible; below, the last finished or failed ones.
+//! `ActivityPanel` (`ux.md` 2.12, 2.15): each running background job with its progress block and
+//! Pause or Cancel where possible; below, the last finished or failed ones with how long they took.
 
 use std::rc::Rc;
+
+use std::time::Instant;
 
 use arl_core::{App, Job, JobId, JobState};
 use arl_observable::{List, Subscriptions};
@@ -11,10 +13,9 @@ use crate::bind::Watch;
 use crate::screen::{Hint, Overlay, Transition};
 use crate::texts::{Texts, Word};
 use crate::widget::activity::JobWords;
-use crate::widget::button::{add_rect, set_area};
 use crate::widget::panel::Side;
-use crate::widget::row::Row;
-use crate::{Action, NodeId, Ui, theme};
+use crate::widget::progress::ProgressBlock;
+use crate::{Action, NodeId, Ui};
 
 /// The Activity panel; right, 600 wide.
 pub struct ActivityPanel {
@@ -22,9 +23,8 @@ pub struct ActivityPanel {
     texts: Texts,
     words: JobWords,
     sheet: Sheet<Level, Key>,
-    /// The progress bars on the rows of the running jobs at the top level: the job, the fill and
-    /// the width of a full bar.
-    bars: Vec<(JobId, NodeId, f32)>,
+    /// The progress block under the row of each running job at the top level.
+    blocks: Vec<(Rc<Job>, ProgressBlock)>,
     changed: Watch,
     _subscriptions: Subscriptions,
 }
@@ -49,10 +49,6 @@ enum Key {
 
 impl ActivityPanel {
     pub const WIDTH: f32 = 600.0;
-    /// The bar's place in a row: inset like the row's texts, at its foot.
-    const BAR_INSET: f32 = 16.0;
-    const BAR_Y: f32 = Row::HEIGHT - 6.0;
-    const BAR_HEIGHT: f32 = 3.0;
 
     pub fn new(ui: &mut Ui) -> ActivityPanel {
         let app = ui.app().clone();
@@ -71,7 +67,7 @@ impl ActivityPanel {
             app,
             texts,
             sheet,
-            bars: Vec::new(),
+            blocks: Vec::new(),
             changed,
             _subscriptions: subscriptions,
         };
@@ -83,6 +79,14 @@ impl ActivityPanel {
     #[cfg(test)]
     pub(crate) fn rows(&self) -> Vec<(String, String, bool)> {
         self.sheet.lines()
+    }
+
+    /// The label lines of the progress blocks.
+    #[cfg(test)]
+    pub(crate) fn progress(&self) -> Vec<String> {
+        (self.blocks.iter())
+            .map(|(_, block)| block.label().to_owned())
+            .collect()
     }
 
     /// Focuses the row with this text in the current list.
@@ -103,22 +107,30 @@ impl ActivityPanel {
             Level::Top => self.top(&running),
             Level::Job(id) => self.options(&running, id),
         };
-        let filled = self.sheet.show(ui, items);
-        if *self.sheet.level() == Level::Top {
-            self.set_bars(ui, &running, filled);
+        if self.sheet.show(ui, items) && *self.sheet.level() == Level::Top {
+            // The rooms are new: a block in each, in the order of the jobs.
+            let (rooms, width) = self.sheet.spaces();
+            let frames = ui.frames().clone();
+            self.blocks = (running.into_iter().zip(rooms))
+                .map(|(job, room)| {
+                    let block = ProgressBlock::new(ui, room, width, false, &self.texts, &frames);
+                    (job, block)
+                })
+                .collect();
         }
     }
 
-    /// Running jobs, each with what it is doing; below, the jobs that ended, the latest first.
+    /// Running jobs, each with its progress block; below, the jobs that ended, the latest first,
+    /// with how long they took.
     fn top(&self, running: &[Rc<Job>]) -> Vec<Item<Key>> {
         let mut items: Vec<Item<Key>> = (running.iter())
-            .map(|job| {
-                let line = Line::new(Key::Running(*job.id()), self.words.title(job))
-                    .value(self.words.state(job), false);
-                match *job.can_pause() || *job.can_cancel() {
-                    true => line.more().row(),
-                    false => line.row(),
-                }
+            .flat_map(|job| {
+                let line = Line::new(Key::Running(*job.id()), self.words.title(job));
+                let line = match *job.can_pause() || *job.can_cancel() {
+                    true => line.more(),
+                    false => line,
+                };
+                [line.row(), Item::Space(ProgressBlock::height(false))]
             })
             .collect();
         if items.is_empty() {
@@ -130,9 +142,12 @@ impl ActivityPanel {
                 self.texts.get(Word::Finished).into(),
                 String::new(),
             ));
+            let texts = &self.texts;
             items.extend(history.iter().map(|job| {
+                let took = texts.fill(Word::Took, &[&texts.clock(job.elapsed())]);
+                let state = [self.words.state(job), took].join(Texts::DOT);
                 Line::new(Key::Ended(*job.id()), self.words.title(job))
-                    .value(self.words.state(job), false)
+                    .value(state, false)
                     .row()
             }));
         }
@@ -158,49 +173,8 @@ impl ActivityPanel {
         items
     }
 
-    /// Puts a bar on the row of each running job, after the rows were made again, and sets how full
-    /// each is; a job without a total has an empty track.
-    fn set_bars(&mut self, ui: &mut Ui, running: &[Rc<Job>], filled: bool) {
-        if filled {
-            self.bars.clear();
-            for at in 0..self.sheet.items().len() {
-                let Some(Item::Row(line)) = self.sheet.items().get(at) else {
-                    continue;
-                };
-                let Key::Running(id) = line.key else {
-                    continue;
-                };
-                let row = self.sheet.row_root(at);
-                let scene = ui.scene();
-                let width = scene.get(row).map_or(0.0, |node| node.width) - 2.0 * Self::BAR_INSET;
-                let track = [Self::BAR_INSET, Self::BAR_Y, width, Self::BAR_HEIGHT];
-                add_rect(scene, row, theme::LINE, track);
-                let fill = add_rect(scene, row, theme::ACCENT, track);
-                self.bars.push((id, fill, width));
-            }
-        }
-        let scene = ui.scene();
-        for (id, fill, width) in &self.bars {
-            let Some(job) = running.iter().find(|job| job.id() == id) else {
-                continue;
-            };
-            let progress = job.progress();
-            let share = match progress.total {
-                Some(total) if total > 0 => (progress.done as f32 / total as f32).min(1.0),
-                _ => 0.0,
-            };
-            let area = [
-                Self::BAR_INSET,
-                Self::BAR_Y,
-                width * share,
-                Self::BAR_HEIGHT,
-            ];
-            set_area(scene, *fill, area);
-        }
-    }
-
     /// Does what a chosen row stands for.
-    fn choose(&mut self, ui: &mut Ui, key: Key) {
+    fn choose(&mut self, ui: &mut Ui, key: Key) -> Transition {
         let running = self.app.jobs().running().snapshot();
         let job = |id: JobId| running.iter().find(|job| *job.id() == id).cloned();
         match (key, *self.sheet.level()) {
@@ -225,6 +199,7 @@ impl ActivityPanel {
             }
             _ => {}
         }
+        Transition::Stay
     }
 }
 
@@ -245,15 +220,16 @@ impl Overlay for ActivityPanel {
         if self.changed.take() {
             self.refresh(ui);
         }
+        let now = Instant::now();
+        for (job, block) in &mut self.blocks {
+            block.update(ui, &self.words.moment(job), now);
+        }
         self.sheet.update(ui);
     }
 
     fn act(&mut self, action: &Action, ui: &mut Ui) -> Transition {
         let transition = match self.sheet.act(action, ui) {
-            Event::Chosen(key) => {
-                self.choose(ui, key);
-                Transition::Stay
-            }
+            Event::Chosen(key) => self.choose(ui, key),
             Event::Used => Transition::Stay,
             Event::Close => Transition::Close,
             Event::Pass => Transition::Pass,

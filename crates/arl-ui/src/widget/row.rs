@@ -1,5 +1,6 @@
 //! `Row`: one line of a panel or list, with a label and on the right a value, an arrow to a sub-list,
-//! a tick box on the left, or the amber mark of the current entry.
+//! a tick box on the left, or the amber mark of the current entry; below the label, state lines that
+//! belong to it (`ux.md` 2.9, 2.14).
 
 use arl_media::Colour;
 use arl_media::text::Fit;
@@ -19,6 +20,8 @@ pub struct Row {
     icon: Option<NodeId>,
     label: Label,
     value: Label,
+    /// Lines under the label in their colours, such as the state of a folder or stick.
+    lines: Vec<(Label, Colour)>,
     /// The arrow to a sub-list, in the value's colour.
     more: Option<NodeId>,
     tick: Option<Tick>,
@@ -27,8 +30,12 @@ pub struct Row {
     width: f32,
     /// The value is an active choice (amber).
     accent: bool,
+    /// The value's colour where it is a state of its own (`done` in `ok`).
+    value_ink: Option<Colour>,
     current: bool,
     enabled: bool,
+    /// A faint label on a row that still takes the focus; Accept on it only nudges it.
+    faint: bool,
     focused: bool,
 }
 
@@ -83,6 +90,8 @@ impl Tick {
 
 impl Row {
     pub const HEIGHT: f32 = 56.0;
+    /// Each line under the label adds this.
+    const LINE: f32 = 30.0;
     /// Label and value keep this far from the edges; an icon is this far in, its label `ICON_LABEL`.
     const INSET: f32 = 16.0;
     const ICON_LABEL: f32 = 68.0;
@@ -112,13 +121,16 @@ impl Row {
             icon: None,
             label,
             value,
+            lines: Vec::new(),
             more: None,
             tick: None,
             bar,
             width,
             accent: false,
+            value_ink: None,
             current: false,
             enabled: true,
+            faint: false,
             focused: false,
         };
         row.label.set_text(stage, text, None);
@@ -146,6 +158,42 @@ impl Row {
         self.value.set_text(stage, text, None);
         self.paint(stage.scene());
         self.lay_out(stage);
+    }
+
+    /// The value in a colour of its own (`done` in `ok`, `failed` in `error`); none: the usual one.
+    pub fn set_value_ink(&mut self, scene: &mut Scene, ink: Option<Colour>) {
+        self.value_ink = ink;
+        self.paint(scene);
+    }
+
+    /// The lines under the label, each in its colour; the row grows by `LINE` per line.
+    pub fn set_lines(&mut self, stage: &mut impl Stage, lines: &[(String, Colour)]) {
+        let scene = stage.scene();
+        while self.lines.len() > lines.len() {
+            let (label, _) = self.lines.pop().expect("a line");
+            scene.remove(label.root());
+        }
+        let fit = Fit {
+            lines: 1,
+            ..Fit::default()
+        };
+        while self.lines.len() < lines.len() {
+            let label = Label::new(stage.scene(), self.root, theme::META, fit.clone());
+            self.lines.push((label, theme::TEXT_DIM));
+        }
+        for ((label, ink), (text, colour)) in self.lines.iter_mut().zip(lines) {
+            *ink = *colour;
+            if label.text() != text {
+                label.set_text(stage, text, None);
+            }
+        }
+        self.paint(stage.scene());
+        self.lay_out(stage);
+    }
+
+    /// The row's height: `HEIGHT` and its lines.
+    pub fn height(&self) -> f32 {
+        Self::HEIGHT + Self::LINE * self.lines.len() as f32
     }
 
     /// An icon left of the label (`icons/README.md` 6: at 40 from the panel's edge, the label at 92).
@@ -235,6 +283,25 @@ impl Row {
         self.paint(scene);
     }
 
+    /// A faint label on a row that keeps the focus (the Menu's "Prepare stick for THEA1200…"
+    /// without a stick, `ux.md` 2.16).
+    pub fn set_faint(&mut self, scene: &mut Scene, faint: bool) {
+        self.faint = faint;
+        self.paint(scene);
+    }
+
+    /// Shifts the row 8 to the right and back: Accept on a row that can't do anything now (`ux.md`
+    /// 4, row 15).
+    pub fn nudge(&self, stage: &mut impl Stage) {
+        const SHIFT: f32 = 8.0;
+        let x = stage.scene().get(self.root).map_or(0.0, |root| root.x);
+        let timeline = Timeline::new()
+            .tween(self.root, Target::X(x + SHIFT), Animation::EdgeOut)
+            .then()
+            .tween(self.root, Target::X(x), Animation::EdgeBack);
+        stage.animator().play(timeline);
+    }
+
     pub fn is_focused(&self) -> bool {
         self.focused
     }
@@ -254,8 +321,13 @@ impl Row {
             (Some(self.value.node()), value),
             (self.more, value),
         ];
+        let lines = (self.lines.iter()).map(|(line, ink)| {
+            let ink = if focused { theme::BG } else { *ink };
+            (Some(line.node()), ink)
+        });
         let timeline = inks
             .into_iter()
+            .chain(lines)
             .filter_map(|(node, colour)| Some((node?, colour)))
             .fold(Timeline::new(), |timeline, (node, colour)| {
                 timeline.tween(node, Target::Colour(colour), Animation::ControlFocus)
@@ -274,7 +346,9 @@ impl Row {
 
     /// Shows the texts once their textures are ready. True if the scene changed.
     pub fn update(&mut self, stage: &mut impl Stage) -> bool {
-        self.label.update(stage) | self.value.update(stage)
+        let lines =
+            (self.lines.iter_mut()).fold(false, |changed, (line, _)| line.update(stage) | changed);
+        self.label.update(stage) | self.value.update(stage) | lines
     }
 
     /// The colours of the label and of the value and arrow.
@@ -282,15 +356,15 @@ impl Row {
         if self.focused {
             return (theme::BG, theme::BG);
         }
-        let label = match (self.enabled, self.current) {
+        let label = match (self.enabled && !self.faint, self.current) {
             (true, false) => theme::TEXT,
             (true, true) => theme::ACCENT,
             (false, _) => theme::TEXT_FAINT,
         };
-        let value = if self.accent {
-            theme::ACCENT
-        } else {
-            theme::TEXT_DIM
+        let value = match (self.value_ink, self.accent) {
+            (Some(ink), _) => ink,
+            (None, true) => theme::ACCENT,
+            (None, false) => theme::TEXT_DIM,
         };
         (label, value)
     }
@@ -303,6 +377,9 @@ impl Row {
             if let Some(node) = node {
                 scene.node(node).set_colour(colour);
             }
+        }
+        for (line, ink) in &mut self.lines {
+            line.set_colour(scene, if self.focused { theme::BG } else { *ink });
         }
     }
 
@@ -328,7 +405,20 @@ impl Row {
             ..Fit::default()
         };
         self.label.set_fit(stage, fit);
+        let line_fit = Fit {
+            width: (self.width - start - Self::INSET).max(0.0),
+            lines: 1,
+            ..Fit::default()
+        };
+        for (line, _) in &mut self.lines {
+            line.set_fit(stage, line_fit.clone());
+        }
         let scene = stage.scene();
+        // The lines start where the label's line ends and keep its left edge.
+        for (at, (line, _)) in self.lines.iter().enumerate() {
+            let y = Self::HEIGHT - 10.0 + Self::LINE * at as f32;
+            set_position(scene, line.root(), start, y);
+        }
         // The label's styles (body and button) share their line height.
         let middle = |line: f32| (Self::HEIGHT - line) / 2.0;
         let text_y = middle(theme::BODY.line);
@@ -343,9 +433,10 @@ impl Row {
             let area = [value_end, middle(ARROW), ARROW, ARROW];
             set_area(scene, more, area);
         }
-        set_area(scene, self.plate, [0.0, 0.0, self.width, Self::HEIGHT]);
+        let height = self.height();
+        set_area(scene, self.plate, [0.0, 0.0, self.width, height]);
         let root = scene.node(self.root);
-        (root.width, root.height) = (self.width, Self::HEIGHT);
+        (root.width, root.height) = (self.width, height);
     }
 }
 

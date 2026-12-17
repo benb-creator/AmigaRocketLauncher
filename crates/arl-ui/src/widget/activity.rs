@@ -13,6 +13,7 @@ use crate::bind::{Frames, Watch};
 use crate::screen::library::Captions;
 use crate::text::Stage;
 use crate::texts::{Texts, Word};
+use crate::widget::progress::Moment;
 use crate::widget::progress_ring::ProgressRing;
 use crate::widget::topbar::TopBar;
 
@@ -53,6 +54,8 @@ impl JobWords {
             JobKind::Metadata => Word::JobMetadata,
             JobKind::Download => Word::JobDownload,
             JobKind::WhdloadFetch => Word::JobWhdload,
+            // The look at a stick can't be stopped; the preparation can.
+            JobKind::StickPrep if !*job.can_cancel() => Word::JobLook,
             JobKind::StickPrep => Word::JobStickPrep,
             JobKind::Internal => Word::JobOther,
         };
@@ -89,6 +92,32 @@ impl JobWords {
             JobState::Cancelled => Word::Cancelled,
         };
         texts.get(word).into()
+    }
+
+    /// What a progress block shows of `job` now (`ux.md` 2.15).
+    pub fn moment(&self, job: &Job) -> Moment {
+        let progress = job.progress();
+        let share = (progress.total)
+            .filter(|&total| total > 0)
+            .map(|total| progress.done.min(total) as f32 / total as f32);
+        let waiting = match job.state() {
+            JobState::Running | JobState::Done => None,
+            _ => Some(self.state(job)),
+        };
+        Moment {
+            title: self.title(job),
+            share,
+            step: self.step(job),
+            elapsed: job.elapsed(),
+            left: job.left(),
+            waiting,
+        }
+    }
+
+    /// The step a job is in: "Copying 37 of 212 games", "Listing files · 12,400 so far"; for a job
+    /// without steps, what it does.
+    pub fn step(&self, job: &Job) -> String {
+        (self.texts.stage(job.progress().stage)).unwrap_or_else(|| self.title(job))
     }
 
     /// The most important job in one line, as the top bar shows it; downloads name their game, or

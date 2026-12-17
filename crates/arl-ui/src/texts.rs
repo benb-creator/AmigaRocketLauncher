@@ -906,6 +906,42 @@ words! {
     StoppedNotReady => "Stopped. {} is not ready for the THEA1200: prepare it again.",
     GamesBehindReasons => "The games behind each reason: {}",
     EjectBefore => "Eject {} before you pull it out.",
+    // The window's prepare flow (`ux.md` 2.9, 2.14, 2.16).
+    /// Settings › Library › Game folders: sticks the user has not chosen.
+    UnusedSticks => "USB sticks plugged in, not used",
+    PlugInStick => "Plug in a USB stick to prepare it for the THEA1200",
+    /// The only sticks are read-only; the first by name.
+    OnlyReadOnlySticks => "{} is read-only. Plug in a USB stick to prepare it for the THEA1200",
+    PrepareElsewhere => "Sticks can be prepared with ARL on Linux or a Raspberry Pi for now",
+    /// The free space of a stick.
+    FreeSpace => "{} free",
+    OnlyThisStick => "ARL reads and writes only the stick you choose here. Its games are not added to your library.",
+    TargetBothShort => "Both",
+    TargetBothLine => "ARL in Workbench mode, the Carousel in Carousel mode. Every game is on the stick once.",
+    TargetArlLine => "ARL starts with the Workbench and shows your games with their covers.",
+    TargetCarouselLine => "The THEA1200's own menu lists the games.",
+    PrepNoCarouselPackage => "The THEA1200 WHDLoad package is not on the stick; the Carousel needs it for WHDLoad games.",
+    PrepNoWorkbench => "This stick has no THEA1200 Workbench yet. One step on the THEA1200 will be left.",
+    PrepNoStartEntry => "ARL can't add itself to this stick's Workbench. One step on the THEA1200 will be left.",
+    PreparingTitle => "Preparing {}",
+    GoOnUsing => "You can go on using ARL. Leave the stick in.",
+    Stop => "Stop",
+    StopTitle => "Stop preparing {}?",
+    StopText => "It will not be ready for the THEA1200 until it is prepared again. Games already copied stay on it.",
+    KeepGoing => "Keep going",
+    PulledTitle => "{} was removed while it was being prepared",
+    PulledText => "It is not ready for the THEA1200. Plug it in and prepare it again.",
+    EjectNamed => "Eject {}",
+    LeftOutTitle => "Left out",
+    // Short forms of the scan state (`ux.md` 2.14).
+    NeverScannedShort => "never scanned",
+    /// With the percentage.
+    ScanningShort => "scanning · {}",
+    /// The games so far.
+    ScanNotFinishedShort => "{} · scan not finished",
+    NotPluggedIn => "Not plugged in",
+    /// More scans after the one named.
+    MoreToScan => "{} more to scan",
 }
 
 /// The text table of the chosen language.

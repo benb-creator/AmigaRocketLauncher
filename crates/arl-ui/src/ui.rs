@@ -210,7 +210,8 @@ impl Ui {
                 Some(Duration::ZERO)
             } else {
                 let toasts = navigator.as_ref().and_then(|navigator| navigator.wait(now));
-                [self.animator.wait(now), self.input.wait(now), toasts]
+                let timed = self.frames.wait(now);
+                [self.animator.wait(now), self.input.wait(now), toasts, timed]
                     .into_iter()
                     .flatten()
                     .min()

@@ -703,10 +703,7 @@ fn the_activity_panel_shows_jobs_with_progress_and_cancels_them() {
     let mut panel = ActivityPanel::new(&mut bench.ui);
     panel.enter(&mut bench.ui);
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !panel
-        .row("Scanning Your folders")
-        .is_some_and(|row| row.1.ends_with('%'))
-    {
+    while !(panel.progress().first()).is_some_and(|label| label.contains('%')) {
         assert!(Instant::now() < deadline, "no progress: {:?}", panel.rows());
         thread::sleep(Duration::from_millis(20));
         bench.update(&mut panel);
@@ -720,10 +717,9 @@ fn the_activity_panel_shows_jobs_with_progress_and_cancels_them() {
         bench.update(&mut panel);
     }
     bench.update(&mut panel);
-    assert_eq!(
-        panel.row("Scanning Your folders").map(|row| row.1),
-        Some("cancelled".to_string())
-    );
+    let ended = panel.row("Scanning Your folders").map(|row| row.1);
+    assert!(ended.is_some_and(|state| state.starts_with("cancelled · took 0:")));
+    assert!(panel.progress().is_empty());
 }
 
 /// Texts that change while they show leave nothing behind and lie over no other text or icon:

@@ -390,6 +390,24 @@ impl StickPrep {
     pub fn job(&self) -> &Value<Option<Rc<Job>>> {
         &self.job
     }
+
+    /// What `stick` is prepared for (`ux.md` 2.14): from the stick where ARL may read it (a stick in
+    /// use, or the one of the last look or preparation), else from ARL's note. None: a stick ARL may
+    /// not read and has no note of, "left untouched so far".
+    pub fn content(&self, stick: &Source) -> Option<StickContent> {
+        let SourceId::Stick(id) = stick.id() else {
+            return None;
+        };
+        let data = &self.ctx.environment.paths.data;
+        let subject = JobSubject::Source(stick.id().clone());
+        let chosen = (self.job.get()).is_some_and(|job| *job.subject() == subject);
+        let in_use =
+            (self.ctx.library.sources().snapshot().iter()).any(|source| source.id() == stick.id());
+        match stick.root() {
+            Some(root) if chosen || in_use => Some(StickContent::read_noted(&root, data, id)),
+            _ => StickContent::noted(data, id),
+        }
+    }
 }
 
 /// What a stick is prepared for.

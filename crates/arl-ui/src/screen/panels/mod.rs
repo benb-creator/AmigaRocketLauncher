@@ -6,12 +6,14 @@
 //! whenever something it watches changed; a `Sheet` compares that with what the `Panel` shows and
 //! changes only what differs, so focus and scrolling stay where they are.
 
+use arl_media::Colour;
+
 use crate::screen::Hint;
 use crate::text::Stage;
 use crate::texts::{Texts, Word};
 use crate::texture::Icon;
 use crate::widget::panel::{Panel, PanelEvent, Side};
-use crate::{Action, NodeId};
+use crate::{Action, NodeId, theme};
 
 pub mod activity;
 pub mod menu;
@@ -32,6 +34,10 @@ pub(crate) enum Item<K> {
     Switch(K, [&'static str; 2], bool),
     Divider,
     Note(String),
+    /// A sentence in `error`: what stands in the way.
+    Alert(String),
+    /// Room of this height that the owner fills (a progress block).
+    Space(f32),
 }
 
 /// A row of a panel list: what it stands for and how it looks.
@@ -43,11 +49,17 @@ pub(crate) struct Line<K> {
     value: String,
     /// The value is an active choice.
     accent: bool,
+    /// The value's own colour, where it is a state (`done` in `ok`).
+    ink: Option<Colour>,
+    /// Lines under the text in their colours (the state of a stick, a reason).
+    lines: Vec<(String, Colour)>,
     tick: Option<bool>,
     /// Opens a sub-list.
     more: bool,
     current: bool,
     enabled: bool,
+    /// Faint, yet it takes the focus; choosing it only nudges it.
+    faint: bool,
 }
 
 impl<K> Line<K> {
@@ -58,15 +70,36 @@ impl<K> Line<K> {
             text: text.into(),
             value: String::new(),
             accent: false,
+            ink: None,
+            lines: Vec::new(),
             tick: None,
             more: false,
             current: false,
             enabled: true,
+            faint: false,
         }
     }
 
     pub(crate) fn value(mut self, value: impl Into<String>, accent: bool) -> Line<K> {
         (self.value, self.accent) = (value.into(), accent);
+        self
+    }
+
+    /// The value in a colour of its own.
+    pub(crate) fn ink(mut self, ink: Colour) -> Line<K> {
+        self.ink = Some(ink);
+        self
+    }
+
+    /// Adds a line under the text.
+    pub(crate) fn line(mut self, text: impl Into<String>, colour: Colour) -> Line<K> {
+        self.lines.push((text.into(), colour));
+        self
+    }
+
+    /// A faint row that keeps the focus; the owner nudges it when chosen.
+    pub(crate) fn faint(mut self, faint: bool) -> Line<K> {
+        self.faint = faint;
         self
     }
 
@@ -111,7 +144,8 @@ impl<K: PartialEq> Item<K> {
                 a == b && texts_a == texts_b
             }
             (Item::Divider, Item::Divider) => true,
-            (a @ (Item::Heading(..) | Item::Note(_)), b) => a == b,
+            (Item::Space(a), Item::Space(b)) => a == b,
+            (a @ (Item::Heading(..) | Item::Note(_) | Item::Alert(_)), b) => a == b,
             _ => false,
         }
     }
@@ -120,7 +154,9 @@ impl<K: PartialEq> Item<K> {
         match self {
             Item::Row(line) => line.enabled,
             Item::Switch(..) => true,
-            Item::Heading(..) | Item::Divider | Item::Note(_) => false,
+            Item::Heading(..) | Item::Divider | Item::Note(_) | Item::Alert(_) | Item::Space(_) => {
+                false
+            }
         }
     }
 
@@ -128,7 +164,9 @@ impl<K: PartialEq> Item<K> {
         match self {
             Item::Row(line) => Some(&line.key),
             Item::Switch(key, ..) => Some(key),
-            Item::Heading(..) | Item::Divider | Item::Note(_) => None,
+            Item::Heading(..) | Item::Divider | Item::Note(_) | Item::Alert(_) | Item::Space(_) => {
+                None
+            }
         }
     }
 }
@@ -292,9 +330,20 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
         ]
     }
 
-    /// The scene node of the row at `at` of the current list, for what an owner draws on it.
-    pub(crate) fn row_root(&mut self, at: usize) -> NodeId {
-        self.panel.row(at).root()
+    /// Nudges the row of `key` in the current list: it can't do anything now.
+    pub(crate) fn nudge(&mut self, ui: &mut impl Stage, key: &K) {
+        if let Some(at) = self.items().iter().position(|item| item.key() == Some(key)) {
+            self.panel.row(at).nudge(ui);
+        }
+    }
+
+    /// The groups of the rooms of the current list in order, and their width, for the owner to fill.
+    pub(crate) fn spaces(&self) -> (Vec<NodeId>, f32) {
+        let rooms = (self.items().iter().enumerate())
+            .filter(|(_, item)| matches!(item, Item::Space(_)))
+            .map(|(at, _)| self.panel.space(at))
+            .collect();
+        (rooms, self.panel.content_width())
     }
 
     fn top(&self) -> &(L, Vec<Item<K>>) {
@@ -315,6 +364,12 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
                 if !line.value.is_empty() {
                     row.set_value(ui, &line.value, line.accent);
                 }
+                if line.ink.is_some() {
+                    row.set_value_ink(ui.scene(), line.ink);
+                }
+                if line.faint {
+                    row.set_faint(ui.scene(), true);
+                }
                 if line.tick.is_some() {
                     row.set_tick(ui, line.tick);
                 }
@@ -327,6 +382,9 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
                 if !line.enabled {
                     row.set_enabled(ui.scene(), false);
                 }
+                if !line.lines.is_empty() {
+                    self.panel.set_row_lines(ui, at, &line.lines);
+                }
             }
             Item::Switch(_, texts, on) => {
                 self.panel.add_switch(ui, *texts, *on);
@@ -336,6 +394,13 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
             }
             Item::Note(text) => {
                 self.panel.add_note(ui, text);
+            }
+            Item::Alert(text) => {
+                let at = self.panel.add_note(ui, text);
+                self.panel.set_note_colour(ui.scene(), at, theme::ERROR);
+            }
+            Item::Space(height) => {
+                self.panel.add_space(ui, *height);
             }
         }
     }
@@ -355,6 +420,12 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
                 if (&old.value, old.accent) != (&new.value, new.accent) {
                     row.set_value(ui, &new.value, new.accent);
                 }
+                if old.ink != new.ink {
+                    row.set_value_ink(ui.scene(), new.ink);
+                }
+                if old.faint != new.faint {
+                    row.set_faint(ui.scene(), new.faint);
+                }
                 if old.tick != new.tick {
                     row.set_tick(ui, new.tick);
                 }
@@ -363,6 +434,9 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
                 }
                 if old.current != new.current {
                     row.set_current(ui, new.current);
+                }
+                if old.lines != new.lines {
+                    self.panel.set_row_lines(ui, at, &new.lines);
                 }
             }
             (Item::Switch(..), Item::Switch(_, _, on)) => self.panel.switch(at).set_on(ui, *on),
@@ -384,12 +458,24 @@ impl<L, K: Clone + PartialEq> Sheet<L, K> {
             .collect()
     }
 
+    /// The lines under the row with this text.
+    pub(crate) fn lines_of(&self, text: &str) -> Vec<String> {
+        (self.items().iter())
+            .find_map(|item| match item {
+                Item::Row(line) if line.text == text => {
+                    Some(line.lines.iter().map(|(text, _)| text.clone()).collect())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("a row {text} in {:?}", self.lines()))
+    }
+
     /// The sentences of the current list.
     #[cfg(test)]
     pub(crate) fn notes(&self) -> Vec<String> {
         (self.items().iter())
             .filter_map(|item| match item {
-                Item::Note(text) => Some(text.clone()),
+                Item::Note(text) | Item::Alert(text) => Some(text.clone()),
                 _ => None,
             })
             .collect()
