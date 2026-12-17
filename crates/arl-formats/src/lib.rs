@@ -22,7 +22,8 @@ pub mod text;
 pub use adf::Adf;
 pub use bytes::{ByteSource, FileSource, RangeSource};
 pub use container::{
-    Container, ContainerEntry, ContainerError, Containers, FolderContainer, Limits,
+    Container, ContainerEntry, ContainerError, Containers, FolderContainer, LhaAttributes,
+    LhaWriter, Limits,
 };
 pub use cue::{CueFile, CueSheet, CueTrack, TrackMode};
 pub use group::{DiskGrouper, DiskSet, SetDisk};

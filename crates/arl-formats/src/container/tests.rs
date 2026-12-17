@@ -501,6 +501,66 @@ fn lha_with_unsafe_names_is_refused() {
     ));
 }
 
+#[test]
+fn written_lha_reads_back() {
+    let at = |seconds| LhaAttributes {
+        protect: 0,
+        mtime: Timestamp(seconds),
+    };
+    let disk = adf("Spiel");
+    let mut writer = LhaWriter::new(Vec::new());
+    writer.add_folder("Spiel", at(1_000_000_000)).unwrap();
+    writer
+        .add_file("Spiel/Spiel.slave", b"slave bytes", at(1_000_000_001))
+        .unwrap();
+    writer
+        .add_file("Spiel/Disk.1", &disk, at(1_000_000_002))
+        .unwrap();
+    writer.add_file("Spiel/data/Über", b"", at(0)).unwrap();
+    writer.add_file("Spiel.info", b"\xE3\x10", at(5)).unwrap();
+    let bytes = writer.finish().unwrap();
+    assert_eq!(
+        (&bytes[2..7], bytes[20], bytes[23]),
+        (&b"-lhd-"[..], 2, b'A')
+    );
+    let mut lha = open(FileType::Lha, bytes);
+    assert_eq!(
+        names(&mut *lha),
+        [
+            "Spiel",
+            "Spiel/Spiel.slave",
+            "Spiel/Disk.1",
+            "Spiel/data/Über",
+            "Spiel.info"
+        ]
+    );
+    assert!(entry(&mut *lha, "Spiel").is_folder);
+    assert_eq!(content(&mut *lha, "Spiel/Disk.1"), disk);
+    assert_eq!(content(&mut *lha, "Spiel/Spiel.slave"), b"slave bytes");
+    assert_eq!(content(&mut *lha, "Spiel/data/Über"), b"");
+    let slave = entry(&mut *lha, "Spiel/Spiel.slave");
+    assert_eq!(slave.mtime, Some(Timestamp(1_000_000_001)));
+}
+
+#[test]
+fn written_lha_keeps_the_protection_bits_and_never_starts_a_header_with_0() {
+    let attributes = LhaAttributes {
+        protect: 0b0100_0010,
+        mtime: BUILT,
+    };
+    // Names around 256 bytes of header hit the padding rule.
+    for len in 200..260 {
+        let name = "n".repeat(len);
+        let mut writer = LhaWriter::new(Vec::new());
+        writer.add_file(&name, b"x", attributes).unwrap();
+        let bytes = writer.finish().unwrap();
+        assert_ne!(bytes[0], 0);
+        assert_eq!(bytes[19], 0b0100_0010);
+        let mut lha = open(FileType::Lha, bytes);
+        assert_eq!(content(&mut *lha, &name), b"x");
+    }
+}
+
 // ISO
 
 #[test]

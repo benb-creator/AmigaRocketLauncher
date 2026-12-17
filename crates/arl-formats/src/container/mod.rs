@@ -3,6 +3,7 @@
 mod folder;
 mod iso;
 mod lha;
+mod lha_writer;
 mod seven_zip;
 mod zip_archive;
 
@@ -17,6 +18,7 @@ use crate::{ByteSource, FileSource, FileType};
 pub use folder::FolderContainer;
 use iso::IsoContainer;
 use lha::LhaContainer;
+pub use lha_writer::{LhaAttributes, LhaWriter};
 use seven_zip::SevenZipContainer;
 use zip_archive::ZipContainer;
 
