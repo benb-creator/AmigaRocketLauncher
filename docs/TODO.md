@@ -55,7 +55,7 @@ Done on 2026-12-17: ARL runs on the user's THEA1200 in Workbench mode ("runs fin
 
 - Same key everywhere: pass the same `QuitKey` to WHDLoad for every game, which overrides the slave's own key, and show that one key on Details and the launch screen. Check whether these two slaves have a quit key other than F10 in their header.
 - Research a way out that works when a game takes over the keyboard or hangs: a pad button combination; the device's HOME menu (on the pad, so useless with a broken pad; is there a keyboard way?); an NMI that WHDLoad catches; other WHDLoad options; the THEA1200 JIT as a cause of hangs (B06 saw a stall with Amiberry's JIT). This was the "quit-key research" question; the user now asks for it.
-- Until every game has a way out, games that didn't return when tested (on the PC in Amiberry, or on the device) are not offered on the stick, per "only games that can start".
+- Games that start but didn't come back when tested stay on the stick (user decision). Their Details screen says so directly below the [Play] button, with what to do (e.g. the way out that works for them, or that switching off is the only way). The same place shows other start information, such as an error the game had last time.
 
 ## 4. THEA1200: ADF games through WHDLoad
 
