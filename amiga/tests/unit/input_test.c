@@ -197,8 +197,10 @@ void test_input_reset_forgets_held_keys(void)
     input_init(&input, &script.source);
     uint8_t roles[16];
     CHECK(pass(&input, 100, roles, NULL) == 1 && roles[0] == ROLE_MENU);
-    /* Back from a game: the quit key F10 is still down. */
+    /* Back from a game: the quit key F10 is still down, and the new window shows the pointer. */
+    script.pointer_shown = true;
     input_reset(&input);
+    CHECK(!script.pointer_shown);
     while (script.now < 1500)
         CHECK(pass(&input, 100, roles, NULL) == 0);
     CHECK(!input_busy(&input));

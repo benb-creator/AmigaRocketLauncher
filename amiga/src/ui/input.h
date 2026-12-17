@@ -111,7 +111,7 @@ void input_wait(Input *input, uint32_t ms);
 bool input_next(Input *input, InputEvent *event);
 /* Whether the loop should wake often: a pad to read, a key held. */
 bool input_busy(const Input *input);
-/* Forgets keys and buttons held, e.g. after a game: their releases count for nothing. */
+/* After a game: forgets keys and buttons held (their releases count for nothing) and hides the pointer. */
 void input_reset(Input *input);
 
 #endif

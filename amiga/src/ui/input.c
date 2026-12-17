@@ -267,4 +267,7 @@ void input_reset(Input *input)
     if (input->mouse_port)
         input->pad[0] = input_pad(input, 0);
     input->count = 0;
+    /* The screen's new window shows the system's pointer; the last input was the quit key. */
+    input->pointer_shown = true;
+    input_set_pointer(input, false);
 }
