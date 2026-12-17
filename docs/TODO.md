@@ -35,9 +35,19 @@ Also from the user (2026-12-17). These apply to both the GUI and the terminal to
 - **Show whether the games were scanned.** For each game folder and stick: never scanned, scanning, or scanned (when, how many games).
 - **Real progress while scanning and preparing.** Today only "Prepare for …" and "Looking at the games …" show for a long time while the stick's light flashes. Show a percentage, what is being done (e.g. "Copying 37 of 212 games", "Drawing covers"), the time elapsed and an estimate of the time left. This applies to the scan of game folders and sticks and to stick preparation.
 
-## 3. THEA1200: first run on the real device
+## 3. THEA1200: after the first run on the real device
 
-The user runs `docs/thea1200-first-run.md` and sends `ARL/state/log.txt` and `log-previous.txt`. Then fix what the device shows: RGL's RTG driver, the pad through lowlevel.library, free memory, WHDLoad with the device's JIT, and tile reads from the stick.
+Done on 2026-12-17: ARL runs on the user's THEA1200 in Workbench mode ("runs fine"). From the two logs:
+
+- The device has cybergraphics 41.4 and no Picasso96API, so the cgx backend runs: 1280×720, 16 bit, R5G6B5PC, copied by lock. lowlevel 40.35; pad port 1 type 4. Free 9.9 MB (chip 2.0 MB); 4,345 games in the catalog; 6.0 MB in use.
+- Within budget: first page 433–442 ms (1 s); Play → WHDLoad 562–607 ms (1 s); quit → Details 226–265 ms (1 s).
+- Over budget: tiles shown after 3,056 ms on the first start after preparing (1.5 s), 674 ms on the next start; quit → Details 1,022 ms on the first return of a run (later ones about 0.25 s). Find what is cold the first time (stick reads, fonts, cover) and fix it.
+- To find out:
+  - Das Boot returned 101 twice. Look up what WHDLoad's 101 means, and give the user its reason on Details.
+  - Cannon Soccer (795 ms) and Chrome (697 ms) returned 0 almost at once. That is probably a failed start counted as a success. Find what WHDLoad did, and treat returns that come this early as failures with a reason.
+  - Cybernetix and Donkey Kong have no "returned" line, so the run ended during the game. Ask the user whether they returned; if not, record "does not return" for them.
+  - "catalog: open" has an empty field in the log.
+- Still to check with the user: the pad's buttons, and mouse pointing and clicks.
 
 ## 4. THEA1200: ADF games through WHDLoad
 
