@@ -22,6 +22,9 @@ bool file_exists(const char *path);
 /* Writes data as tmp, then puts tmp in place of path. On AmigaOS path is deleted first, as Rename
    does not replace a file; a reader that finds no path takes tmp (stick-catalog.md 8). */
 bool file_replace(const char *path, const char *tmp, const void *data, uint32_t size);
+/* Puts from in place of to (both in one folder); false when from is missing (to is then kept) or
+   can't be renamed. On AmigaOS to is deleted first, as Rename does not replace a file. */
+bool file_rename(const char *from, const char *to);
 /* dir and name joined into out ("DH2:" + "ARL" is "DH2:ARL"); false when it doesn't fit. */
 bool file_join(char *out, uint32_t size, const char *dir, const char *name);
 

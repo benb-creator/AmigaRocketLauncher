@@ -14,6 +14,10 @@ typedef struct {
 void log_init(Log *log);
 /* Adds one line; a line that doesn't fit any more is dropped. */
 void log_add(Log *log, const char *format, ...) __attribute__((format(printf, 2, 3)));
+/* At start, before the first log_save: the last run's log.txt becomes log-previous.txt in place of
+   an older one, so a restart keeps it, and there are never more than two. A log.new without
+   log.txt (a log_save cut off between delete and rename) is that last log. False when there is none. */
+bool log_keep_previous(const char *folder);
 /* Writes the lines as log.txt in folder (ARL/state, made by ARL on the PC). */
 bool log_save(const Log *log, const char *folder);
 

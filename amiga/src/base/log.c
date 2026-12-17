@@ -30,6 +30,15 @@ void log_add(Log *log, const char *format, ...)
     log->used += length;
 }
 
+bool log_keep_previous(const char *folder)
+{
+    char last[256], tmp[256], previous[256];
+    if (!file_join(last, sizeof last, folder, "log.txt") || !file_join(tmp, sizeof tmp, folder, "log.new")
+        || !file_join(previous, sizeof previous, folder, "log-previous.txt"))
+        return false;
+    return file_rename(file_exists(last) ? last : tmp, previous);
+}
+
 bool log_save(const Log *log, const char *folder)
 {
     char path[256], tmp[256];

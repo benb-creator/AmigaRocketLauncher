@@ -47,6 +47,11 @@ bool file_exists(const char *path)
     return stat(path, &info) == 0;
 }
 
+bool file_rename(const char *from, const char *to)
+{
+    return rename(from, to) == 0;
+}
+
 bool file_replace(const char *path, const char *tmp, const void *data, uint32_t size)
 {
     int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0644);

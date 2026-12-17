@@ -316,7 +316,10 @@ bool app_open(App *app, Mem *mem, const AppSetup *setup)
     log_init(&app->log);
     log_add(&app->log, "Amiga Rocket Launcher %s (%s)", ARL_VERSION, ARL_DATE);
     log_add(&app->log, "%s", setup->system);
-    if (!file_join(app->state_folder, sizeof app->state_folder, setup->folder, "state") || !app_take_back(app))
+    if (!file_join(app->state_folder, sizeof app->state_folder, setup->folder, "state"))
+        return false;
+    log_keep_previous(app->state_folder);
+    if (!app_take_back(app))
         return false;
     app->ui = (Ui){&app->canvas, &app->fonts, DEVICE_KEYBOARD};
     app->hints.pointed = -1;

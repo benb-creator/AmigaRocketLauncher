@@ -38,6 +38,14 @@ bool file_exists(const char *path)
     return lock != 0;
 }
 
+bool file_rename(const char *from, const char *to)
+{
+    if (!file_exists(from))
+        return false;
+    DeleteFile((CONST_STRPTR)to);
+    return Rename((CONST_STRPTR)from, (CONST_STRPTR)to);
+}
+
 bool file_replace(const char *path, const char *tmp, const void *data, uint32_t size)
 {
     BPTR handle = Open((CONST_STRPTR)tmp, MODE_NEWFILE);

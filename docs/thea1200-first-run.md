@@ -44,7 +44,7 @@ Note anything that is not as described.
 
 ## 4. What to send back
 
-- The file `ARL/state/log.txt` from the stick. ARL writes it anew each time it starts, so take the stick to the PC right after check 8. It holds ARL's version, the Kickstart, free memory, screen mode, gamepad type, the titles of the games you started, and the measured times.
+- The files `ARL/state/log.txt` and `ARL/state/log-previous.txt` from the stick. ARL keeps the logs of its last two starts: `log.txt` of the last one, `log-previous.txt` of the one before, so the run you checked is still there if you switched the THEA1200 off and on once more. They hold ARL's version, the Kickstart, free memory, screen mode, gamepad type, the titles of the games you started, and the measured times.
 - Your notes on the 8 checks.
 - A photo of the screen wherever something looks wrong.
 - If you know them: the Workbench settings you use (model, memory, JIT on or off).

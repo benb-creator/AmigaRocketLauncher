@@ -8,6 +8,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 
 static void write_file(const char *path, const char *text)
 {
@@ -144,6 +145,33 @@ void test_log_adds_lines_and_drops_what_does_not_fit(void)
     uint32_t full = log.used;
     log_add(&log, "%s", line);
     CHECK(log.used == full);
+}
+
+void test_log_keeps_the_previous_run(void)
+{
+    static Log log;
+    char folder[512], path[512];
+    strcpy(folder, test_path("logs"));
+    mkdir(folder, 0755);
+    CHECK(!log_keep_previous(folder));
+    strcpy(path, test_path("logs/log.txt"));
+    write_file(path, "first run");
+    CHECK(log_keep_previous(folder));
+    CHECK(!file_exists(path));
+    strcpy(path, test_path("logs/log-previous.txt"));
+    CHECK(strcmp(read_file(path), "first run") == 0);
+    log_init(&log);
+    log_add(&log, "second run");
+    CHECK(log_save(&log, folder) && log_keep_previous(folder));
+    CHECK(strstr(read_file(path), "second run") != NULL);
+    /* A save cut off after deleting log.txt left log.new. */
+    strcpy(path, test_path("logs/log.new"));
+    write_file(path, "third run");
+    CHECK(log_keep_previous(folder));
+    strcpy(path, test_path("logs/log-previous.txt"));
+    CHECK(strcmp(read_file(path), "third run") == 0);
+    CHECK(!log_keep_previous(folder));
+    CHECK(strcmp(read_file(path), "third run") == 0);
 }
 
 void test_clock_is_steady(void)
