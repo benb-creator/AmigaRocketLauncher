@@ -116,7 +116,7 @@ See `docs/design/thea1200-frontend.md` and `docs/research/thea1200-route-b.md`.
   - The check on the PC in Amiberry whether a game returns to ARL, which fills "returns" (`Install::returns`): not done, as the emulator may not run on this machine now. Until then every filled install is "not tested".
   - Not verified: whether the slaves accept the user's dumps (about half check a CRC, `thea1200-route-b.md` §1.2); a wrong release shows on the device as a failed start, and the next preparation leaves the record out.
   - Not verified: whether the Carousel and the front end's unpacker take `-lh0-` archives.
-  - Installs with several releases, RawDIC with standard tracks only, file-copy patterns (all files of the disks are copied) and cancelling the download (the look cannot be cancelled yet).
+  - Not done: installs with several releases, RawDIC with standard tracks only, and what scripts do besides copying (patterns, renames, decrunching: all files of the disks are copied as they are). The look at a stick cannot be cancelled yet, also not while it fetches the archives; the first index of all nine archives takes a while (about 10 s for three in a debug build).
 - B12 + R09: the generic kickemu slave, which boots an ADF as `Disk.1`.
 - Optional research: a quit key for games that take over the keyboard under the generic slave (about 15–20 % of ADF games).
 
