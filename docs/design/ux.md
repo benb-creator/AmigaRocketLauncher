@@ -308,9 +308,9 @@ Sub-screens:
 
 1. Check before launch: ROM present (else 2.11), game files reachable (else error dialog).
 2. **Lights down** (animation 12): everything fades out to plain `bg` except the cover, which moves to the centre (384×480 at 768, 150) with its glow. Below: title (display-l), one status line, a 384×6 progress bar when there is something to wait for: "Unpacking …", "Getting WHDLoad (once only) · 64 %". Hints at y 910–962: "Back to the launcher: HOME + MENU · keyboard: F12, then Quit", and for games with more disks than drives "Next disk: HOME + R".
-3. The screen stays at least 1200 ms, then fades to black and the emulator takes over the display.
+3. The screen stays at least 1200 ms, then fades to black and the emulator takes over the display: full screen on a kiosk or when ARL is full screen, else in its own resizable window (`decisions.md`).
 4. **WHDLoad missing and its download fails:** dialog "WHDLoad could not be fetched. It is needed once, for hard-drive games. Check the internet connection." [Try again] [Close]. Other games are not affected.
-5. **Return** (any way of leaving the emulator, including the "Back to launcher" icon on the Amiga's Workbench): black, then Details fades in, focus on Play. "Recently played" is updated.
+5. **Return** (any way of leaving the emulator, including closing its window on a desktop and the "Back to launcher" icon on the Amiga's Workbench): black, then Details fades in, focus on Play. "Recently played" is updated.
 6. **Did not start** (emulator ended within 5 s or reported an error): dialog "Nebula Run did not start" with the reason, [Try again] [Emulator settings] [Close], "Details" for the log lines.
 
 ### 2.8 Menu

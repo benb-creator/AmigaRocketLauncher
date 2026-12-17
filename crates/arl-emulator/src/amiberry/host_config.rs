@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-use crate::{CommandLine, ControllerFiles, LaunchPlan};
+use crate::{CommandLine, ControllerFiles, GameScreen, LaunchPlan};
 
 /// ARL's Amiberry home (`<data>/amiberry`) with the host configuration and environment of each run, so
 /// that the user's own Amiberry setup stays untouched.
@@ -46,11 +46,17 @@ impl HostConfig {
 
     /// The content of `amiberry.conf` for a game start, or for a run without a game (`plan` is `None`).
     pub fn text(&self, plan: Option<&LaunchPlan>) -> String {
+        // 0: a resizable window of Amiberry's default size (720 x 568, twice a PAL low-resolution
+        // picture); 2: full screen in the desktop's mode.
+        let fullscreen = match plan.map(|plan| plan.screen) {
+            Some(GameScreen::Window) => 0,
+            _ => 2,
+        };
         let mut text = format!(
             "update_check=0\n\
              default_open_gui_key={}\n\
              default_quit_key={}\n\
-             default_fullscreen_mode=2\n\
+             default_fullscreen_mode={fullscreen}\n\
              default_whd_quit_on_exit=yes\n\
              default_whd_showsplash=no\n",
             HostConfig::MENU_KEY,
@@ -209,6 +215,20 @@ mod tests {
         #[cfg(target_os = "linux")]
         for name in ["XDG_CONFIG_HOME", "XDG_DATA_HOME"] {
             assert!(environment.contains(&(name.to_string(), "/data/amiberry/settings".into())));
+        }
+    }
+
+    #[test]
+    fn desktop_window_starts_the_game_in_a_window() {
+        let host = HostConfig::new(PathBuf::from("/data/amiberry"));
+        let mut plan = plan();
+        for (screen, line) in [
+            (GameScreen::Window, "default_fullscreen_mode=0"),
+            (GameScreen::FullScreen, "default_fullscreen_mode=2"),
+            (GameScreen::Kiosk, "default_fullscreen_mode=2"),
+        ] {
+            plan.screen = screen;
+            assert!(lines(&host.text(Some(&plan))).contains(&line), "{screen:?}");
         }
     }
 
