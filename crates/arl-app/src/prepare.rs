@@ -215,6 +215,12 @@ impl PrepareStick {
         for (_, word) in notes.iter().filter(|(applies, _)| *applies) {
             let _ = writeln!(out, "  {}", texts.get(*word));
         }
+        if !plan.old_drawers.is_empty() {
+            let size = plan.old_drawers.iter().map(|drawer| drawer.size).sum();
+            let count = texts.number(plan.old_drawers.len() as u64);
+            let line = texts.fill(Word::PrepOldDrawers, &[&count, &texts.size(size)]);
+            let _ = writeln!(out, "  {line}");
+        }
         let root = stick
             .root()
             .map(|root| root.to_path_buf())
