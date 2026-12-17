@@ -3,6 +3,9 @@
 
 AMIGA_CC ?= $(firstword $(wildcard /workspace/arl-cache/amiga-gcc/current/bin/m68k-amigaos-gcc) m68k-amigaos-gcc)
 HOST_CC ?= cc
+VASM ?= $(firstword $(wildcard $(dir $(AMIGA_CC))vasmm68k_mot) vasmm68k_mot)
+LHA ?= $(firstword $(wildcard /workspace/arl-cache/lhasa/bin/lha) lha)
+NDK ?= $(dir $(AMIGA_CC))../m68k-amigaos/ndk-include
 
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' ../Cargo.toml | head -n 1)
 DATE := $(shell date +%-d.%-m.%Y)
@@ -17,6 +20,11 @@ HOST_FLAGS := -O1 -g -no-pie -fsanitize=address,undefined -fno-sanitize-recover=
 PORTABLE := src/cli.c $(wildcard src/base/*.c src/logic/*.c src/ui/*.c src/ui/*/*.c)
 HEADERS := $(wildcard src/*.h src/*/*.h src/*/*/*.h)
 TESTS := $(wildcard tests/unit/*.c)
+
+SLAVES := build/slave/ARLDisk13.slave build/slave/ARLDisk31.slave
+WHDLOAD_DEV_SHA256 := f43ca6e5abc228f37d561d3772aa0fa791e900a90a39a0e87b3f78711448d1f4
+VASM_FLAGS := -Fhunkexe -nosym -quiet -Islave -Ibuild/whdload/WHDLoad/Include \
+	-Ibuild/whdload/WHDLoad/Src/sources -I$(NDK)
 
 .PHONY: arl test shots dist e2e slave clean
 
@@ -57,9 +65,9 @@ build/host/shots: $(PORTABLE) $(wildcard src/host/*.c) tests/shots/shots.c $(HEA
 	@mkdir -p $(@D)
 	$(HOST_CC) $(HOST_FLAGS) -o $@ $(filter %.c,$^)
 
-dist: build/arl
+dist: build/arl $(SLAVES)
 	rm -rf dist && mkdir -p dist/ARL
-	cp build/arl $(wildcard scripts/*) dist/ARL/
+	cp build/arl $(wildcard scripts/*) $(SLAVES) dist/ARL/
 
 # The local runs in Amiberry with the user's Workbench image and ROM (tools/amiga-run.sh), one after
 # the other; seldom, as the machine is shared.
@@ -70,8 +78,30 @@ build/e2e/%: tests/e2e/%.c
 	@mkdir -p $(@D)
 	$(AMIGA_CC) $(AMIGA_FLAGS) -o $@ $<
 
-slave:
-	@echo "make slave builds the generic slave from B12 on."; false
+# The generic slave (slave/README) for Kickstart 1.3 and 3.1. WHDLoad's Kickstart emulation and
+# include files come from its developer package, fetched once from WHDLoad's download archive
+# (no https there, hence the checksum: WHDLoad 20.1 of 2026-10-13).
+slave: $(SLAVES)
+
+build/slave/ARLDisk13.slave: slave/ARLDisk.asm $(wildcard slave/lvo/*.i) build/whdload/WHDLoad
+	@mkdir -p $(@D)
+	$(VASM) $(VASM_FLAGS) -o $@ $<
+
+build/slave/ARLDisk31.slave: slave/ARLDisk.asm $(wildcard slave/lvo/*.i) build/whdload/WHDLoad
+	@mkdir -p $(@D)
+	$(VASM) $(VASM_FLAGS) -DKICK31 -o $@ $<
+
+build/whdload/WHDLoad: build/whdload/WHDLoad_dev.lha
+	rm -rf $@
+	cd $(@D) && $(LHA) -xq WHDLoad_dev.lha
+	touch $@
+
+build/whdload/WHDLoad_dev.lha:
+	@mkdir -p $(@D)
+	curl -fsSL --max-time 300 -o $@.part http://archive.whdload.de/WHDLoad_dev.lha
+	echo "$(WHDLOAD_DEV_SHA256)  $@.part" | sha256sum -c --quiet || \
+		{ echo "WHDLoad_dev.lha changed: check its new release, then its SHA-256 in amiga/Makefile"; exit 1; }
+	mv $@.part $@
 
 clean:
 	rm -rf build dist

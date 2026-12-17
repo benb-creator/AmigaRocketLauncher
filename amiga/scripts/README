@@ -23,6 +23,10 @@ Files
   install      adds the start to S:User-Startup
   install.info its icon: a double-click runs install
   uninstall    takes it out again
+  ARLDisk13.slave, ARLDisk31.slave
+               ARL's generic WHDLoad slave for Kickstart 1.3 and 3.1: it
+               boots Disk.1 of its drawer; F9 puts in the next disk
+  floppies/    floppy games packed with that slave, for ARL only
   catalog/     the list of games, written by ARL on the PC
   state/       favourites and recently played, written here
 
@@ -31,4 +35,6 @@ Licences
   Fonts Inter and Barlow Condensed: SIL Open Font License 1.1; its
   text is in ui/.
   Game descriptions from Wikipedia: CC BY-SA 4.0.
+  ARL's generic slave: public domain, made with WHDLoad's Kickstart
+  emulation kick13.s and kick31.s (public domain).
   WHDLoad by Bert Jahn, from whdload.de; not part of ARL.

@@ -15,3 +15,8 @@ division. Copyright (C) Free Software Foundation, Inc., under the GNU General Pu
 version 3 (GPL-3.0.txt) with the GCC Runtime Library Exception, version 3.1
 (https://www.gnu.org/licenses/gcc-exception-3.1.html), which allows a program compiled by GCC to
 be distributed under terms of its own choice.
+
+ARL's generic WHDLoad slave, ARLDisk13.slave and ARLDisk31.slave in the same folder, is in the
+public domain. It is assembled with vasm from ARL's ARLDisk.asm and WHDLoad's Kickstart emulation
+kick13.s and kick31.s by Wepl, JOTD and Psygore (":Copyright. Public Domain"), from WHDLoad's
+developer package (https://www.whdload.de/); WHDLoad itself is not part of it.

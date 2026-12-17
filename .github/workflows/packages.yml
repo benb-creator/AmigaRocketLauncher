@@ -46,7 +46,9 @@ jobs:
       - name: Build
         run: |
           ARL_CACHE="$HOME/arl-cache" tools/amiga-toolchain.sh
-          make -C amiga dist AMIGA_CC="$HOME/arl-cache/amiga-gcc/current/bin/m68k-amigaos-gcc"
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends lhasa
+          make -C amiga dist AMIGA_CC="$HOME/arl-cache/amiga-gcc/current/bin/m68k-amigaos-gcc" \
+            LHA="$(command -v lha || command -v lhasa)"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: thea1200-front-end

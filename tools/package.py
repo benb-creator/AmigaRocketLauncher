@@ -369,6 +369,8 @@ class Package:
             ("Wikipedia leads", "data/db/wikipedia-amiga.json.gz", "CC-BY-SA-4.0", "CC-BY-SA-4.0-Wikipedia.txt"),
             ("libnix", "amiga/thea1200/ARL/arl", "public domain", "THEA1200.txt"),
             ("libgcc of GCC", "amiga/thea1200/ARL/arl", "GPL-3.0 WITH GCC-exception-3.1", "GPL-3.0.txt, THEA1200.txt"),
+            ("WHDLoad's Kickstart emulation (kick13.s, kick31.s)", "amiga/thea1200/ARL/ARLDisk*.slave",
+             "public domain", "THEA1200.txt"),
             ("WHDLoad", "not included", "-", "WHDLoad.txt")]
         text = third_party.text(f"{self.pins['title']} {self.cargo.version}", components)
         (licences / "THIRD-PARTY.txt").write_text(text, encoding="utf-8")
