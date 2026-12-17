@@ -324,7 +324,7 @@ Game records, one per game the user started or changed, in any order:
 | 4 | 4 | number of its last start, 0 when never started here |
 | 8 | 2 | times started here |
 | 10 | 1 | flags: bit 0 favourite changed here, bit 1 favourite |
-| 11 | 1 | result of the last start: 0 fine, else WHDLoad's return code (255 for more). 1 (minor 1): WHDLoad returned 0 within 1.5 s of its start, too early for the game to have run, so a start that failed; WHDLoad itself never returns 1 |
+| 11 | 1 | result of the last start: 0 fine, else WHDLoad's return code (255 for more). ARL's own codes (minor 1), which WHDLoad never returns: 1 WHDLoad returned 0 within 1.5 s of its start, too early for the game to have run; 2 the game's archive could not be unpacked; 3 the unpacked archive has no such slave. All three are starts that failed |
 | 12 | 1 | which of its launch records started last, counted from 0; 255 for none |
 | 13 | 2 | the AmigaDOS error WHDLoad's message named for the last start, e.g. 205; 0 for none or not known (minor 1) |
 | 15 | 1 | reserved, 0 |

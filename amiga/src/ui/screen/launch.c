@@ -5,8 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
-/* The cover in the centre, over title and keys (ux.md 2.7 at 2/3). */
-enum { COVER_Y = 110, TITLE_W = 1000 };
+/* The cover in the centre, over title and keys (ux.md 2.7 at 2/3); the bar of an archive under them. */
+enum { COVER_Y = 110, TITLE_W = 1000, BAR_W = 400, BAR_H = 6 };
 
 void launch_keys(char *keys, uint32_t size, const Launch *launch)
 {
@@ -44,6 +44,31 @@ static void launch_draw(Screen *screen, Ui *ui)
         canvas_text(ui->canvas, &fonts->label, x + icon, y, LAUNCH_NOTE, length, COLOUR_TEXT);
     } else
         launch_line(ui, &fonts->label, y, launch->keys, COLOUR_TEXT_DIM);
+    if (launch->size) {
+        y = launch->progress_y;
+        launch_line(ui, &fonts->meta, y, launch->progress, COLOUR_TEXT_DIM);
+        y += fonts->meta.line + 8;
+        uint32_t done = launch->launcher->progress < launch->size ? launch->launcher->progress : launch->size;
+        int width = (int)((uint64_t)BAR_W * done / launch->size);
+        canvas_fill(ui->canvas, rect_make((1280 - BAR_W) / 2, y, BAR_W, BAR_H), COLOUR_SURFACE_HI);
+        canvas_fill(ui->canvas, rect_make((1280 - BAR_W) / 2, y, width, BAR_H), COLOUR_ACCENT);
+    }
+}
+
+void launch_set_progress(LaunchScreen *launch, Ui *ui)
+{
+    if (!launch->size)
+        return;
+    /* Tenths of a MB, or KB for an archive under 1 MB. */
+    uint32_t done = launch->launcher->progress, size = launch->size;
+    if (size >= 1024 * 1024) {
+        uint32_t a = (uint32_t)((uint64_t)done * 10 / (1024 * 1024)), b = (uint32_t)((uint64_t)size * 10 / (1024 * 1024));
+        snprintf(launch->progress, sizeof launch->progress, "Unpacking %lu.%lu of %lu.%lu MB", (unsigned long)(a / 10),
+            (unsigned long)(a % 10), (unsigned long)(b / 10), (unsigned long)(b % 10));
+    } else
+        snprintf(launch->progress, sizeof launch->progress, "Unpacking %lu of %lu KB", (unsigned long)(done / 1024),
+            (unsigned long)((size + 1023) / 1024));
+    canvas_change(ui->canvas, rect_make(0, launch->progress_y, 1280, ui->fonts->meta.line + 8 + BAR_H));
 }
 
 static uint32_t launch_hints(Screen *screen, Hint *hints)
@@ -64,4 +89,9 @@ void launch_init(LaunchScreen *launch, App *app, const uint16_t *cover)
     launch->title = app->catalog.games[app->launcher.game].title;
     launch->stays = record->returns == DOES_NOT_RETURN;
     launch_keys(launch->keys, sizeof launch->keys, record);
+    launch->launcher = &app->launcher;
+    launch->size = record->method == METHOD_ARCHIVE ? (record->unpacked ? record->unpacked : 1) : 0;
+    const Fonts *fonts = app_ui(app)->fonts;
+    launch->progress_y = (int16_t)(COVER_Y + COVER_H + 24 + fonts->title.line + 12 + fonts->label.line + 24);
+    launch_set_progress(launch, app_ui(app));
 }

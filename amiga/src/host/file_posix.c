@@ -1,9 +1,12 @@
-#define _POSIX_C_SOURCE 200809L
+#define _XOPEN_SOURCE 700
 
 #include "base/file.h"
 
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -71,4 +74,18 @@ bool file_replace(const char *path, const char *tmp, const void *data, uint32_t 
         return false;
     }
     return rename(tmp, path) == 0;
+}
+
+bool file_delete(const char *path)
+{
+    return unlink(path) == 0;
+}
+
+bool file_full_name(const char *path, char *out, uint32_t size)
+{
+    char full[PATH_MAX];
+    if (!realpath(path, full) || strlen(full) >= size)
+        return false;
+    strcpy(out, full);
+    return true;
 }

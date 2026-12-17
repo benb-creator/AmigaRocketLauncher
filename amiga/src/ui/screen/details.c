@@ -100,7 +100,7 @@ static void details_set_record(DetailsScreen *details, App *app)
     const Launch *launch = &catalog->launches[game->launch + (last.result == 0 && last.launch < game->launches ? last.launch : 0)];
     details->stays = launch->returns == DOES_NOT_RETURN;
     launch_keys(details->keys, sizeof details->keys, launch);
-    for (const char *c = launch->drawer; *c; c++) {
+    for (const char *c = launch->method == METHOD_ARCHIVE ? launch->archive : launch->drawer; *c; c++) {
         if (*c == '/')
             add(details->source, sizeof details->source, " \x9B ");
         else
@@ -419,8 +419,10 @@ void details_show(DetailsScreen *details, App *app, uint32_t game)
     details->buttons.focus = record->launches ? BUTTON_PLAY : BUTTON_FAVOURITE;
     details->buttons.active = true;
     details->focus = FOCUS_BUTTONS;
+    /* WHDLoad's code, not ARL's own results of state.dat (1 to 3), which WHDLoad never returns. */
     StateGame last = state_game(&app->state, record->id);
-    details_set_result(details, app, launcher_last_result(&app->launcher, game), last.result, last.error);
+    details_set_result(details, app, launcher_last_result(&app->launcher, game),
+        last.result > STATE_NO_SLAVE ? last.result : 0, last.error);
 }
 
 void details_give_back(DetailsScreen *details, Mem *mem)
@@ -510,8 +512,34 @@ void details_set_result(DetailsScreen *details, App *app, LaunchResult result, i
             missing->kickstart);
         break;
     case LAUNCH_NO_FILES:
-        snprintf(failure, size, "%sits slave %s/%s is not on this stick", prefix, missing->drawer, missing->slave);
+        if (missing->method == METHOD_ARCHIVE)
+            snprintf(failure, size, "%sits archive %s is not on this stick", prefix, missing->archive);
+        else
+            snprintf(failure, size, "%sits slave %s/%s is not on this stick", prefix, missing->drawer, missing->slave);
         break;
+    case LAUNCH_NO_LHA:
+        snprintf(failure, size, "%sthe Workbench has no C:LhA to unpack it", prefix);
+        break;
+    case LAUNCH_NO_ROOM: {
+        /* Tenths of a MB. */
+        uint32_t need = app->launcher.need / 104858, have = app->launcher.have / 104858;
+        snprintf(failure, size, "%sunpacked with the game it needs %lu.%lu MB of memory, %lu.%lu MB are free", prefix,
+            (unsigned long)(need / 10), (unsigned long)(need % 10), (unsigned long)(have / 10),
+            (unsigned long)(have % 10));
+        break;
+    }
+    case LAUNCH_NOT_UNPACKED:
+        snprintf(failure, size, "%sits archive could not be unpacked", prefix);
+        if (code)
+            add(failure, size, " (LhA error %ld)", (long)code);
+        break;
+    case LAUNCH_NO_SLAVE: {
+        const Game *game = &app->catalog.games[details->game];
+        uint8_t record = state_game(&app->state, game->id).launch;
+        snprintf(failure, size, "%sits archive has no slave %s", prefix,
+            record < game->launches ? app->catalog.launches[game->launch + record].slave : "");
+        break;
+    }
     case LAUNCH_BAD_RECORD:
         snprintf(failure, size, "%sthe game list names its files with characters ARL can't pass on", prefix);
         break;

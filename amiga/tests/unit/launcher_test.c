@@ -28,7 +28,7 @@ typedef struct {
     struct RunScript script;
     Log log;
     Launcher launcher;
-    uint32_t heard[3]; /* LAUNCH_SHOW, _GIVE_BACK, _TAKE_BACK */
+    uint32_t heard[4]; /* LAUNCH_SHOW, _PROGRESS, _GIVE_BACK, _TAKE_BACK */
 } Stick;
 
 static void stick_heard(void *observer, int what, uint32_t index)
@@ -234,7 +234,7 @@ void test_launcher_what_follows_each_return_code(void)
         {10, 10, 2, LAUNCH_ERROR, 10},
         {109, 109, 2, LAUNCH_WRONG_VERSION, 109},
         {103, 109, 2, LAUNCH_WRONG_VERSION, 109},
-        {109, 3, 2, LAUNCH_ERROR, 3},
+        {109, 101, 2, LAUNCH_ERROR, 101},
         {RUN_FAILS, 0, 1, LAUNCH_NOT_RUN, 0},
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
@@ -392,5 +392,124 @@ void test_launcher_keeps_what_whdload_said(void)
     /* Nothing written: nothing kept from before. */
     CHECK(stick_play(&s, 0) == LAUNCH_STARTED);
     CHECK(l->said[0] == 0 && l->error == 0 && state_game(&s.state, 101).error == 0);
+    stick_close(&s);
+}
+
+/* Lodz Demo (game 4) starts from Demos/Lodz Demo.lha: C:LhA is there, the Kickstart too, and the
+   fake's unpacking leaves its drawer LodzDemo with the slave in the folder for unpacked files. */
+static void stick_archive(Stick *stick, const char *name)
+{
+    stick_open(stick, name);
+    Launcher *l = &stick->launcher;
+    put(stick->stick, "Demos/Lodz Demo.lha", "-lh5-", 5, 100);
+    put_kickstart(stick, "kick40068.A1200", 524288);
+    put_kickstart(stick, "kick40068.A1200.RTB", 10);
+    put_slave(stick, "RAM-Game/LodzDemo/LodzDemo.slave", 17);
+    l->lha = true;
+    snprintf(l->unpacked, sizeof l->unpacked, "%.100s/RAM-Game", stick->stick);
+    snprintf(l->script, sizeof l->script, "%.100s/unpack", stick->stick);
+    snprintf(l->done, sizeof l->done, "%.100s/unpack.done", stick->stick);
+    stick->script.done = l->done;
+}
+
+void test_launcher_starts_a_game_from_its_archive(void)
+{
+    Stick s;
+    stick_archive(&s, "launch-archive");
+    Launcher *l = &s.launcher;
+    CHECK(launcher_play(l, 4, 1000) == LAUNCH_STARTED);
+    /* LhA runs beside the launch screen, through a script that ends by writing its code. */
+    CHECK(s.runner.runs == 1 && s.heard[LAUNCH_SHOW] == 1 && l->unpacking && l->due);
+    CHECK(strcmp(s.script.programs[0], "C:Execute") == 0 && strstr(s.script.arguments[0], "unpack") != NULL);
+    char script[800] = "";
+    FILE *f = fopen(l->script, "rb");
+    CHECK(f != NULL);
+    if (f) {
+        CHECK(fread(script, 1, sizeof script - 1, f) > 0);
+        fclose(f);
+    }
+    CHECK(strstr(script, "C:LhA -m -n x \"") != NULL && strstr(script, "/Demos/Lodz Demo.lha\" \"") != NULL);
+    CHECK(strstr(script, "RAM-Game/\"") != NULL && strstr(script, "Delete") < strstr(script, "C:LhA"));
+    CHECK(strstr(script, "unpack.done\" $RC") != NULL);
+    /* Done before the launch screen has stood its time: the game waits for it. */
+    launcher_tick(l, 1499);
+    CHECK(!l->unpacking && l->due && s.runner.runs == 1 && l->progress == 1u << 20);
+    launcher_tick(l, 1500);
+    CHECK(!l->due && s.runner.runs == 3 && s.heard[LAUNCH_TAKE_BACK] == 1);
+    CHECK(ends_with(s.script.drawers[1], "RAM-Game/LodzDemo") && strcmp(s.script.programs[1], l->whdload) == 0);
+    CHECK(strstr(s.script.arguments[1], "\"LodzDemo.slave\"") == s.script.arguments[1]);
+    CHECK(strstr(s.script.arguments[1], " QuitKey=89 SavePath=\"") != NULL);
+    CHECK(ends_with(s.script.arguments[1], "/ARL/saves/\""));
+    /* The unpacked files go after the game. */
+    CHECK(strcmp(s.script.programs[2], "C:Delete") == 0 && strstr(s.script.arguments[2], "RAM-Game\" ALL") != NULL);
+    CHECK(l->result == LAUNCH_FINE && state_game(&s.state, 105).result == 0);
+    stick_close(&s);
+}
+
+void test_launcher_archive_needs_room_lha_and_its_slave(void)
+{
+    Stick s;
+    stick_archive(&s, "launch-archive-room");
+    Launcher *l = &s.launcher;
+    /* 1 MB of files: too much for 512 KB free, also with what the UI gives back. */
+    s.script.free = 512 * 1024;
+    l->spare = 256 * 1024;
+    CHECK(launcher_play(l, 4, 0) == LAUNCH_NO_ROOM);
+    CHECK(l->need > (1u << 20) && l->have == 768 * 1024 && s.state.last_start == 0 && s.runner.runs == 0);
+    l->spare = 2u << 20;
+    CHECK(launcher_play(l, 4, 0) == LAUNCH_STARTED);
+    launcher_tick(l, l->until);
+    CHECK(l->result == LAUNCH_FINE);
+    stick_close(&s);
+
+    /* Without C:LhA, or without the archive: nothing starts. */
+    stick_archive(&s, "launch-archive-missing");
+    s.launcher.lha = false;
+    CHECK(launcher_play(&s.launcher, 4, 0) == LAUNCH_NO_LHA);
+    s.launcher.lha = true;
+    remove_file(s.stick, "Demos/Lodz Demo.lha");
+    CHECK(launcher_play(&s.launcher, 4, 0) == LAUNCH_NO_FILES && s.runner.runs == 0);
+    stick_close(&s);
+
+    /* LhA fails: a failed start, and the folder is emptied all the same. */
+    stick_archive(&s, "launch-archive-lha-fails");
+    s.script.codes[0] = 10;
+    CHECK(launcher_play(&s.launcher, 4, 0) == LAUNCH_STARTED);
+    launcher_tick(&s.launcher, s.launcher.until);
+    CHECK(s.launcher.result == LAUNCH_NOT_UNPACKED && s.launcher.code == 10 && s.runner.runs == 2);
+    CHECK(strcmp(s.script.programs[1], "C:Delete") == 0);
+    CHECK(state_game(&s.state, 105).result == STATE_NOT_UNPACKED);
+    CHECK(launcher_last_result(&s.launcher, 4) == LAUNCH_NOT_UNPACKED);
+    stick_close(&s);
+
+    /* An archive without the slave the catalog names. */
+    stick_archive(&s, "launch-archive-no-slave");
+    remove_file(s.stick, "RAM-Game/LodzDemo/LodzDemo.slave");
+    CHECK(launcher_play(&s.launcher, 4, 0) == LAUNCH_STARTED);
+    launcher_tick(&s.launcher, s.launcher.until);
+    CHECK(s.launcher.result == LAUNCH_NO_SLAVE && state_game(&s.state, 105).result == STATE_NO_SLAVE);
+    stick_close(&s);
+}
+
+void test_launcher_shows_how_far_the_archive_is_unpacked(void)
+{
+    Stick s;
+    stick_archive(&s, "launch-archive-progress");
+    Launcher *l = &s.launcher;
+    s.script.done = NULL; /* LhA still runs */
+    s.script.free = 8u << 20;
+    CHECK(launcher_play(l, 4, 0) == LAUNCH_STARTED && l->unpacking);
+    /* RAM: took 300 KB: that much is unpacked, and the launch screen hears of it. */
+    s.script.free = (8u << 20) - 300 * 1024;
+    uint32_t heard = s.heard[LAUNCH_PROGRESS];
+    launcher_tick(l, l->until);
+    CHECK(l->progress == 300 * 1024 && s.heard[LAUNCH_PROGRESS] == heard + 1 && l->due && s.runner.runs == 1);
+    /* Never past the archive's size. */
+    s.script.free = 1u << 20;
+    launcher_tick(l, l->until);
+    CHECK(l->progress == 1u << 20 && l->due);
+    put(s.stick, "unpack.done", "0\n", 2, 2);
+    launcher_tick(l, l->until);
+    CHECK(!l->due && l->result == LAUNCH_FINE && s.runner.runs == 3);
     stick_close(&s);
 }

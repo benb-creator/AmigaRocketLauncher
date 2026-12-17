@@ -59,3 +59,17 @@ bool file_replace(const char *path, const char *tmp, const void *data, uint32_t 
     DeleteFile((CONST_STRPTR)path);
     return Rename((CONST_STRPTR)tmp, (CONST_STRPTR)path);
 }
+
+bool file_delete(const char *path)
+{
+    return DeleteFile((CONST_STRPTR)path);
+}
+
+bool file_full_name(const char *path, char *out, uint32_t size)
+{
+    BPTR lock = Lock((CONST_STRPTR)path, ACCESS_READ);
+    bool named = lock && NameFromLock(lock, (STRPTR)out, (LONG)size);
+    if (lock)
+        UnLock(lock);
+    return named;
+}

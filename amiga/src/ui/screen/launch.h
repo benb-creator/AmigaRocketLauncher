@@ -1,6 +1,7 @@
 /* The launch screen (thea1200-frontend.md 3.3 step 4; ux.md 2.7): the cover in the centre, the
    title, the keys that end the game and change its disk, or the note that leaving it restarts the
-   THEA1200. It stands while Launcher counts down; then the game runs. */
+   THEA1200, and for a game from an archive how far it is unpacked. It stands while Launcher counts
+   down and unpacks; then the game runs. */
 #ifndef ARL_UI_SCREEN_LAUNCH_H
 #define ARL_UI_SCREEN_LAUNCH_H
 
@@ -13,6 +14,10 @@ typedef struct {
     const char *title;
     char keys[160];
     bool stays;            /* the game does not return */
+    const Launcher *launcher;
+    uint32_t size;         /* bytes of the archive being unpacked; 0: a game from a drawer, no bar */
+    char progress[64];     /* "Unpacking 0.6 of 1.2 MB" */
+    int16_t progress_y;
 } LaunchScreen;
 
 /* The note of a game that does not return (stick-catalog.md 5). */
@@ -24,5 +29,7 @@ void launch_keys(char *keys, uint32_t size, const Launch *launch);
 struct App;
 /* For the record launcher_launch names; cover: COVER_W × COVER_H or NULL. */
 void launch_init(LaunchScreen *launch, struct App *app, const uint16_t *cover);
+/* Follows launcher->progress (LAUNCH_PROGRESS). */
+void launch_set_progress(LaunchScreen *launch, Ui *ui);
 
 #endif

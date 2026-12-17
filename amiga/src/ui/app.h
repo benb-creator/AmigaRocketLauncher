@@ -58,6 +58,8 @@ typedef struct App {
     Runner runner;
     Launcher launcher;
     bool catalog_open, library_open, cache_open;
+    uint32_t held;  /* bytes of fonts, screen and tiles: what app_give_back frees before a game, which the
+                       memory check of a game from an archive counts on (launcher->spare) */
     PictureCache cache;
     LibraryScreen library_screen;
     Screen *stack[APP_STACK];

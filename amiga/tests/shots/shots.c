@@ -376,6 +376,14 @@ int main(int argc, char **argv)
     launch_init(&app->launch, app, app->details.cover);
     app_push(app, &app->launch.screen);
     shot("launch");
+    app_pop(app);
+    /* Lodz Demo from its archive, half unpacked. */
+    app->launcher.game = 4;
+    app->launcher.record = 0;
+    app->launcher.progress = 1u << 19;
+    launch_init(&app->launch, app, NULL);
+    app_push(app, &app->launch.screen);
+    shot("launch-unpacking");
     app_close(app);
     free(app);
     return mem.used == 0 ? 0 : 1;

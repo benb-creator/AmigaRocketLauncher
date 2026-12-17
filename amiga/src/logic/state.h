@@ -9,9 +9,10 @@
 enum { SCREEN_LIBRARY, SCREEN_DETAILS };
 enum { STATE_FAVOURITE_CHANGED = 1, STATE_FAVOURITE = 2 };
 enum { STATE_NO_LAUNCH = 255 };
-/* The result of a start that WHDLoad ended with code 0 too early to have run the game
-   (stick-catalog.md 8); WHDLoad itself never returns 1. */
-enum { STATE_AT_ONCE = 1 };
+/* Results of starts that failed before or without WHDLoad's own code (stick-catalog.md 8), which
+   WHDLoad itself never returns: WHDLoad ended with code 0 too early to have run the game; the
+   game's archive could not be unpacked; the unpacked archive has no such slave. */
+enum { STATE_AT_ONCE = 1, STATE_NOT_UNPACKED = 2, STATE_NO_SLAVE = 3 };
 
 /* Where the user was. */
 typedef struct {
@@ -29,7 +30,7 @@ typedef struct {
     uint32_t last_start; /* number of its last start, 0 when never started here */
     uint16_t starts;
     uint8_t flags;       /* STATE_FAVOURITE_CHANGED, STATE_FAVOURITE */
-    uint8_t result;      /* of the last start: 0 fine, STATE_AT_ONCE, else WHDLoad's return code, 255 for more */
+    uint8_t result;      /* of the last start: 0 fine, STATE_ codes, else WHDLoad's return code, 255 for more */
     uint8_t launch;      /* its launch record that started last, from 0; STATE_NO_LAUNCH for none */
     uint16_t error;      /* the AmigaDOS error WHDLoad named for the last start, 0 for none (state 1.1) */
 } StateGame;

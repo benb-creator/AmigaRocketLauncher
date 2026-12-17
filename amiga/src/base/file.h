@@ -25,6 +25,11 @@ bool file_replace(const char *path, const char *tmp, const void *data, uint32_t 
 /* Puts from in place of to (both in one folder); false when from is missing (to is then kept) or
    can't be renamed. On AmigaOS to is deleted first, as Rename does not replace a file. */
 bool file_rename(const char *from, const char *to);
+/* Deletes the file path; false when it can't (also when it is missing). */
+bool file_delete(const char *path);
+/* The full name of an existing path, without assigns or PROGDIR: ("USB Fixed:Games" for
+   "PROGDIR:/Games"), for command lines that run in another process; false when it doesn't fit. */
+bool file_full_name(const char *path, char *out, uint32_t size);
 /* dir and name joined into out ("DH2:" + "ARL" is "DH2:ARL"); false when it doesn't fit. */
 bool file_join(char *out, uint32_t size, const char *dir, const char *name);
 

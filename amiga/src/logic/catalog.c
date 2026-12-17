@@ -196,6 +196,11 @@ CatalogError catalog_open(Catalog *catalog, Mem *mem, const char *folder, Catalo
         launch->kickstart = catalog_string(catalog, be32(r + 24));
         launch->kickstart_size = be32(r + 28);
         launch->memory = be32(r + 32);
+        /* 2.1: what a record of method 2 starts from; a 2.0 record is shorter. */
+        bool archive = launch_size >= 48;
+        launch->archive = catalog_string(catalog, archive ? be32(r + 36) : 0);
+        launch->unpacked = archive ? be32(r + 40) : 0;
+        launch->saves = catalog_string(catalog, archive ? be32(r + 44) : 0);
     }
     mem_free(mem, raw);
     raw = NULL;

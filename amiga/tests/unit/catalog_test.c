@@ -156,6 +156,12 @@ void test_catalog_reads_the_sample(void)
     CHECK(hard->media == MEDIA_HARD_FILE);
     const Game *demo = &catalog.games[4];
     CHECK(demo->kind == KIND_DEMO && demo->chipset == CHIPSET_AGA && demo->model == MODEL_A1200 && demo->recent == 2);
+    /* 2.1: it starts from its archive. */
+    const Launch *archive = &catalog.launches[demo->launch];
+    CHECK(archive->method == METHOD_ARCHIVE && strcmp(archive->archive, "Demos/Lodz Demo.lha") == 0);
+    CHECK(strcmp(archive->drawer, "LodzDemo") == 0 && strcmp(archive->slave, "LodzDemo.slave") == 0);
+    CHECK(archive->unpacked == 1u << 20 && strcmp(archive->saves, "ARL/saves") == 0);
+    CHECK(strcmp(archive->kickstart, "kick40068.A1200") == 0 && install->archive[0] == 0 && install->unpacked == 0);
     const Game *zool = &catalog.games[5];
     CHECK(strcmp(catalog.launches[zool->launch].quit_key, "Del") == 0 && (zool->flags & FLAG_CD32_PAD));
     CHECK(catalog.launches[zool->launch].returns == DOES_NOT_RETURN);

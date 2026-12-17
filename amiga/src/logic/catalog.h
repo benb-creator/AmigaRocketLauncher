@@ -1,4 +1,4 @@
-/* The stick catalog 2.0 that ARL on the PC writes (stick-catalog.md): opened and checked once
+/* The stick catalog 2.x that ARL on the PC writes (stick-catalog.md): opened and checked once
    (thea1200-frontend.md 5.6); after that its records hold no reference that leads outside it. */
 #ifndef ARL_LOGIC_CATALOG_H
 #define ARL_LOGIC_CATALOG_H
@@ -25,7 +25,9 @@ enum { FLAG_NTSC = 1, FLAG_FAVOURITE = 2, FLAG_CD32_PAD = 4, FLAG_MOUSE = 8 };
 enum { MEDIA_FLOPPIES, MEDIA_CD, MEDIA_INSTALL, MEDIA_HARD_FILE };       /* 255: not known */
 enum { CHIPSET_OCS, CHIPSET_ECS, CHIPSET_AGA };                         /* 255: not known */
 enum { MODEL_A500, MODEL_A500P, MODEL_A600, MODEL_A1200, MODEL_A4000, MODEL_CD32, MODEL_CDTV }; /* 255: not known */
-enum { METHOD_WHDLOAD = 1 }; /* a launch record of another method is skipped */
+/* WHDLoad from a drawer on the stick; WHDLoad from an LhA archive unpacked to RAM: (2.1). A launch
+   record of another method is skipped. */
+enum { METHOD_WHDLOAD = 1, METHOD_ARCHIVE = 2 };
 enum { MADE_FROM_INSTALL, MADE_FROM_FILLED_INSTALL, MADE_FROM_GENERIC_SLAVE };
 enum { RETURNS_NOT_TESTED, RETURNS, DOES_NOT_RETURN };
 enum { TREE_CATEGORIES, TREE_GAMES, TREE_RECENT, TREE_FAVOURITES, TREE_BROWSE_BY }; /* another kind is skipped */
@@ -41,9 +43,12 @@ typedef struct {
     uint8_t launches, kind, media, disks, chipset, model, players, section;
 } Game;
 
+/* drawer: METHOD_WHDLOAD from the stick's root, METHOD_ARCHIVE inside the archive. archive,
+   unpacked (bytes of its files) and saves (WHDLoad's SavePath from the stick's root): METHOD_ARCHIVE
+   only, "" and 0 otherwise and in 2.0. */
 typedef struct {
-    const char *drawer, *slave, *options, *quit_key, *disk_key, *kickstart;
-    uint32_t kickstart_size, memory;
+    const char *drawer, *slave, *options, *quit_key, *disk_key, *kickstart, *archive, *saves;
+    uint32_t kickstart_size, memory, unpacked;
     uint8_t method, made_from, disks, returns;
 } Launch;
 

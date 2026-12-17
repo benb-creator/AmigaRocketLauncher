@@ -318,6 +318,12 @@ void test_details_say_why_whdload_came_back(void)
     press(&run, ESC, 0, 0);
     app_show_details(app, 0);
     CHECK(strstr(failure, "could not be read") != NULL && strstr(failure, "205") != NULL);
+    /* Lodz Demo starts from its archive, which the source line names. */
+    press(&run, ESC, 0, 0);
+    app_show_details(app, 4);
+    CHECK(strstr(app->details.source, "Lodz Demo.lha") != NULL);
+    press(&run, ESC, 0, 0);
+    app_show_details(app, 0);
     /* Cannon Soccer and Chrome on the device: back with 0 at once. */
     press(&run, RETURN, 0, 0);
     run_for(&run, 600);

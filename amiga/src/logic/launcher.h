@@ -1,19 +1,24 @@
 /* Starting a game and coming back (thea1200-frontend.md 3.3, 3.4): the game's launch records in
    the order to try, their checks, the command, what a return code means, the next record.
-   LaunchMethod is the table of methods by code; it has one, WHDLoad.
+   LaunchMethod is the table of methods by code: WHDLoad from a drawer on the stick, and WHDLoad
+   from an LhA archive on the stick, which C:LhA unpacks into RAM: first (stick-catalog.md 5).
 
-   The UI takes part through the listeners (what: LAUNCH_SHOW, LAUNCH_GIVE_BACK, LAUNCH_TAKE_BACK;
-   index: the game) and one call per pass of its main loop:
+   The UI takes part through the listeners (what: LAUNCH_SHOW, LAUNCH_PROGRESS, LAUNCH_GIVE_BACK,
+   LAUNCH_TAKE_BACK; index: the game) and one call per pass of its main loop:
 
-       launcher_play(launcher, game, clock_ms())   Play: checks, state written, then LAUNCH_SHOW
-       launcher_tick(launcher, clock_ms())         every pass; once the launch screen has stood
-                                                   its time: LAUNCH_GIVE_BACK, WHDLoad runs (the
+       launcher_play(launcher, game, clock_ms())   Play: checks, state written, then LAUNCH_SHOW;
+                                                   an archive starts unpacking beside ARL
+       launcher_tick(launcher, clock_ms())         every pass; while unpacking, LAUNCH_PROGRESS
+                                                   when launcher->progress grew; once the launch
+                                                   screen has stood its time and the archive is
+                                                   unpacked: LAUNCH_GIVE_BACK, WHDLoad runs (the
                                                    call waits for it), LAUNCH_TAKE_BACK
        launcher->due                               while true the loop wakes every 20 ms
 
-   On LAUNCH_GIVE_BACK the UI gives back screen, pictures, buffers and pad (3.3 step 5); on
-   LAUNCH_TAKE_BACK it takes them again and shows Details of the game, focus on Play, with
-   launcher->result (step 7). Keys still held then count only once released. */
+   On LAUNCH_SHOW the UI may give back its tiles, which the memory check counted in
+   launcher->spare. On LAUNCH_GIVE_BACK the UI gives back screen, pictures, buffers and pad (3.3
+   step 5); on LAUNCH_TAKE_BACK it takes them again and shows Details of the game, focus on Play,
+   with launcher->result (step 7). Keys still held then count only once released. */
 #ifndef ARL_LOGIC_LAUNCHER_H
 #define ARL_LOGIC_LAUNCHER_H
 
@@ -37,7 +42,15 @@ typedef enum {
     LAUNCH_NO_KICKSTART,  /* ... the first's Kickstart file is not in the THEA1200's Kickstarts */
     LAUNCH_OTHER_KICKSTART, /* ... the file there has another size than the install needs */
     LAUNCH_NO_RTB,        /* ... the .RTB file WHDLoad needs beside it is not there */
-    LAUNCH_NO_FILES,      /* every record failed its checks; the first had no drawer or slave */
+    LAUNCH_NO_FILES,      /* every record failed its checks; the first had no drawer or slave, or no
+                             archive */
+    LAUNCH_NO_LHA,        /* ... the first is an archive and the Workbench has no C:LhA */
+    LAUNCH_NO_ROOM,       /* ... the first is an archive, and its files and the game need more memory
+                             (launcher->need) than is free once ARL gave back its pictures (->have) */
+    LAUNCH_NOT_UNPACKED,  /* LhA could not unpack the archive (launcher->code: its return code), and no
+                             further record */
+    LAUNCH_NO_SLAVE,      /* the unpacked archive has no slave launch->slave in its drawer, and no
+                             further record */
     LAUNCH_BAD_RECORD,    /* every record failed its checks; the first has characters the Shell
                              would read as commands */
 } LaunchResult;
@@ -52,7 +65,7 @@ enum { LAUNCH_QUIT_KEY = 0x59 };
 enum { LAUNCH_AT_ONCE_MS = 1500 };
 
 /* The listeners' what. */
-enum { LAUNCH_SHOW, LAUNCH_GIVE_BACK, LAUNCH_TAKE_BACK };
+enum { LAUNCH_SHOW, LAUNCH_PROGRESS, LAUNCH_GIVE_BACK, LAUNCH_TAKE_BACK };
 
 typedef struct {
     Catalog *catalog;
@@ -65,6 +78,13 @@ typedef struct {
     char kickstarts[128]; /* where WHDLoad looks for Kickstart files: DEVS:Kickstarts */
     bool device_kickstarts; /* the stick has THEA1200/Kickstarts, which ARL/start adds to DEVS: */
     char whdload[256];    /* the WHDLoad found when the launcher opened; "" for none */
+    bool lha;             /* C:LhA is there to unpack archives */
+    char root[256];       /* the stick's root by its full name, for command lines: "USB Fixed:" */
+    /* Files in RAM: and T:, as fields so that the tests can put them elsewhere. */
+    char unpacked[128];   /* RAM:ARL-Game, the folder an archive is unpacked into */
+    char script[128];     /* T:arl-unpack, the script that unpacks it */
+    char done[128];       /* T:arl-unpack.done, which the script's last line writes LhA's code into */
+    uint32_t spare;       /* memory the UI gives back before a game; the App keeps it current */
     /* The start under way */
     bool due;             /* the launch screen shows until until; launcher_tick starts the game then */
     uint32_t until;
@@ -73,6 +93,10 @@ typedef struct {
     uint8_t record;       /* the one that runs */
     const char *program;  /* its command, run in drawer */
     char drawer[256], arguments[512];
+    bool unpacking;       /* LhA runs beside ARL until it writes done */
+    uint32_t unpack_free, unpack_until; /* free memory when it started; when ARL stops waiting */
+    uint32_t progress;    /* bytes unpacked so far: the memory RAM: took, at most the archive's size */
+    uint32_t need, have;  /* LAUNCH_NO_ROOM: bytes needed and free */
     LaunchResult result;  /* of the last start, when LAUNCH_TAKE_BACK is heard */
     int32_t code;         /* WHDLoad's return code */
     char output[128];     /* the file WHDLoad's output goes to: T:arl-whdload.txt */
@@ -85,7 +109,8 @@ typedef struct {
 /* stick is the stick's root ("PROGDIR:/" on the THEA1200), kickstarts the folder of the
    Kickstart files. Looks for WHDLoad once: ARL/WHDLoad, THEA1200/whdboot/WHDLoad, C:WHDLoad.
    Kickstarts are only the THEA1200's own, in the stick's THEA1200/Kickstarts (the device fills
-   it; Amiga Forever's licence does not allow its ROMs there, thea1200-empty-stick.md). */
+   it; Amiga Forever's licence does not allow its ROMs there, thea1200-empty-stick.md). Archives
+   are unpacked with C:LhA, which the THEA1200's Workbench (Amiga Forever's 3.1) has. */
 void launcher_open(Launcher *launcher, Catalog *catalog, Library *library, State *state, Runner *runner, Log *log,
     const char *stick, const char *kickstarts);
 /* Play: the game's records in the order to try, the one that worked last time first; the first

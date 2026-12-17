@@ -110,8 +110,10 @@ void app_add_time(App *app, uint8_t what, uint32_t ms)
 /* Memory for the tiles: what is free after everything else, less 1 MB (1.5). */
 static CacheError app_take_tiles(App *app)
 {
-    uint32_t used = app->mem->used + 1024 * 1024;
+    uint32_t used = app->mem->used + 1024 * 1024, before = app->mem->used;
     CacheError error = cache_take_back(&app->cache, app->setup.free_memory > used ? app->setup.free_memory - used : 0);
+    app->held += app->mem->used - before;
+    app->launcher.spare = app->held;
     log_add(&app->log, "tiles: room for %lu; memory in use %lu", (unsigned long)app->cache.count,
         (unsigned long)app->mem->used);
     return error;
@@ -121,6 +123,7 @@ static CacheError app_take_tiles(App *app)
    the user told and app->code set. */
 static bool app_take_back(App *app)
 {
+    uint32_t before = app->mem->used;
     char path[256];
     FontError fonts = file_join(path, sizeof path, app->setup.folder, "ui") ? fonts_open(&app->fonts, app->mem, path)
                                                                             : FONT_MISSING;
@@ -150,6 +153,8 @@ static bool app_take_back(App *app)
     }
     canvas_init(&app->canvas, app->display.pixels, app->display.width, app->display.height);
     app->setup.input->kind->attach(app->setup.input, app->display.window);
+    app->held = app->mem->used - before;
+    app->launcher.spare = app->held;
     /* Short of memory after a game the grid shows plates; at start that is a message (3.6). */
     if (app->cache_open)
         app_take_tiles(app);
@@ -174,8 +179,15 @@ static void app_heard(void *observer, int what, uint32_t game)
     App *app = observer;
     (void)game;
     if (what == LAUNCH_SHOW) {
+        /* The tiles are under Details; their memory goes to RAM: while an archive is unpacked. */
+        if (app->cache_open)
+            cache_give_back(&app->cache);
         launch_init(&app->launch, app, app->details.cover);
         app_push(app, &app->launch.screen);
+        return;
+    }
+    if (what == LAUNCH_PROGRESS) {
+        launch_set_progress(&app->launch, &app->ui);
         return;
     }
     if (what == LAUNCH_GIVE_BACK) {

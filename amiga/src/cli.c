@@ -245,7 +245,9 @@ int cli_play(const char *id, const char *stick, Listener screen, FILE *out)
         LaunchResult result = launcher_play(&launcher, game, clock_ms());
         if (result == LAUNCH_STARTED) {
             log_add(&log, "the launch screen would stand %ld ms now", (long)(int32_t)(launcher.until - clock_ms()));
-            launcher_tick(&launcher, launcher.until);
+            /* An archive is unpacked beside this loop. */
+            while (launcher.due)
+                launcher_tick(&launcher, clock_ms());
             result = launcher.result;
         }
         fwrite(log.text, 1, log.used, out);
