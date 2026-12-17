@@ -103,7 +103,7 @@ impl Platforms {
         #[cfg(windows)]
         let platform = crate::windows::WindowsPlatform;
         #[cfg(target_os = "macos")]
-        let platform = crate::macos::MacPlatform;
+        let platform = crate::macos::MacPlatform::default();
         match std::env::var_os("ARL_VOLUMES") {
             Some(folder) => Arc::new(FolderVolumes {
                 platform,
