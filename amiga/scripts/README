@@ -4,11 +4,14 @@ This folder holds ARL for the THEA1200: a game launcher that starts
 instead of the Workbench. ARL on a PC or Raspberry Pi wrote it, with the
 list of games, their pictures and WHDLoad.
 
-Once, in the THEA1200's Workbench: open the Shell (System, System,
-Shell), type   execute DH2:ARL/install   and set Options, Device options,
-Boot mode to Workbench. From then on ARL appears when the THEA1200 starts
-with this stick. "Quit to Workbench" in ARL's menu goes on to the
-Workbench.
+Once, set Options, Device options, Boot mode to Workbench. If the stick
+held the THEA1200's Workbench when ARL on the PC prepared it, ARL added
+its start to S:User-Startup there, and that is all. Otherwise, once in
+the THEA1200's Workbench: double-click install in this drawer (in
+USB Fixed, Window, Show, All Files shows the drawer), or open the Shell
+(System, System, Shell) and type   execute DH2:ARL/install
+From then on ARL appears when the THEA1200 starts with this stick.
+"Quit to Workbench" in ARL's menu goes on to the Workbench.
 
 execute DH2:ARL/uninstall   takes ARL out of S:User-Startup again.
 Without this folder nothing of ARL runs; deleting ARL/start on a PC is
@@ -18,6 +21,7 @@ Files
   arl          the program
   start        run by S:User-Startup; starts arl
   install      adds the start to S:User-Startup
+  install.info its icon: a double-click runs install
   uninstall    takes it out again
   catalog/     the list of games, written by ARL on the PC
   state/       favourites and recently played, written here

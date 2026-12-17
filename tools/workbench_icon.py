@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Writes the Workbench icon of "Back to launcher" (assets/amiga/Back to launcher.info) from the pixel rows of
+"""Writes the Workbench icons of "Back to launcher" (assets/amiga/Back to launcher.info) and of the THEA1200's
+install script (amiga/scripts/install.info, which goes to ARL/ on the stick) from the pixel rows of
 docs/design/icons/workbench-icon.txt: one digit per pixel, the colour number of 2 bitplanes.
 
 The icon is a DiskObject of Workbench 1.3 (version 1, revision 0), which Workbench 2 and 3 read too: a project
@@ -16,7 +17,10 @@ from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 PIXELS = REPOSITORY / "docs" / "design" / "icons" / "workbench-icon.txt"
-ICON = REPOSITORY / "assets" / "amiga" / "Back to launcher.info"
+ICONS = [
+    REPOSITORY / "assets" / "amiga" / "Back to launcher.info",
+    REPOSITORY / "amiga" / "scripts" / "install.info",
+]
 
 
 def planes(rows: list) -> bytes:
@@ -54,8 +58,9 @@ def main():
     rows = [[int(c) for c in line.strip()] for line in PIXELS.read_text(encoding="ascii").splitlines() if line.strip()]
     if len(rows) != 24 or any(len(row) != 48 or max(row) > 3 for row in rows):
         raise SystemExit(f"{PIXELS}: expected 24 rows of 48 digits 0 to 3")
-    ICON.write_bytes(info(rows, "C:IconX"))
-    print(ICON.relative_to(REPOSITORY), ICON.stat().st_size)
+    for icon in ICONS:
+        icon.write_bytes(info(rows, "C:IconX"))
+        print(icon.relative_to(REPOSITORY), icon.stat().st_size)
 
 
 if __name__ == "__main__":

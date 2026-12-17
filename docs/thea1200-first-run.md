@@ -25,7 +25,7 @@ ARL adds the folders `ARL` (the program, the game list, pictures, WHDLoad, your 
 1. Put the stick into the USB socket nearest the HDMI socket. Switch on.
 2. In the THEA1200's menu choose Options › Device options › Boot mode › Workbench.
 3. Switch off and on. If ARL's summary on the PC named only the Boot mode step, ARL starts now and you are done here.
-4. Otherwise (the stick had no Workbench yet, or ARL could not change it) the Workbench appears. Open the Shell (double-click System, then System, then Shell), type `execute DH2:ARL/install` and press Return. (`DH2:` is the stick.) It answers "Done. ARL starts whenever the Workbench starts." Wait a few seconds, then switch off and on.
+4. Otherwise (the stick had no Workbench yet, or ARL could not change it) the Workbench appears. Open the Shell (double-click System, then System, then Shell), type `execute DH2:ARL/install` and press Return. (`DH2:` is the stick.) It answers "Done. ARL starts whenever the Workbench starts." Wait a few seconds, then switch off and on. Instead of typing you can try the icon: open USB Fixed, choose Window › Show › All Files, open the ARL drawer and double-click install; please report whether that works.
 
 ## 3. What to look at
 
