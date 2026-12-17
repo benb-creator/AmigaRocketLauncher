@@ -789,8 +789,9 @@ impl Entry {
         let archive = !matches!(shape, Shape::Drawer(_));
         let folder = match shape {
             Shape::InPlace(path) | Shape::Drawer(path) => {
-                let parent = path.rsplit_once('/').map_or("", |(parent, _)| parent);
-                let parent = parent.to_string();
+                let parent = (path.rsplit_once('/'))
+                    .map_or("", |(parent, _)| parent)
+                    .to_string();
                 place = path;
                 parent
             }

@@ -923,7 +923,7 @@ fn prepares_one_stick_for_both() {
     ] {
         assert!(f.thea.path(file).is_file(), "{file}");
     }
-    assert!(f.thea.path(StickState::FOLDER).is_dir());
+    assert!(f.thea.path(StickState::FOLDER).is_dir() && f.thea.path("ARL/saves").is_dir());
 
     // Only the games ARL can start, each from its archive on the stick.
     let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();

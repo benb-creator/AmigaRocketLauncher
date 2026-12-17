@@ -281,8 +281,6 @@ impl Install {
     pub(super) fn launch(&self, place: String, archive: bool) -> CatalogLaunch {
         // Every start writes no icons and waits for no splash screen (`thea1200-frontend.md` 6).
         const OPTIONS: &str = "Preload NoWriteInfo SplashDelay=0";
-        // Below the stick root: WHDLoad's SavePath for games started from `RAM:`.
-        const SAVES: &str = "ARL/saves";
         let launch = CatalogLaunch {
             made_from: MadeFrom::Install,
             returns: Install::returns(),
@@ -299,7 +297,7 @@ impl Install {
                 drawer: folder.to_string(),
                 archive: place,
                 unpacked: self.unpacked.min(u32::MAX.into()) as u32,
-                saves: SAVES.to_string(),
+                saves: ArlPart::SAVES.to_string(),
                 ..launch
             },
             (false, "") => CatalogLaunch {
@@ -376,6 +374,9 @@ impl OldDrawer {
 }
 
 impl ArlPart {
+    /// Below the stick root: WHDLoad's `SavePath` for games started from `RAM:`.
+    const SAVES: &'static str = "ARL/saves";
+
     /// The catalog of the `works` ARL can start, in the user's words (`stick-catalog.md` 6): trees
     /// and tabs as the Library has them, categories by the Library's classifiers, the stick's own
     /// folders; favourites and recent ranks with what the front end recorded. `games` and `works`
@@ -758,8 +759,11 @@ impl ArlPart {
             Ok(())
         };
         let arl = root.join("ARL");
-        // The front end saves its state there and makes no folders (`thea1200-frontend.md` A, B05).
-        fs::create_dir_all(root.join(StickState::FOLDER)).map_err(StoreError::from)?;
+        // The front end saves its state there and makes no folders (`thea1200-frontend.md` A, B05);
+        // WHDLoad makes a game's own folder below `SavePath`.
+        for folder in [StickState::FOLDER, Self::SAVES] {
+            fs::create_dir_all(root.join(folder)).map_err(StoreError::from)?;
+        }
         for (name, source) in &self.front_end {
             let bytes = fs::read(source).map_err(StoreError::from)?;
             save(arl.join(name), &bytes)?;
