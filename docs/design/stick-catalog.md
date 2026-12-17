@@ -242,6 +242,7 @@ A node shows, in this order: its "All" tile (if it has children), its children, 
 - A category tile is drawn as in `ux.md` 2.1: mosaic of four covers above, name and count below, with ARL's fonts. An "All" tile has the dot pattern, "All" and the count. Both have the corners of a game tile.
 - A game without a cover gets ARL's generated cover (`docs/design/icons/README.md` 5), as in the Library.
 - The ambient colour of a game is the one ARL computes for its thumbnail (`ux.md` 1.6).
+- The first slots of `tiles.dat` hold the tiles a start reads first, in the order the front end's grid reads them (`grid_want`: the three rows shown, the next, the two above, the one after): the view of the session in `state.dat` around its focus (found in the new catalog by the names of its tree and categories and by game id), then the first five rows of Recently played (by recent rank), Favourites and All; each tile once. The front end reads tiles that follow one another in the pack in one read, so a start opens on one or a few reads. The writer moves tiles into and out of these slots as the views change, without drawing them again; the rest keep their slots.
 - `tiles.idx` and `covers.idx` let ARL on the PC keep slots between preparations: `ARLP`, width and height (2 bytes each), then an 8-byte key per slot (what the picture shows, e.g. a hash of its source; 0 for a free slot). Slots of pictures no longer shown are freed in the index before any slot is overwritten. The front end does not read them.
 
 ### `ARL/ui/`: fonts, icons, shapes

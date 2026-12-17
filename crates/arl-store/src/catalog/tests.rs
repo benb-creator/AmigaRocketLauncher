@@ -238,8 +238,8 @@ fn sample(folder: &Path) -> StickCatalog {
     // Pictures: tiles and covers for all games but Börje's Quest, then a tile for every category
     // but "Demos", and an "All" tile for each category with children.
     let none = HashSet::new();
-    let mut tiles = PicturePack::open(folder, StickCatalog::TILES, TILE, &none).unwrap();
-    let mut covers = PicturePack::open(folder, StickCatalog::COVERS, COVER, &none).unwrap();
+    let mut tiles = PicturePack::open(folder, StickCatalog::TILES, TILE, &none, &[]).unwrap();
+    let mut covers = PicturePack::open(folder, StickCatalog::COVERS, COVER, &none, &[]).unwrap();
     let mut key = 0;
     let mut tile = |tiles: &mut PicturePack| {
         key += 1;
@@ -642,7 +642,8 @@ fn packs_keep_their_slots() {
     let folder = Folder::new("pack");
     let pack_file = folder.0.join(StickCatalog::TILES);
     let keys = |keys: &[u64]| keys.iter().copied().collect::<HashSet<u64>>();
-    let mut pack = PicturePack::open(&folder.0, StickCatalog::TILES, SIZE, &keys(&[])).unwrap();
+    let mut pack =
+        PicturePack::open(&folder.0, StickCatalog::TILES, SIZE, &keys(&[]), &[]).unwrap();
     for key in [10, 20, 30, 40] {
         assert_eq!(
             pack.place(key, || Some(picture(key, SIZE))).unwrap(),
@@ -655,8 +656,14 @@ fn packs_keep_their_slots() {
     // 20 and 40 go: 40 was last, so the pack gets shorter; 50 takes the slot of 20; 10 and 30
     // stay where they are and are not drawn again.
     fs::write(folder.0.join("catalog.hdr"), b"ARLC").unwrap();
-    let mut pack =
-        PicturePack::open(&folder.0, StickCatalog::TILES, SIZE, &keys(&[10, 30, 50])).unwrap();
+    let mut pack = PicturePack::open(
+        &folder.0,
+        StickCatalog::TILES,
+        SIZE,
+        &keys(&[10, 30, 50]),
+        &[],
+    )
+    .unwrap();
     assert!(!folder.0.join("catalog.hdr").exists());
     let drawn = |key: u64| -> Option<Vec<u8>> { panic!("{key} is in the pack") };
     assert_eq!(pack.place(30, || drawn(30)).unwrap(), Some(2));
@@ -669,9 +676,118 @@ fn packs_keep_their_slots() {
     assert_eq!(&bytes[16..24], picture(30, SIZE));
 
     // Pictures of another size: every slot is free.
-    let mut pack = PicturePack::open(&folder.0, StickCatalog::TILES, (1, 1), &keys(&[10])).unwrap();
+    let mut pack =
+        PicturePack::open(&folder.0, StickCatalog::TILES, (1, 1), &keys(&[10]), &[]).unwrap();
     assert_eq!(
         pack.place(10, || Some(picture(10, (1, 1)))).unwrap(),
         Some(0)
     );
+}
+
+#[test]
+fn front_pictures_move_to_the_first_slots() {
+    const SIZE: (u16, u16) = (2, 2);
+    let folder = Folder::new("front");
+    let keys = |keys: &[u64]| keys.iter().copied().collect::<HashSet<u64>>();
+    let mut pack =
+        PicturePack::open(&folder.0, StickCatalog::TILES, SIZE, &keys(&[]), &[]).unwrap();
+    for key in [10, 20, 30, 40] {
+        pack.place(key, || Some(picture(key, SIZE))).unwrap();
+    }
+    pack.finish().unwrap();
+
+    // 40 and 10 move to the front without being drawn, 50 is drawn into its place between them;
+    // 20 and 30 leave the front's slots for free ones behind it.
+    let wanted = keys(&[10, 20, 30, 40, 50]);
+    let front = [40, 50, 10];
+    let mut pack =
+        PicturePack::open(&folder.0, StickCatalog::TILES, SIZE, &wanted, &front).unwrap();
+    let drawn = |key: u64| -> Option<Vec<u8>> { panic!("{key} is in the pack") };
+    assert_eq!(pack.place(10, || drawn(10)).unwrap(), Some(2));
+    assert_eq!(pack.place(20, || drawn(20)).unwrap(), Some(3));
+    assert_eq!(pack.place(30, || drawn(30)).unwrap(), Some(4));
+    assert_eq!(pack.place(40, || drawn(40)).unwrap(), Some(0));
+    assert_eq!(pack.place(50, || Some(picture(50, SIZE))).unwrap(), Some(1));
+    assert_eq!(pack.finish().unwrap().slots, 5);
+    let bytes = fs::read(folder.0.join(StickCatalog::TILES)).unwrap();
+    for (slot, key) in [40, 50, 10, 20, 30].into_iter().enumerate() {
+        assert_eq!(bytes[slot * 8..slot * 8 + 8], picture(key, SIZE));
+    }
+
+    // The same front again: nothing moves.
+    let mut pack =
+        PicturePack::open(&folder.0, StickCatalog::TILES, SIZE, &wanted, &front).unwrap();
+    for (slot, key) in [40, 50, 10, 20, 30].into_iter().enumerate() {
+        assert_eq!(pack.place(key, || drawn(key)).unwrap(), Some(slot as u32));
+    }
+}
+
+#[test]
+fn first_tiles_are_where_a_start_opens() {
+    let folder = Folder::new("first");
+    let old = sample(&folder.0);
+    // Recently played by rank, Favourites, All games; each tile once.
+    let tops = [
+        Tile::Game(2),
+        Tile::Game(4),
+        Tile::Game(0),
+        Tile::Game(1),
+        Tile::Game(3),
+        Tile::Game(5),
+    ];
+    assert_eq!(old.first_tiles(None), tops);
+
+    // In Genres › Shooter, on "Run and gun": its "All" tile and children first.
+    let session = Session {
+        tree: 2,
+        category: Some(0),
+        focused_category: Some(5),
+        ..Session::default()
+    };
+    let first = old.first_tiles(Some((&old, &session)));
+    assert_eq!(
+        first[..3],
+        [Tile::All(0), Tile::Category(4), Tile::Category(5)]
+    );
+    assert_eq!(first[3..], tops);
+
+    // A catalog built anew: the tree and categories are found by their names.
+    let mut new = old.clone();
+    new.trees.clear();
+    new.categories.clear();
+    let mut folders = CategoryNode::default();
+    for (path, game) in [(&["Demos"][..], 4), (&["Games", "C"], 2), (&["Games"], 5)] {
+        folders.add(path, game);
+    }
+    new.add_tree("Folders", "Folders", folders);
+    let mut session = Session {
+        tree: 3,
+        category: Some(6),
+        focused_category: Some(10),
+        ..Session::default()
+    };
+    let games = [Tile::All(1), Tile::Category(2), Tile::Game(5)];
+    assert_eq!(new.first_tiles(Some((&old, &session))), games);
+    session.all = true;
+    assert_eq!(
+        new.first_tiles(Some((&old, &session))),
+        [Tile::Game(2), Tile::Game(5)]
+    );
+
+    // Far down a view: the rows around the focus, the focused row second, as the grid reads them.
+    new.games
+        .extend((6..70).map(|index| game(1000 + index, "More", b'M')));
+    new.trees[0].kind = TreeKind::Games((0..70).collect());
+    let session = Session {
+        tree: 3,
+        focused_game: Some(1040),
+        ..Session::default()
+    };
+    // The tree is now also the catalog's All games: its first rows follow, those not read yet.
+    let first = new.first_tiles(Some((&old, &session)));
+    let rows = [4, 5, 6, 7, 3, 2, 8, 0, 1].into_iter();
+    let rows: Vec<Tile> = (rows.flat_map(|row| row * 7..row * 7 + 7))
+        .map(Tile::Game)
+        .collect();
+    assert_eq!(first, rows);
 }

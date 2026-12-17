@@ -2082,3 +2082,11 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `Adf::files(image) -> Result<Vec<DiskFile>, DiskError>`, `DiskFile { path, data, protect }` (new) | – | The folders (`data` none) and files of an AmigaDOS floppy image, sorted by path so a folder comes before its members; links left out; no file system is `DosType` | WHDLoad installs that copy files from disks |
 | `arl_testkit::HardDiskBuilder` | K.77 | `adf()`: an 880 KB ADF formatted like the partition; `volume(name)`; a boot type with bit 0 clear writes OFS data blocks | Tests |
 | `StickPrep` (R05) | K.75 | A WHDLoad drawer on the PC (`WhdloadPacking::Folder`, not inside an archive) goes on the stick as `<Title>.lha`: the drawer under its name, its folders and files, its icon beside it; counted as a conversion. Its launch record is method 2 with the drawer's name before the slave's folder. `PrepObstacle::UnsupportedWhdload` now means an LZX install or a drawer inside another archive | One stick for both |
+
+### K.80 polish2: tiles a start reads first at the front of `tiles.dat`
+
+| Where | Appendix | Compiled | Reason |
+|---|---|---|---|
+| `PicturePack::open` (`arl-store`) | K.66 | New argument `front: &[u64]`: these pictures get the first slots in this order. Pictures of the pack that must move (a front picture elsewhere, another picture in a front slot) are read at open, their slots freed in the index, and `place` writes them to their new slot without `draw`. `covers.dat` passes `&[]` | `TODO.md` 3: the first tiles after preparing took 3 s |
+| `Tile`, `StickCatalog::first_tiles(Option<(&StickCatalog, &Session)>)` (`arl-store`, new) | – | The tiles the front end reads first, in `grid_want`'s order: the session's view around its focus (the session written with the old catalog, followed by tree and category names and game id), then the first five rows of Recently played, Favourites and All; each once | Same; `stick-catalog.md` 7 |
+| `DeviceState` (`arl-core`, stick_prep) | K.73 | Keeps the old catalog when the state's session was written with it | For `first_tiles` |

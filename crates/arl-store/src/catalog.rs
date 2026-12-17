@@ -6,7 +6,7 @@ mod pack;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -17,6 +17,7 @@ pub use pack::PicturePack;
 
 use crate::StoreError;
 use crate::safe_file::SafeFile;
+use crate::stick_state::Session;
 
 /// The catalog of one stick.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -195,6 +196,15 @@ pub struct CategoryNode {
     pub children: Vec<CategoryNode>,
 }
 
+/// A picture of `tiles.dat` by what it shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Tile {
+    Game(u32),
+    Category(u16),
+    /// The "All" tile of a category.
+    All(u16),
+}
+
 /// The pictures of a pack: their size, and the number of slots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pictures {
@@ -357,6 +367,126 @@ impl StickCatalog {
             }
         }
         all
+    }
+
+    /// The tiles the front end reads first after a start, in the order its grid reads them: the
+    /// rows around the focus where the user was (`session`, written with the catalog `old`), then
+    /// the first rows of Recently played, Favourites and All (`thea1200-frontend.md` 5.5). Each
+    /// tile once.
+    pub fn first_tiles(&self, session: Option<(&StickCatalog, &Session)>) -> Vec<Tile> {
+        // The grid: 7 columns, 3 rows shown; it reads the rows shown, the next, the two above and
+        // the one after that (`grid_want`).
+        const COLUMNS: usize = 7;
+        let rows = |tiles: Vec<Tile>, focus: usize| {
+            let top = (focus / COLUMNS).saturating_sub(1);
+            let order = [Some(top), Some(top + 1), Some(top + 2), Some(top + 3)]
+                .into_iter()
+                .chain([top.checked_sub(1), top.checked_sub(2), Some(top + 4)]);
+            (order.flatten())
+                .flat_map(|row| tiles.iter().skip(row * COLUMNS).take(COLUMNS))
+                .copied()
+                .collect::<Vec<Tile>>()
+        };
+        let mut first = Vec::new();
+        if let Some((tiles, focus)) = session.and_then(|(old, session)| self.place(old, session)) {
+            let at = tiles.iter().position(|tile| Some(*tile) == focus);
+            first.extend(rows(tiles, at.unwrap_or(0)));
+        }
+        for kind in [
+            TreeKind::RecentlyPlayed,
+            TreeKind::Favourites,
+            TreeKind::Games(Vec::new()),
+        ] {
+            let tree = (self.trees.iter()).position(|tree| {
+                std::mem::discriminant(&tree.kind) == std::mem::discriminant(&kind)
+            });
+            if let Some(tree) = tree {
+                first.extend(rows(self.view(tree as u16, None, false), 0));
+            }
+        }
+        let mut seen = HashSet::new();
+        first.retain(|tile| seen.insert(*tile));
+        first
+    }
+
+    /// The tiles of a view as the front end shows them: a tree's top, or a category (its "All"
+    /// tile, its children, its own games), or all games in and below it.
+    fn view(&self, tree: u16, category: Option<u16>, all: bool) -> Vec<Tile> {
+        let games = |games: &[u32]| games.iter().map(|&game| Tile::Game(game)).collect();
+        let children = |parent: Option<u16>| {
+            (0..self.categories.len() as u16).filter(move |&index| {
+                let other = &self.categories[usize::from(index)];
+                other.tree == tree && other.parent == parent
+            })
+        };
+        match category {
+            Some(category) if all => games(&self.category_games()[usize::from(category)]),
+            Some(category) => {
+                let mut tiles: Vec<Tile> = children(Some(category)).map(Tile::Category).collect();
+                if !tiles.is_empty() {
+                    tiles.insert(0, Tile::All(category));
+                }
+                tiles.extend(games(&self.categories[usize::from(category)].games));
+                tiles
+            }
+            None => match &self.trees[usize::from(tree)].kind {
+                TreeKind::Categories => children(None).map(Tile::Category).collect(),
+                TreeKind::Games(list) => games(list),
+                TreeKind::RecentlyPlayed => {
+                    let mut ranked: Vec<u32> = (0..self.games.len() as u32)
+                        .filter(|&game| self.games[game as usize].recent > 0)
+                        .collect();
+                    ranked.sort_by_key(|&game| self.games[game as usize].recent);
+                    games(&ranked)
+                }
+                TreeKind::Favourites => (0..self.games.len() as u32)
+                    .filter(|&game| self.games[game as usize].favourite)
+                    .map(Tile::Game)
+                    .collect(),
+                TreeKind::BrowseBy => Vec::new(),
+            },
+        }
+    }
+
+    /// The tiles of the view where `session`, written with the catalog `old`, was, and its
+    /// focused tile, in this catalog: trees and categories by their names, games by id.
+    fn place(&self, old: &StickCatalog, session: &Session) -> Option<(Vec<Tile>, Option<Tile>)> {
+        let name = &old.trees.get(usize::from(session.tree))?.name;
+        let tree = (self.trees.iter())
+            .position(|tree| &tree.name == name && tree.kind != TreeKind::BrowseBy)?
+            as u16;
+        // The names from the tree's top down to a category of `old`, followed in this catalog.
+        let find = |category: u16| {
+            let mut names = Vec::new();
+            let mut at = Some(category);
+            while let Some(index) = at {
+                let category = old.categories.get(usize::from(index))?;
+                if category.tree != session.tree {
+                    return None;
+                }
+                names.push(&category.name);
+                at = category.parent;
+            }
+            for name in names.into_iter().rev() {
+                at = Some((self.categories.iter()).position(|other| {
+                    other.tree == tree && other.parent == at && &other.name == name
+                })? as u16);
+            }
+            at
+        };
+        let category = session.category.and_then(find);
+        let focus = match (session.focused_category, session.focused_game) {
+            (Some(focused), _) => find(focused).map(|index| match category == Some(index) {
+                true => Tile::All(index),
+                false => Tile::Category(index),
+            }),
+            (None, Some(id)) => (self.games.iter())
+                .position(|game| game.id == id)
+                .map(|game| Tile::Game(game as u32)),
+            (None, None) => None,
+        };
+        let tiles = self.view(tree, category, session.all && category.is_some());
+        Some((tiles, focus))
     }
 
     /// Writes the catalog files into `folder`, the header last. The picture packs are written

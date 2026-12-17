@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use super::{Pictures, StickCatalog, word};
@@ -10,7 +10,9 @@ use crate::StoreError;
 use crate::safe_file::SafeFile;
 
 /// A picture pack being updated: pictures of one size by slot. A slot is written only when its
-/// picture is new, and freed slots are used again, so a second preparation writes little.
+/// picture is new, and freed slots are used again, so a second preparation writes little. The
+/// pictures named first go to the first slots, in that order: the front end reads pictures that
+/// follow one another in the pack in one read.
 ///
 /// `<pack>.idx` beside it names what each slot shows, for ARL on the PC only: `ARLP`, width and
 /// height (2 bytes each), then an 8-byte key per slot, 0 for a free slot.
@@ -22,44 +24,75 @@ pub struct PicturePack {
     /// The key of each slot's picture; 0 for a free slot.
     keys: Vec<u64>,
     slots: HashMap<u64, u32>,
-    /// Free slots, the highest first.
+    /// Free slots, the highest first; not those of the front.
     free: Vec<u32>,
+    /// The slot of each picture of the front.
+    front: HashMap<u64, u32>,
+    /// Pictures of the pack that move: read before their slots were freed.
+    moving: HashMap<u64, Vec<u8>>,
 }
 
 impl PicturePack {
     const MAGIC: &'static [u8; 4] = b"ARLP";
 
     /// Opens the pack `name` of the catalog in `folder` for pictures of `width`×`height`. Slots
-    /// whose key is not in `wanted`, the pictures this catalog shows, become free. Removes the
-    /// catalog's header first, which `StickCatalog::write` puts back: a pack changes only while
-    /// there is no catalog.
+    /// whose key is not in `wanted`, the pictures this catalog shows, become free. The pictures of
+    /// `front` get its first slots, in its order: those elsewhere, and others in these slots, move.
+    /// Removes the catalog's header first, which `StickCatalog::write` puts back: a pack changes
+    /// only while there is no catalog.
     pub fn open(
         folder: &Path,
         name: &str,
         (width, height): (u16, u16),
         wanted: &HashSet<u64>,
+        front: &[u64],
     ) -> Result<PicturePack, StoreError> {
         StickCatalog::remove_header(folder)?;
         fs::create_dir_all(folder)?;
         let path = folder.join(name);
-        let file = OpenOptions::new()
+        let mut file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
             .open(&path)?;
         let index = path.with_extension("idx");
-        let stored = file.metadata()?.len() / Self::bytes(width, height);
+        let bytes = Self::bytes(width, height);
+        let stored = file.metadata()?.len() / bytes;
         let mut keys = Self::index(&index, (width, height));
         keys.truncate(stored as usize);
+        let mut front_slots = HashMap::new();
+        for &key in front {
+            debug_assert!(
+                wanted.contains(&key),
+                "the front holds pictures of the catalog"
+            );
+            let slot = front_slots.len() as u32;
+            front_slots.entry(key).or_insert(slot);
+        }
         let mut slots = HashMap::new();
+        let mut moving = HashMap::new();
         for (slot, key) in keys.iter_mut().enumerate() {
-            if !wanted.contains(key) || slots.insert(*key, slot as u32).is_some() {
+            if !wanted.contains(key) || slots.contains_key(key) || moving.contains_key(key) {
                 *key = 0;
+            } else if front_slots
+                .get(key)
+                .map_or(slot < front_slots.len(), |&at| at as usize != slot)
+            {
+                let mut pixels = vec![0; bytes as usize];
+                file.seek(SeekFrom::Start(slot as u64 * bytes))?;
+                file.read_exact(&mut pixels)?;
+                moving.insert(*key, pixels);
+                *key = 0;
+            } else {
+                slots.insert(*key, slot as u32);
             }
         }
+        if keys.len() < front_slots.len() {
+            keys.resize(front_slots.len(), 0);
+        }
         let free = (keys.iter().enumerate().rev())
-            .filter(|(_, key)| **key == 0)
+            .filter(|(slot, key)| **key == 0 && *slot >= front_slots.len())
             .map(|(slot, _)| slot as u32)
             .collect();
         let pack = PicturePack {
@@ -70,6 +103,8 @@ impl PicturePack {
             keys,
             slots,
             free,
+            front: front_slots,
+            moving,
         };
         // Freed on the stick before any of them is written: a pulled stick leaves no slot whose
         // key names another picture.
@@ -99,7 +134,8 @@ impl PicturePack {
     }
 
     /// The slot of the picture named `key` (not 0): where it is already, else `draw` makes it
-    /// (RGB565, big-endian) and it goes into a free slot. None when `draw` makes none.
+    /// (RGB565, big-endian) unless it moves, and it goes into its slot of the front or a free
+    /// slot. None when `draw` makes none.
     pub fn place(
         &mut self,
         key: u64,
@@ -109,15 +145,18 @@ impl PicturePack {
         if let Some(&slot) = self.slots.get(&key) {
             return Ok(Some(slot));
         }
-        let Some(pixels) = draw() else {
+        let Some(pixels) = self.moving.remove(&key).or_else(draw) else {
             return Ok(None);
         };
         let bytes = Self::bytes(self.width, self.height);
         assert_eq!(pixels.len() as u64, bytes, "a picture of the pack's size");
-        let slot = self.free.pop().unwrap_or_else(|| {
-            self.keys.push(0);
-            self.keys.len() as u32 - 1
-        });
+        let slot = match self.front.get(&key) {
+            Some(&slot) => slot,
+            None => self.free.pop().unwrap_or_else(|| {
+                self.keys.push(0);
+                self.keys.len() as u32 - 1
+            }),
+        };
         self.file.seek(SeekFrom::Start(u64::from(slot) * bytes))?;
         self.file.write_all(&pixels)?;
         self.keys[slot as usize] = key;

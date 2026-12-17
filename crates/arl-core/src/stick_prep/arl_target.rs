@@ -18,7 +18,7 @@ use arl_model::{
 use arl_observable::ObservableVec;
 use arl_store::StoreError;
 use arl_store::catalog::{
-    CatalogLaunch, CatalogTree, CategoryNode, MadeFrom, PicturePack, Returns, StickCatalog,
+    CatalogLaunch, CatalogTree, CategoryNode, MadeFrom, PicturePack, Returns, StickCatalog, Tile,
     TreeKind,
 };
 use arl_store::safe_file::SafeFile;
@@ -189,6 +189,8 @@ pub(super) struct DeviceState {
     pub(super) failed: BTreeSet<(u32, String, String)>,
     /// The ambient colour of each game in the catalog on the stick, for pictures not drawn again.
     ambient: HashMap<u32, u16>,
+    /// The catalog on the stick when the state's session was written with it: where the user was.
+    session: Option<StickCatalog>,
 }
 
 impl Candidate {
@@ -682,6 +684,16 @@ impl ArlPart {
             )
             .collect();
         let wanted_covers: HashSet<u64> = keys.iter().map(|keys| keys.1).collect();
+        // The tiles a start reads first go to the front of the pack, in the order the front end
+        // reads them: it reads tiles that follow one another there at once.
+        let session = (self.device.session.as_ref()).map(|old| (old, &self.device.state.session));
+        let front: Vec<u64> = (self.catalog.first_tiles(session).into_iter())
+            .filter_map(|tile| match tile {
+                Tile::Game(game) => Some(keys[game as usize].0),
+                Tile::Category(category) => Some(tile_keys[usize::from(category)].0),
+                Tile::All(category) => tile_keys[usize::from(category)].1,
+            })
+            .collect();
         let stored = (
             PicturePack::keys(&folder, StickCatalog::TILES, StickCatalog::TILE),
             PicturePack::keys(&folder, StickCatalog::COVERS, StickCatalog::COVER),
@@ -694,12 +706,14 @@ impl ArlPart {
             StickCatalog::TILES,
             StickCatalog::TILE,
             &wanted_tiles,
+            &front,
         )?;
         let mut covers = PicturePack::open(
             &folder,
             StickCatalog::COVERS,
             StickCatalog::COVER,
             &wanted_covers,
+            &[],
         )?;
         let picture = |(width, height): (u16, u16)| u64::from(width) * u64::from(height) * 2;
         let (ctx, mut drawing) = (written.ctx, 0);
@@ -923,11 +937,13 @@ impl DeviceState {
                 failed.insert((game.id, launch.place().to_string(), launch.slave.clone()));
             }
         }
+        let ambient = (old_games.values())
+            .map(|game| (game.id, game.ambient))
+            .collect();
         DeviceState {
             failed,
-            ambient: (old_games.values())
-                .map(|game| (game.id, game.ambient))
-                .collect(),
+            ambient,
+            session: old.filter(|_| same),
             state,
         }
     }
