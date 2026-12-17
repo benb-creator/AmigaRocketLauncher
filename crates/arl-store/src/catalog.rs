@@ -76,8 +76,9 @@ pub struct CatalogGame {
     pub section: u8,
 }
 
-/// A start through WHDLoad: from a drawer on the stick (method 1), or from an LhA archive on the
-/// stick that the front end unpacks to `RAM:` (method 2, when `archive` is set).
+/// A start through WHDLoad: from a drawer on the stick (method 1), from an LhA archive on the
+/// stick that the front end unpacks to `RAM:` (method 2, when `archive` is set), or ARL's generic
+/// slave from its drawer with the game's disk images where they are (method 3, when `data` is set).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CatalogLaunch {
     pub made_from: MadeFrom,
@@ -107,14 +108,19 @@ pub struct CatalogLaunch {
     pub unpacked: u32,
     /// The folder for the saves of a game started from its archive, from the stick root.
     pub saves: String,
+    /// For the generic slave: the folder of the game's disk images, from the stick root, which is
+    /// WHDLoad's data folder.
+    pub data: String,
 }
 
 impl CatalogLaunch {
-    /// Where its files are on the stick: the archive, else the drawer.
+    /// Where its files are on the stick: the archive, else the disk images' folder, else the
+    /// drawer.
     pub fn place(&self) -> &str {
-        match self.archive.as_str() {
-            "" => &self.drawer,
-            archive => archive,
+        match (self.archive.as_str(), self.data.as_str()) {
+            ("", "") => &self.drawer,
+            ("", data) => data,
+            (archive, _) => archive,
         }
     }
 }
@@ -269,9 +275,11 @@ impl StickCatalog {
     const LAUNCH_SIZE_2_0: usize = 36;
     const TREE_SIZE: usize = 24;
     const CATEGORY_SIZE: usize = 36;
-    /// The launch methods: WHDLoad from a drawer, WHDLoad from an archive.
+    /// The launch methods: WHDLoad from a drawer, WHDLoad from an archive, the generic slave with
+    /// disk images in their folder.
     const WHDLOAD: u8 = 1;
     const WHDLOAD_ARCHIVE: u8 = 2;
+    const WHDLOAD_DISKS: u8 = 3;
     /// Seconds from 1970 to the Amiga's epoch, 1978-01-01.
     const AMIGA_EPOCH: i64 = 252_460_800;
 
@@ -523,9 +531,10 @@ impl StickCatalog {
                 _ => (launches.len() / Self::LAUNCH_SIZE) as u32,
             };
             for launch in &game.launches[..count] {
-                let method = match launch.archive.is_empty() {
-                    true => Self::WHDLOAD,
-                    false => Self::WHDLOAD_ARCHIVE,
+                let method = match (launch.archive.is_empty(), launch.data.is_empty()) {
+                    (true, true) => Self::WHDLOAD,
+                    (true, false) => Self::WHDLOAD_DISKS,
+                    (false, _) => Self::WHDLOAD_ARCHIVE,
                 };
                 launches.extend([
                     method,
@@ -549,7 +558,12 @@ impl StickCatalog {
                 }
                 launches.extend(launch.kickstart_size.to_be_bytes());
                 launches.extend(launch.memory.to_be_bytes());
-                launches.extend(strings.add(&launch.archive).to_be_bytes());
+                // The archive's field holds the disk images' folder of method 3.
+                let place = match method {
+                    Self::WHDLOAD_DISKS => &launch.data,
+                    _ => &launch.archive,
+                };
+                launches.extend(strings.add(place).to_be_bytes());
                 launches.extend(launch.unpacked.to_be_bytes());
                 launches.extend(strings.add(&launch.saves).to_be_bytes());
             }
@@ -920,7 +934,10 @@ impl StickCatalog {
                 publisher: text(long(record, 8)),
                 reason: text(long(record, 12)),
                 launches: (records.chunks_exact(launch_size))
-                    .filter(|launch| [Self::WHDLOAD, Self::WHDLOAD_ARCHIVE].contains(&launch[0]))
+                    .filter(|launch| {
+                        [Self::WHDLOAD, Self::WHDLOAD_ARCHIVE, Self::WHDLOAD_DISKS]
+                            .contains(&launch[0])
+                    })
                     .map(|launch| CatalogLaunch {
                         // A later way to make a drawer starts the same.
                         made_from: MADE_FROM
@@ -941,16 +958,18 @@ impl StickCatalog {
                         kickstart: text(long(launch, 24)),
                         kickstart_size: long(launch, 28),
                         memory: long(launch, 32),
-                        ..match launch_size >= Self::LAUNCH_SIZE
-                            && launch[0] == Self::WHDLOAD_ARCHIVE
-                        {
-                            true => CatalogLaunch {
+                        ..match (launch_size >= Self::LAUNCH_SIZE, launch[0]) {
+                            (true, Self::WHDLOAD_ARCHIVE) => CatalogLaunch {
                                 archive: text(long(launch, 36)),
                                 unpacked: long(launch, 40),
                                 saves: text(long(launch, 44)),
                                 ..CatalogLaunch::default()
                             },
-                            false => CatalogLaunch::default(),
+                            (true, Self::WHDLOAD_DISKS) => CatalogLaunch {
+                                data: text(long(launch, 36)),
+                                ..CatalogLaunch::default()
+                            },
+                            _ => CatalogLaunch::default(),
                         }
                     })
                     .collect(),

@@ -24,10 +24,10 @@ use arl_store::catalog::{
 use arl_store::safe_file::SafeFile;
 use arl_store::stick_state::{StateGame, StickState};
 
-use super::generic::GenericDrawer;
+use super::generic::GenericSlave;
 use super::{
-    Candidate, Content, Entry, Filled, KitSources, Origin, Piece, PrepObstacle, Shape, StartCheck,
-    Stop, Work, Written,
+    Candidate, Content, Entry, Filled, KitSources, Origin, PrepObstacle, Shape, StartCheck, Stop,
+    Work, Written,
 };
 use crate::whd_install::{Built, FillObstacle, InstallClues};
 use crate::whdload_kit::{KickstartFile, KickstartMissing, KitError, WhdloadKit};
@@ -148,8 +148,6 @@ pub(super) struct Install {
     made_from: MadeFrom,
     /// The disk images in it, for an install filled from them or the generic slave.
     disks: u8,
-    /// For the generic slave: the drawer ARL packs into an archive of its own.
-    generic: Option<GenericDrawer>,
 }
 
 /// A WHDLoad drawer on the stick that ARL's catalog no longer uses: unpacked from an archive by a
@@ -382,29 +380,15 @@ impl Install {
         }
     }
 
-    /// A floppy game under ARL's generic slave; `own_archive` names its drawer.
-    pub(super) fn generic(
-        drawer: GenericDrawer,
-        slave: String,
-        unpacked: u64,
-        disks: u8,
-    ) -> Install {
+    /// A floppy game under ARL's generic slave in `ARL/`, with its disks where they are.
+    pub(super) fn generic(slave: String, disks: u8) -> Install {
         Install {
+            folder: "ARL".to_string(),
             slave,
-            unpacked,
             made_from: MadeFrom::GenericSlave,
             disks,
-            generic: Some(drawer),
             ..Install::default()
         }
-    }
-
-    /// For the generic slave: names its drawer `name` and gives the archive ARL writes for it, for
-    /// the game's `folder`; none for the other ways, which start from the game's own files.
-    pub(super) fn own_archive(&mut self, folder: &str, name: &str) -> Option<Piece> {
-        let drawer = self.generic.as_ref()?;
-        self.folder = name.to_string();
-        Some(drawer.piece(folder, name))
     }
 
     /// With what its slave's header says: the quit key, the memory and the Kickstart, which
@@ -448,8 +432,10 @@ impl Origin {
 
 impl Install {
     /// Its launch record, from the `.lha` at `place` on the stick, or with `archive` false from the
-    /// drawer there.
-    pub(super) fn launch(&self, place: String, archive: bool) -> CatalogLaunch {
+    /// drawer there. ARL's generic slave reads the game's `.adf` or `.m3u` at `place` where it is
+    /// (method 3): none when that is at the stick root, or when its names hold a character the
+    /// front end refuses, as its Shell would act on it.
+    pub(super) fn launch(&self, place: String, archive: bool) -> Option<CatalogLaunch> {
         // Every start writes no icons and waits for no splash screen (`thea1200-frontend.md` 6).
         const OPTIONS: &str = "Preload NoWriteInfo SplashDelay=0";
         let launch = CatalogLaunch {
@@ -464,11 +450,25 @@ impl Install {
             memory: self.memory,
             ..CatalogLaunch::default()
         };
-        let launch = match &self.generic {
-            Some(drawer) => drawer.launch(launch),
-            None => launch,
-        };
-        match (archive, self.folder.as_str()) {
+        if self.made_from == MadeFrom::GenericSlave {
+            let (data, file) = place.rsplit_once('/')?;
+            let shell = ['"', '*', '`', ';', '<', '>', '|'];
+            if data.is_empty() || data.contains(shell) || file.contains(shell) {
+                return None;
+            }
+            // No Preload: the data folder holds the other games of the folder too.
+            return Some(CatalogLaunch {
+                drawer: self.folder.clone(),
+                options: format!("NoWriteInfo SplashDelay=0 Custom=\"{file}\""),
+                disk_key: match self.disks {
+                    0 | 1 => String::new(),
+                    _ => "F9".to_string(),
+                },
+                data: data.to_string(),
+                ..launch
+            });
+        }
+        Some(match (archive, self.folder.as_str()) {
             (true, folder) => CatalogLaunch {
                 drawer: folder.to_string(),
                 archive: place,
@@ -484,7 +484,7 @@ impl Install {
                 drawer: format!("{place}/{folder}"),
                 ..launch
             },
-        }
+        })
     }
 
     /// Whether a game started this way comes back to ARL with the quit key. R08 plugs in the check
@@ -960,6 +960,7 @@ impl ArlPart {
             let bytes = fs::read(source).map_err(StoreError::from)?;
             save(arl.join(name), &bytes)?;
         }
+        GenericSlave::remove_old_archives(root);
         for (name, bytes) in self.painter.ui() {
             save(arl.join("ui").join(name), &bytes)?;
         }

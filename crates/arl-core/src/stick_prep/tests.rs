@@ -1581,9 +1581,9 @@ fn generic_slaves(f: &Fixture) {
     }
 }
 
-/// R09: a floppy game without a WHDLoad install starts in ARL from an `.lha` of its own below
-/// `ARL/floppies/`, a drawer with the generic slave and the game disks as `Disk.1`, `Disk.2`, …;
-/// the Carousel keeps its disks. By default only disks with an AmigaDOS file system.
+/// R09: a floppy game without a WHDLoad install starts in ARL from the generic slave in `ARL/`,
+/// which reads the Carousel's `.adf` or `.m3u` of the game where it is (method 3); the disks are on
+/// the stick once. By default only disks with an AmigaDOS file system.
 #[test]
 fn floppy_games_start_with_the_generic_slave() {
     use DiskImage::{Adf, Dms};
@@ -1608,6 +1608,9 @@ fn floppy_games_start_with_the_generic_slave() {
     let fast = AdfBuilder::new().bootable().dos_type(1).volume("Fast");
     f.games.add_file("Games/Fast.adf", &fast.seed(8).build());
     f.game("Fast", Kind::Game, floppies(vec![adf("Games/Fast.adf")]));
+    // Archives of the slave with the disks, which an earlier version wrote, go; other files stay.
+    f.thea.add_file("ARL/floppies/Games/D/Delta.lha", b"-lh0-");
+    f.thea.add_file("ARL/floppies/notes.txt", b"mine");
 
     let plan = f.plan();
     assert_eq!(
@@ -1616,15 +1619,22 @@ fn floppy_games_start_with_the_generic_slave() {
     );
     let (_, result) = f.run(plan);
     assert_eq!((result.startable, result.cannot_start), (3, 1));
-    let written = f.written();
-    for file in [
-        "Games/D/Delta.m3u",
-        "Games/F/Fast.adf",
-        "Games/L/Loader.adf",
-        "Games/Z/Zeta.adf",
-    ] {
-        assert!(written.contains(&file.to_string()), "{file}");
-    }
+    let mut written = f.written();
+    written.retain(|file| file.starts_with("Games/"));
+    assert_eq!(
+        written,
+        [
+            "Games/D/Delta.m3u",
+            "Games/D/Delta/Delta (Disk 1 of 2).adf",
+            "Games/D/Delta/Delta (Disk 2 of 2).adf",
+            "Games/F/Fast.adf",
+            "Games/L/Loader.adf",
+            "Games/Z/Zeta.adf",
+        ]
+    );
+    assert!(!f.thea.path("ARL/floppies/Games").exists());
+    assert!(f.thea.path("ARL/floppies/notes.txt").is_file());
+    assert!(f.thea.path("ARL/ARLDisk13.slave").is_file());
 
     let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
     let launch = |title: &str| {
@@ -1636,8 +1646,6 @@ fn floppy_games_start_with_the_generic_slave() {
         assert_eq!(game.launches.len(), 1);
         game.launches[0].clone()
     };
-    let dist = f.ctx.environment.install.root.join("amiga/dist/ARL");
-    let slave = fs::read(dist.join("ARLDisk13.slave")).unwrap();
     let delta = launch("Delta");
     assert!(delta.memory > 0);
     assert_eq!(
@@ -1646,54 +1654,34 @@ fn floppy_games_start_with_the_generic_slave() {
             made_from: MadeFrom::GenericSlave,
             disks: 2,
             returns: Returns::NotTested,
-            drawer: "Delta".to_string(),
+            drawer: "ARL".to_string(),
             slave: "ARLDisk13.slave".to_string(),
-            options: "Preload NoWriteInfo SplashDelay=0 Custom1=2".to_string(),
+            options: "NoWriteInfo SplashDelay=0 Custom=\"Delta.m3u\"".to_string(),
             quit_key: "F10".to_string(),
             disk_key: "F9".to_string(),
             // WHDLoad's name; AmigaDOS finds the THEA1200's kick34005.A500 by it.
             kickstart: "kick34005.a500".to_string(),
             kickstart_size: 262_144,
             memory: delta.memory,
-            archive: "ARL/floppies/Games/D/Delta.lha".to_string(),
-            unpacked: (slave.len() + 2 * AdfBuilder::DD_SIZE) as u32,
-            saves: "ARL/saves".to_string(),
+            data: "Games/D".to_string(),
+            ..CatalogLaunch::default()
         }
     );
-
-    // The drawer holds the slave and the disks as they are.
-    let file = f.thea.path(&delta.archive);
-    let mut archive = Containers::open_path(&file, &[], &Limits::default()).unwrap();
-    let mut names: Vec<String> = (archive.entries().unwrap().into_iter())
-        .filter(|entry| !entry.is_folder)
-        .map(|entry| entry.name)
-        .collect();
-    names.sort();
-    assert_eq!(
-        names,
-        ["Delta/ARLDisk13.slave", "Delta/Disk.1", "Delta/Disk.2"]
-    );
-    assert_eq!(member(&f, &delta.archive, "Delta/ARLDisk13.slave"), slave);
-    let disk = fs::read(
-        f.games
-            .path("Games/Delta (1990)(Synthetic)(Disk 2 of 2).adf"),
-    );
-    assert_eq!(member(&f, &delta.archive, "Delta/Disk.2"), disk.unwrap());
-
-    // One disk needs no disk key; a DMS goes unpacked; Kickstart 1.3 can't boot an FFS disk.
+    // One disk needs no disk key; a DMS is read as the Carousel's ADF; Kickstart 1.3 can't boot an
+    // FFS disk.
     let zeta = launch("Zeta");
     assert_eq!(
         (zeta.disks, zeta.disk_key.as_str(), zeta.options.as_str()),
-        (1, "", "Preload NoWriteInfo SplashDelay=0")
+        (1, "", "NoWriteInfo SplashDelay=0 Custom=\"Zeta.adf\"")
     );
-    assert_eq!(member(&f, &zeta.archive, "Zeta/Disk.1"), self::zeta());
+    assert_eq!(zeta.data, "Games/Z");
     let fast = launch("Fast");
     assert_eq!(
         (fast.slave.as_str(), fast.kickstart.as_str()),
         ("ARLDisk31.slave", "kick40068.a1200")
     );
 
-    // A second preparation writes no archive again.
+    // A second preparation writes nothing again.
     let plan = f.plan();
     assert!(plan.copy.is_empty() && plan.convert.is_empty());
 
@@ -1701,16 +1689,6 @@ fn floppy_games_start_with_the_generic_slave() {
     f.prep.floppies().set(PrepFloppies::All);
     let plan = f.plan();
     assert!(plan.cannot_start.is_empty());
-    assert_eq!(titles(&plan.convert), ["Loader"]);
-}
-
-/// A member of an archive on the target stick.
-fn member(f: &Fixture, archive: &str, name: &str) -> Vec<u8> {
-    let file = f.thea.path(archive);
-    let mut archive = Containers::open_path(&file, &[], &Limits::default()).unwrap();
-    let entries = archive.entries().unwrap();
-    let entry = entries.iter().find(|entry| entry.name == name).unwrap();
-    archive.read(entry, 1 << 21).unwrap()
 }
 
 /// Without the generic slave among the front end's files floppy games can't start in ARL.
@@ -1733,10 +1711,10 @@ fn floppy_games_need_the_generic_slave() {
     );
 }
 
-/// The install filled with the disks comes first, the generic slave second (`thea1200-route-b.md`
-/// 1.4); the Carousel gets the filled install.
+/// A game whose install is filled with its disks has that alone: its disks are in the install's
+/// archive, which the Carousel loads, and nowhere else on the stick for the generic slave.
 #[test]
-fn a_filled_install_comes_before_the_generic_slave() {
+fn a_filled_install_takes_the_place_of_the_generic_slave() {
     let f = Fixture::new("filled-generic");
     generic_slaves(&f);
     fetch_whdload(&f);
@@ -1756,7 +1734,7 @@ fn a_filled_install_comes_before_the_generic_slave() {
     f.game_with("Golden Axe", Kind::Game, axe, |game| {
         game.publisher = Some("Virgin".into());
     });
-    // The disks have no file system: only with every floppy game.
+    // The disks have no file system: the generic slave would take them only so.
     f.prep.floppies().set(PrepFloppies::All);
 
     f.run(f.plan());
@@ -1764,18 +1742,8 @@ fn a_filled_install_comes_before_the_generic_slave() {
     written.retain(|file| file.starts_with("Games/"));
     assert_eq!(written, ["Games/G/Golden Axe.lha"]);
     let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
-    let ways: Vec<(MadeFrom, &str)> = (catalog.games[0].launches.iter())
-        .map(|launch| (launch.made_from, launch.archive.as_str()))
+    let ways: Vec<MadeFrom> = (catalog.games[0].launches.iter())
+        .map(|launch| launch.made_from)
         .collect();
-    assert_eq!(
-        ways,
-        [
-            (MadeFrom::FilledInstall, "Games/G/Golden Axe.lha"),
-            (
-                MadeFrom::GenericSlave,
-                "ARL/floppies/Games/G/Golden Axe.lha"
-            ),
-        ]
-    );
-    assert!(f.thea.path("ARL/floppies/Games/G/Golden Axe.lha").is_file());
+    assert_eq!(ways, [MadeFrom::FilledInstall]);
 }

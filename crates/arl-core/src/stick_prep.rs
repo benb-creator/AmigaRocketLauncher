@@ -50,8 +50,8 @@ use crate::whd_install::{InstallClues, WhdInstall, WhdInstalls};
 use crate::whdload_kit::WhdloadKit;
 use arl_target::{ArlPart, DeviceState, Install, Played};
 pub use arl_target::{GameArt, GamePictures, OldDrawer, StartObstacle, StickLook, StickPainter};
+use generic::GenericSlave;
 pub use generic::PrepFloppies;
-use generic::{GenericDrawer, GenericSlave};
 pub use prepared::{PreparedFor, StickContent};
 pub use start_hook::StartHook;
 use start_hook::SystemDisk;
@@ -641,8 +641,6 @@ enum Content {
     Drawer(Drawer),
     /// A WHDLoad install from whdload.de filled with the game's disk images, as an LhA archive.
     Filled(Filled),
-    /// A floppy game's drawer for ARL's generic slave, under this name, as an LhA archive.
-    Floppies(String, GenericDrawer),
     Text(String),
 }
 
@@ -848,21 +846,25 @@ impl Entry {
                 }
             };
             let start = check.map(|check| match candidate.install(&shape, &check.kit) {
-                // Floppies go as a whdload.de install filled with them, when there is one, and
-                // under ARL's generic slave; the more telling reason when neither starts.
+                // Floppies go as a whdload.de install filled with them, when there is one, else
+                // their disk images under ARL's generic slave; the more telling reason when
+                // neither starts.
                 Err(StartObstacle::FloppiesWithoutInstall) => {
                     let Media::Floppies(set) = &candidate.media else {
                         return Err(StartObstacle::FloppiesWithoutInstall);
                     };
-                    let generic = check.generic.install(candidate, set, &check.kit);
-                    match (candidate.fill(self, check), generic) {
-                        (Ok((filled, install)), generic) => {
+                    match candidate.fill(self, check) {
+                        Ok((filled, install)) => {
                             shape = filled;
-                            Ok([Ok(install), generic].into_iter().flatten().collect())
+                            Ok(vec![install])
                         }
-                        (Err(_), Ok(generic)) => Ok(vec![generic]),
-                        (Err(StartObstacle::FloppiesWithoutInstall), Err(obstacle))
-                        | (Err(obstacle), Err(_)) => Err(obstacle),
+                        Err(obstacle) => match check.generic.install(candidate, set, &check.kit) {
+                            Ok(generic) => Ok(vec![generic]),
+                            Err(other) if obstacle == StartObstacle::FloppiesWithoutInstall => {
+                                Err(other)
+                            }
+                            Err(_) => Err(obstacle),
+                        },
                     }
                 }
                 start => start.map(|install| vec![install]),
@@ -904,14 +906,13 @@ impl Entry {
         // The file or drawer ARL starts the game from.
         let mut place = String::new();
         let archive = !matches!(shape, Shape::Drawer(_));
-        // The folder and the name of the game's files.
-        let (folder, stem) = match shape {
+        let folder = match shape {
             Shape::InPlace(path) | Shape::Drawer(path) => {
-                let (parent, file) = path.rsplit_once('/').unwrap_or(("", path.as_str()));
-                let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-                let found = (parent.to_string(), stem.to_string());
+                let parent = (path.rsplit_once('/'))
+                    .map_or("", |(parent, _)| parent)
+                    .to_string();
                 place = path;
-                found
+                parent
             }
             Shape::Single(extension, content, size) => {
                 let name = names.add(&folder, &fat_name(&game.title));
@@ -921,7 +922,7 @@ impl Entry {
                     size,
                     content,
                 });
-                (folder, name)
+                folder
             }
             Shape::Disks(disks, count) => {
                 let name = names.add(&folder, &fat_name(&game.title));
@@ -938,12 +939,13 @@ impl Entry {
                         content,
                     });
                 }
+                place = format!("{folder}/{name}.m3u");
                 pieces.push(Piece {
-                    target: format!("{folder}/{name}.m3u"),
+                    target: place.clone(),
                     size: playlist.len() as u64,
                     content: Content::Text(playlist),
                 });
-                (folder, name)
+                folder
             }
             Shape::Cue((cue, size), tracks) => {
                 let name = names.add(&folder, &fat_name(&game.title));
@@ -959,31 +961,26 @@ impl Entry {
                         content,
                     });
                 }
-                (folder, name)
+                folder
             }
         };
-        let id = game.id;
-        // The front end refuses names with characters its Shell line would act on.
-        let name = stem.replace([';', '`'], "");
-        let start = start.map(|installs| {
-            let mut records = Vec::new();
-            for mut install in installs? {
-                let own = install.own_archive(&folder, &name);
-                let place = (own.as_ref()).map_or(place.clone(), |piece| piece.target.clone());
-                let record = install.launch(place, archive);
-                if !failed.contains(&(id, record.place().to_string(), record.slave.clone())) {
-                    pieces.extend(own);
-                    records.push(record);
-                }
-            }
-            match records.is_empty() {
-                true => Err(StartObstacle::FailedOnDevice),
-                false => Ok(records),
-            }
-        });
         // What an earlier preparation wrote stays.
         pieces.retain(|piece| {
             fs::metadata(root.join(&piece.target)).map_or(true, |found| found.len() != piece.size)
+        });
+        let id = game.id;
+        let start = start.map(|installs| {
+            let (gone, records): (Vec<CatalogLaunch>, Vec<CatalogLaunch>) = (installs?.iter())
+                .filter_map(|install| install.launch(place.clone(), archive))
+                .partition(|record| {
+                    failed.contains(&(id, record.place().to_string(), record.slave.clone()))
+                });
+            match (records.is_empty(), gone.is_empty()) {
+                (false, _) => Ok(records),
+                (true, false) => Err(StartObstacle::FailedOnDevice),
+                // Its files have names the front end can't pass on.
+                (true, true) => Err(StartObstacle::FloppiesWithoutInstall),
+            }
         });
         Work {
             entry: self,
@@ -1409,9 +1406,7 @@ impl Work {
     fn converts(&self) -> bool {
         self.pieces.iter().any(|piece| match &piece.content {
             Content::Copy(origin) => !origin.inner.is_empty(),
-            Content::Adf(..) | Content::Drawer(_) | Content::Filled(_) | Content::Floppies(..) => {
-                true
-            }
+            Content::Adf(..) | Content::Drawer(_) | Content::Filled(_) => true,
             Content::Text(_) => false,
         })
     }
@@ -1590,10 +1585,6 @@ impl Piece {
             Content::Drawer(drawer) => {
                 let data = drawer.write(&mut file, written)?;
                 // The headers of the archive.
-                written.add(self.size.saturating_sub(data));
-            }
-            Content::Floppies(name, drawer) => {
-                let data = drawer.write(name, &mut file, written)?;
                 written.add(self.size.saturating_sub(data));
             }
             Content::Text(text) => {

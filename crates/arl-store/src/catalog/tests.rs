@@ -319,6 +319,28 @@ fn read_back_equal() {
     assert_eq!(StickCatalog::read(&folder.0).unwrap(), smaller);
 }
 
+/// Method 3: the generic slave with the disk images' folder in the archive's field.
+#[test]
+fn reads_back_the_generic_slave_with_disk_images_in_place() {
+    let folder = Folder::new("disks-in-place");
+    let mut catalog = sample(&folder.0);
+    let disks = CatalogLaunch {
+        made_from: MadeFrom::GenericSlave,
+        disks: 2,
+        data: "Games/B".into(),
+        options: "NoWriteInfo SplashDelay=0 Custom=\"Quest.m3u\"".into(),
+        ..install("ARL", "ARLDisk13.slave")
+    };
+    catalog.games[1].launches = vec![disks.clone()];
+    catalog.write(&folder.0).unwrap();
+    let launches = fs::read(folder.0.join("launch.dat")).unwrap();
+    let first = catalog.games[0].launches.len() * 48;
+    assert_eq!(launches[first], 3);
+    let read = StickCatalog::read(&folder.0).unwrap();
+    assert_eq!(read.games[1].launches, [disks]);
+    assert_eq!(read.games[1].launches[0].place(), "Games/B");
+}
+
 #[test]
 fn the_header_alone_gives_when_and_how_many_games() {
     let folder = Folder::new("made");

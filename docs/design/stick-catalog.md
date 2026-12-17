@@ -16,6 +16,7 @@ The stick holds each game once, in the format of the THEA1200 Carousel (the devi
 |---|---|---|
 | Method 1 only: WHDLoad from a drawer on the stick | Method 2: WHDLoad from an LhA archive on the stick, unpacked to `RAM:` at Play (section 5) | No second copy of a game for the Carousel |
 | Launch record of 36 bytes | 48 bytes: `archive`, `unpacked size` and `saves` added at the end | Method 2 |
+| Floppy games only for the Carousel | Method 3: ARL's generic slave in `ARL/` reads the Carousel's `.adf` or `.m3u` where it is, its folder in the `archive` field | No second copy of a game |
 | Games that cannot start are listed, with a reason and the tree "Can't start on THEA1200" | Not written: every game in the catalog has at least one launch record; the PC lists the others with their reasons | User, 2026-12-17: "Please don't add games to the launcher that cannot run." |
 
 A 2.0 reader reads a 2.1 catalog: it steps over the longer records and skips launch records of method 2 (section 3), so a game started from its archive shows as one that cannot start ("needs a newer ARL on the stick").
@@ -134,7 +135,7 @@ The launch records of a game follow one another, the preferred one first. The fr
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 1 | method: 1 WHDLoad from a drawer on the stick, 2 WHDLoad from an LhA archive on the stick (2.1). Other values are free for later methods |
+| 0 | 1 | method: 1 WHDLoad from a drawer on the stick, 2 WHDLoad from an LhA archive on the stick (2.1), 3 ARL's generic slave from its drawer with the game's disk images where they are on the stick (2.1). Other values are free for later methods |
 | 1 | 1 | made from: 0 a WHDLoad install as the user has it, 1 a WHDLoad install filled with data from the user's disk images, 2 ARL's generic slave with the disk images as `Disk.1`, `Disk.2`, … |
 | 2 | 1 | number of disk images in the drawer, 0 for "made from" 0 |
 | 3 | 1 | returns: whether the quit key brings the user back to ARL. 0 not tested, 1 returns, 2 does not return (the game takes over the keyboard) |
@@ -146,7 +147,7 @@ The launch records of a game follow one another, the preferred one first. The fr
 | 24 | 4 | Kickstart (string): the file the slave needs in `DEVS:Kickstarts/`, e.g. `kick34005.A500`; empty for none |
 | 28 | 4 | size of that Kickstart file in bytes, 0 when not known |
 | 32 | 4 | memory the slave asks for: `ws_BaseMemSize` plus `ws_ExpMem` (an optional one counts 0), in bytes; 0 when not known |
-| 36 | 4 | archive (string, 2.1): method 2, path of the `.lha` file from the stick root, e.g. `Games/A/Agony.lha`; empty for method 1 |
+| 36 | 4 | archive (string, 2.1): method 2, path of the `.lha` file from the stick root, e.g. `Games/A/Agony.lha`; method 3, the folder of the game's disk images from the stick root, e.g. `Games/D`; empty for method 1 |
 | 40 | 4 | unpacked size (2.1): method 2, the bytes of all files in the archive; 0 for method 1 |
 | 44 | 4 | saves (string, 2.1): method 2, the folder for the game's saves, from the stick root: `ARL/saves`; empty for method 1, where the game writes into its drawer |
 
@@ -154,7 +155,7 @@ Method 1: the front end runs `WHDLoad "<slave>" <options> QuitKey=89` with the d
 
 Method 2: the archive is the file the THEA1200 Carousel loads; ARL keeps no second copy of the game.
 
-"Made from" 2, ARL's generic slave (`thea1200-frontend.md` A, B12 and R09): the archive is ARL's own, `ARL/floppies/<the game's folder>/<name>.lha`, with the drawer `<name>` holding `ARLDisk13.slave` or `ARLDisk31.slave` and the game disks as `Disk.1`, `Disk.2`, …; the Carousel loads the game's own files. With several disks the options end in `Custom1=n` (the number of disks, for the slave) and the disk key is `F9`.
+Method 3, ARL's generic slave ("made from" 2; `thea1200-frontend.md` A, B12 and R09): the game's disk images are the Carousel's, read where they are, so they are on the stick once. The drawer is `ARL` with `ARLDisk13.slave` or `ARLDisk31.slave`; the options are `NoWriteInfo SplashDelay=0 Custom="<file>"`, where the file is the game's `.adf`, or its `.m3u` whose lines name the disks (relative to it), in the folder of field 36. The front end runs `WHDLoad "<slave>" <options> QuitKey=89 Data="<stick><folder>"` with the drawer as current directory: checks as for method 1, and the folder must exist. No `Preload`, as the folder holds other games too. With several disks the disk key is `F9`.
 
 1. Checks as for method 1 (`thea1200-frontend.md` 3.3), with the archive in place of the drawer, and: the free memory holds `unpacked size` and `memory` together; else "Did not start: not enough memory" and the next record.
 2. Unpack the whole archive into an empty folder in `RAM:` (the front end chooses its name and empties it first).
