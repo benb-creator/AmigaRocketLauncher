@@ -20,7 +20,7 @@ mod arl_target;
 mod prepared;
 mod start_hook;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::io::{Read, Write};
@@ -35,15 +35,16 @@ use arl_formats::{
     FolderContainer, LhaAttributes, LhaWriter, Limits,
 };
 use arl_model::{
-    Availability, CdFormat, ControlDevice, DiskImage, FileRef, Game, GameId, GenreId, Kind,
-    Machine, Media, Players, SectionLabel, SortOrder, Source, SourceId, SourceState, Timestamp,
-    VideoStandard, WhdloadPacking,
+    Availability, CdFormat, ControlDevice, DiskImage, FileRef, Game, GameId, GameKey, GenreId,
+    Kind, Machine, Media, Players, SectionLabel, SortOrder, Source, SourceId, SourceState,
+    Timestamp, VideoStandard, WhdloadPacking,
 };
 use arl_observable::{List, Value};
 use arl_store::StoreError;
 use arl_store::catalog::{CatalogGame, CatalogLaunch, CatalogMedia, PicturePack, StickCatalog};
 use arl_store::safe_file::SafeFile;
 
+use crate::whd_install::{InstallClues, WhdInstall, WhdInstalls};
 use crate::whdload_kit::WhdloadKit;
 use arl_target::{ArlPart, DeviceState, Install, Played};
 pub use arl_target::{GameArt, GamePictures, OldDrawer, StartObstacle, StickLook, StickPainter};
@@ -191,6 +192,8 @@ impl StickPrep {
         let arl = kind.arl().then(|| ArlPlanning {
             kit,
             version: look.version(),
+            installs: WhdInstalls::cache_folder(&ctx.environment.paths.cache),
+            now: ctx.environment.clock.now(),
         });
         let mut task = Planning {
             root: root.clone(),
@@ -255,18 +258,23 @@ impl StickPrep {
                 .set(Some(ctx.jobs.start(spec, task, |()| {}, finish)));
             return;
         }
-        // The descriptions and their credits come from the database first.
+        // The descriptions and their credits come from the database first, and the ids of the
+        // links, which find a floppy game's WHDLoad install.
         db.read(
             move |db| {
                 ids.iter()
                     .map(|&id| {
                         let details = db.details(id)?.unwrap_or_default();
-                        Ok(details.description.map(|text| {
+                        let ids: Vec<String> = (details.links.iter())
+                            .filter_map(|link| InstallClues::id_of(&link.address))
+                            .collect();
+                        let text = details.description.map(|text| {
                             let credit = (details.credits.iter())
                                 .find(|credit| credit.provider == text.provider)
                                 .map_or(text.provider.0.to_string(), |credit| credit.name.clone());
                             (text.value.text, credit, text.value.licence)
-                        }))
+                        });
+                        Ok((text, ids))
                     })
                     .collect::<Result<Vec<_>, StoreError>>()
             },
@@ -275,11 +283,12 @@ impl StickPrep {
                     log::warn!("the descriptions cannot be read: {error}");
                     Vec::new()
                 });
-                for (entry, text) in task.entries.iter_mut().zip(described) {
+                for (entry, (text, ids)) in task.entries.iter_mut().zip(described) {
                     if let Some((text, source, licence)) = text {
                         entry.game.description = text;
                         entry.credit = licence.map(|licence| (source, licence));
                     }
+                    entry.ids.extend(ids);
                 }
                 let job = jobs.start(spec, task, |()| {}, finish);
                 if let Some(this) = this.upgrade() {
@@ -554,6 +563,8 @@ struct Entry {
     art: GameArt,
     /// For ARL: the source and licence of its description, for the credit line.
     credit: Option<(String, String)>,
+    /// Its ids at other sites (`hol:1535`, `whdload:Turrican2`), to find its WHDLoad install.
+    ids: Vec<String>,
 }
 
 /// A local copy of a game.
@@ -611,7 +622,20 @@ enum Content {
     Adf(Origin, DiskImage),
     /// A WHDLoad drawer on the PC packed into an LhA archive.
     Drawer(Drawer),
+    /// A WHDLoad install from whdload.de filled with the game's disk images, as an LhA archive.
+    Filled(Filled),
     Text(String),
+}
+
+/// A WHDLoad install filled with the game's disk images (`whd_install.rs`), made again when it is
+/// written, as it is too large to keep for every game of a plan.
+#[derive(Clone, Debug)]
+struct Filled {
+    /// ARL's folder of whdload.de's bulk archives.
+    folder: PathBuf,
+    install: WhdInstall,
+    /// The game disks, in order.
+    disks: Vec<(Origin, DiskImage)>,
 }
 
 /// A WHDLoad drawer on the PC as the `.lha` the Carousel and ARL's front end load: the drawer
@@ -648,6 +672,18 @@ struct ArlPlanning {
     kit: KitSources,
     /// Of the painter, for the keys of the pictures.
     version: u32,
+    /// ARL's folder of whdload.de's bulk archives, and the time now, to fetch them once a week.
+    installs: PathBuf,
+    now: i64,
+}
+
+/// What tells on the worker how a game starts from ARL on the THEA1200.
+struct StartCheck<'a> {
+    kit: WhdloadKit,
+    /// whdload.de's installs, to fill with disk images; none when there are none.
+    installs: Option<WhdInstalls>,
+    /// Game id, place and slave of the launch records that failed on the THEA1200.
+    failed: &'a BTreeSet<(u32, String, String)>,
 }
 
 /// Where WHDLoad for a stick comes from (`WhdloadKit`); the Kickstarts are the stick's own.
@@ -767,24 +803,36 @@ impl Entry {
             candidates,
             art: GameArt::default(),
             credit: None,
+            ids: match game.key() {
+                GameKey::Known(known) => vec![known.0.to_string()],
+                GameKey::Title { .. } => Vec::new(),
+            },
         }
     }
 
     /// The copy that goes on the stick, what it becomes and, for ARL (with `kit`), how it starts
     /// there; else why the chosen copy cannot go on the stick. Preferred, in this order: a copy ARL
     /// can start, one the Carousel loads, one on the stick already, the chosen one.
-    fn shape(&self, fat: bool, kit: Option<&WhdloadKit>) -> Result<Chosen, PrepObstacle> {
+    fn shape(&self, fat: bool, check: Option<&StartCheck>) -> Result<Chosen, PrepObstacle> {
         let mut best: Option<((bool, bool, bool), Chosen)> = None;
         let mut first = None;
         for (index, candidate) in self.candidates.iter().enumerate() {
-            let shape = match candidate.shape(fat, kit.is_some()) {
+            let mut shape = match candidate.shape(fat, check.is_some()) {
                 Ok(shape) => shape,
                 Err(obstacle) => {
                     first.get_or_insert(obstacle);
                     continue;
                 }
             };
-            let start = kit.map(|kit| candidate.install(&shape, kit));
+            let start = check.map(|check| match candidate.install(&shape, &check.kit) {
+                // Floppies go as a whdload.de install filled with them, when there is one.
+                Err(StartObstacle::FloppiesWithoutInstall) => {
+                    let (filled, install) = candidate.fill(self, check)?;
+                    shape = filled;
+                    Ok(install)
+                }
+                start => start,
+            });
             let rank = (
                 matches!(start, Some(Ok(_))),
                 !matches!(shape, Shape::Drawer(_)),
@@ -1146,16 +1194,36 @@ impl Task for Planning {
             return Planned::default();
         }
         ctx.set_stage(Stage::ReadingStick);
-        let kit = (arl.as_ref()).map(|arl| arl.kit.kit(&root));
+        let device = match &arl {
+            None => DeviceState::default(),
+            Some(_) => {
+                let titles = (entries.iter())
+                    .map(|entry| (entry.game.id, entry.game.title.as_str()))
+                    .collect();
+                DeviceState::read(&root, &titles)
+            }
+        };
+        // whdload.de's installs only when a floppy game may need one.
+        let floppies = (entries.iter())
+            .flat_map(|entry| &entry.candidates)
+            .any(|candidate| matches!(candidate.media, Media::Floppies(_)));
+        let check = arl.as_ref().map(|arl| StartCheck {
+            kit: arl.kit.kit(&root),
+            installs: floppies
+                .then(|| WhdInstalls::fetch(&arl.installs, ctx, arl.now))
+                .filter(|installs| !installs.is_empty()),
+            failed: &device.failed,
+        });
         let total = entries.len() as u32;
         let mut shapes: Vec<Result<Chosen, PrepObstacle>> = (1..)
             .zip(&entries)
             .map(|(done, entry)| {
                 ctx.set_stage(Stage::Checking { done, total });
                 ctx.progress(u64::from(done - 1), Some(u64::from(total)));
-                entry.shape(fat, kit.as_ref())
+                entry.shape(fat, check.as_ref())
             })
             .collect();
+        let kickstarts = (check.as_ref()).is_some_and(|check| check.kit.has_kickstarts());
         // The catalog holds at most this many games; those past them by title stay off the stick.
         let kept: Vec<usize> = (0..entries.len())
             .filter(|&i| matches!(shapes[i], Ok((_, _, Some(Ok(_))))))
@@ -1167,15 +1235,6 @@ impl Task for Planning {
                 shapes[index] = Err(PrepObstacle::TooMany);
             }
         }
-        let device = match &arl {
-            None => DeviceState::default(),
-            Some(_) => {
-                let titles = (entries.iter())
-                    .map(|entry| (entry.game.id, entry.game.title.as_str()))
-                    .collect();
-                DeviceState::read(&root, &titles)
-            }
-        };
 
         // Files that stay where they are keep their names.
         let mut names = Names::default();
@@ -1287,7 +1346,7 @@ impl Task for Planning {
         Planned {
             works,
             package: root.join("THEA1200/version.txt").is_file(),
-            kickstarts: kit.as_ref().is_some_and(WhdloadKit::has_kickstarts),
+            kickstarts,
             pictures,
             device,
             old_drawers,
@@ -1300,7 +1359,7 @@ impl Work {
     fn converts(&self) -> bool {
         self.pieces.iter().any(|piece| match &piece.content {
             Content::Copy(origin) => !origin.inner.is_empty(),
-            Content::Adf(..) | Content::Drawer(_) => true,
+            Content::Adf(..) | Content::Drawer(_) | Content::Filled(_) => true,
             Content::Text(_) => false,
         })
     }
@@ -1444,6 +1503,14 @@ impl Piece {
                 written.check()?;
                 file.write_all(&origin.adf(*image).map_err(Stop::Game)?)
                     .map_err(StoreError::from)?;
+                written.add(self.size);
+            }
+            Content::Filled(filled) => {
+                written.check()?;
+                let built = filled
+                    .build()
+                    .map_err(|_| Stop::Game(PrepObstacle::Unreadable))?;
+                built.write(&mut file).map_err(StoreError::from)?;
                 written.add(self.size);
             }
             Content::Drawer(drawer) => {

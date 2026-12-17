@@ -112,7 +112,11 @@ Consequences:
 
 See `docs/design/thea1200-frontend.md` and `docs/research/thea1200-route-b.md`.
 
-- R08: build WHDLoad installs from the user's disk images. Fetch the official weekly WHDLoad bulk archive from archive.whdload.de (the user approved this); check on the PC in Amiberry whether a game returns to ARL, which fills the "returns" field.
+- R08: done on the PC side (2026-12-17, `crates/arl-core/src/whd_install.rs`). When the library has floppy games, the look at a stick for ARL fetches whdload.de's weekly bulk archives of game installs (`WHDIGames*.lzh`, about 139 MB) and `db/refs.txt` into ARL's cache, at most once a week, with `If-None-Match` (stage "Getting WHDLoad installs"); indexes each archive by install method; finds a floppy game's install by its whdload.de name, Hall of Light or Lemon Amiga id, or title (refs.txt's names, vendor before the rest); and fills DIC installs with the ADFs as `Disk.1` … and file-copy installs with the ADFs' files (OFS/FFS). Such a game goes on the stick as `<Title>.lha` (install and data) in the Carousel's layout, with a launch record of method 2, "made from" 1, "returns" not tested. Left out with their reasons, the game staying as `.adf` for the Carousel: no install found, RawDIC ("needs a RawDIC image"), Patcher/CD/single file/Arcadia or several releases, fewer disks than the install takes, disks that are no AmigaDOS disk; a filled install that failed on the device is not made again. Still open:
+  - The check on the PC in Amiberry whether a game returns to ARL, which fills "returns" (`Install::returns`): not done, as the emulator may not run on this machine now. Until then every filled install is "not tested".
+  - Not verified: whether the slaves accept the user's dumps (about half check a CRC, `thea1200-route-b.md` §1.2); a wrong release shows on the device as a failed start, and the next preparation leaves the record out.
+  - Not verified: whether the Carousel and the front end's unpacker take `-lh0-` archives.
+  - Installs with several releases, RawDIC with standard tracks only, file-copy patterns (all files of the disks are copied) and cancelling the download (the look cannot be cancelled yet).
 - B12 + R09: the generic kickemu slave, which boots an ADF as `Disk.1`.
 - Optional research: a quit key for games that take over the keyboard under the generic slave (about 15–20 % of ADF games).
 

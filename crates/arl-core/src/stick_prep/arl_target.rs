@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use arl_formats::{Container, ContainerError, Containers, FolderContainer, Limits, Slave};
+use arl_formats::{Adf, Container, ContainerError, Containers, FolderContainer, Limits, Slave};
 use arl_model::{
     CategoryId, CategoryName, CoverKind, DiskImage, Game, KickstartVersion, Kind, Media, Source,
     Timestamp, TreeId,
@@ -24,7 +24,11 @@ use arl_store::catalog::{
 use arl_store::safe_file::SafeFile;
 use arl_store::stick_state::{StateGame, StickState};
 
-use super::{Candidate, Content, KitSources, Origin, Shape, Stop, Work, Written};
+use super::{
+    Candidate, Content, Entry, Filled, KitSources, Origin, PrepObstacle, Shape, StartCheck, Stop,
+    Work, Written,
+};
+use crate::whd_install::{Built, FillObstacle, InstallClues};
 use crate::whdload_kit::{KickstartFile, KickstartMissing, KitError, WhdloadKit};
 use crate::{Context, Stage};
 
@@ -98,8 +102,18 @@ pub struct GamePictures {
 /// Why a game cannot start from ARL on the THEA1200 (`thea1200-frontend.md` 3.5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum StartObstacle {
-    /// Floppy disk images without a WHDLoad install: ARL does not fill installs from disks yet.
+    /// Floppy disk images for which whdload.de's install archives have no install, or which
+    /// were not fetched.
     FloppiesWithoutInstall,
+    /// Its WHDLoad install reads the disks with RawDIC, which needs a RawDIC image.
+    NeedsRawDic,
+    /// Its WHDLoad install takes its data in a way ARL does not make from disk images: the
+    /// Patcher, a CD, one file, an Arcadia ROM, or one of several releases.
+    InstallMethod,
+    /// Its WHDLoad install takes more disks than the game has.
+    TooFewDisks,
+    /// Its disk images are not what its WHDLoad install takes: no AmigaDOS disk, or damaged.
+    DisksDiffer,
     /// Copy-protected disk images (IPF, SCP, FDI) without a WHDLoad install.
     CopyProtected,
     CdWithoutInstall,
@@ -115,8 +129,9 @@ pub enum StartObstacle {
     FailedOnDevice,
 }
 
-/// A WHDLoad install of the user as ARL starts it on the THEA1200.
-#[derive(Clone, Debug)]
+/// A WHDLoad install of the user, or one filled from the user's disk images, as ARL starts it on
+/// the THEA1200.
+#[derive(Clone, Debug, Default)]
 pub(super) struct Install {
     /// The folder of the slave in the archive or drawer; "" for its root.
     folder: String,
@@ -126,6 +141,9 @@ pub(super) struct Install {
     kickstart: Option<KickstartFile>,
     /// The bytes of the archive's files; 0 for a drawer.
     unpacked: u64,
+    made_from: MadeFrom,
+    /// The disk images in it, for an install filled from them.
+    disks: u8,
 }
 
 /// A WHDLoad drawer on the stick that ARL's catalog no longer uses: unpacked from an archive by a
@@ -237,12 +255,6 @@ impl Candidate {
         let header = (container.read(slave, SLAVE_LIMIT).ok())
             .and_then(|bytes| Slave::parse(&bytes))
             .ok_or(Unreadable)?;
-        let version =
-            |image: arl_formats::KickstartImage| image.revision().and_then(KickstartVersion::of);
-        let kickstart = kit.kickstart(&header).map_err(|missing| match missing {
-            KickstartMissing::NotFound(image) => Kickstart(version(image)),
-            KickstartMissing::NoKickstarts => NoKickstarts,
-        })?;
         // A drawer on the PC goes into its archive under its name.
         let folder = match (shape, folder) {
             (Shape::Single(_, Content::Drawer(drawer), _), "") => drawer.name(),
@@ -251,20 +263,133 @@ impl Candidate {
             }
             (_, folder) => folder.to_string(),
         };
-        Ok(Install {
+        let unpacked = match shape {
+            Shape::Drawer(_) => 0,
+            _ => (entries.iter())
+                .filter(|entry| !entry.is_folder)
+                .map(|entry| entry.size)
+                .sum(),
+        };
+        let install = Install {
             folder,
             slave: name.to_string(),
+            unpacked,
+            ..Install::default()
+        };
+        install.with_slave(&header, kit)
+    }
+}
+
+impl Candidate {
+    /// For the front end: this copy's floppies as whdload.de's install of the game filled with
+    /// them, as an `.lha`, and how it starts; else why that cannot be.
+    pub(super) fn fill(
+        &self,
+        entry: &Entry,
+        check: &StartCheck,
+    ) -> Result<(Shape, Install), StartObstacle> {
+        let (Media::Floppies(set), Some(installs)) = (&self.media, &check.installs) else {
+            return Err(StartObstacle::FloppiesWithoutInstall);
+        };
+        let clues = InstallClues {
+            title: &entry.game.title,
+            publisher: &entry.game.publisher,
+            ids: &entry.ids,
+        };
+        let install = installs
+            .find(&clues)
+            .ok_or(StartObstacle::FloppiesWithoutInstall)?;
+        let disks = (set.disks.iter())
+            .map(|disk| Ok((self.origin(&disk.file)?.0, disk.image)))
+            .collect::<Result<Vec<_>, PrepObstacle>>()
+            .map_err(|_| StartObstacle::Unreadable)?;
+        let filled = Filled {
+            folder: installs.folder().to_path_buf(),
+            install: install.clone(),
+            disks,
+        };
+        let built = filled.build()?;
+        // A filled install that did not start on the THEA1200 is not made again; the disk images
+        // go for the Carousel.
+        let failed = (check.failed.iter())
+            .any(|(game, _, slave)| *game == entry.game.id && *slave == built.slave);
+        if failed {
+            return Err(StartObstacle::FailedOnDevice);
+        }
+        let start = Install::filled(
+            built.drawer.clone(),
+            built.slave.clone(),
+            built.unpacked(),
+            built.disks,
+        );
+        let start = start.with_slave(&built.header, &check.kit)?;
+        Ok((
+            Shape::Single("lha", Content::Filled(filled), built.size()),
+            start,
+        ))
+    }
+}
+
+impl Filled {
+    /// The archive, from the disk images as they are now.
+    pub(super) fn build(&self) -> Result<Built, StartObstacle> {
+        // An HD disk is 1.76 MB; a DMS or ADZ archive of it is smaller.
+        const LIMIT: u64 = 4 << 20;
+        let images = (self.disks.iter())
+            .map(|(origin, image)| match image {
+                DiskImage::Dms | DiskImage::Adz => {
+                    origin.adf(*image).map_err(|_| StartObstacle::Unreadable)
+                }
+                _ => origin.read(LIMIT).map_err(|_| StartObstacle::Unreadable),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if !images.iter().all(|image| Adf::fits(image.len() as u64)) {
+            return Err(StartObstacle::DisksDiffer);
+        }
+        self.install
+            .build(&self.folder, &images)
+            .map_err(|obstacle| match obstacle {
+                FillObstacle::RawDic => StartObstacle::NeedsRawDic,
+                FillObstacle::Method => StartObstacle::InstallMethod,
+                FillObstacle::Disks => StartObstacle::TooFewDisks,
+                FillObstacle::Data => StartObstacle::DisksDiffer,
+                FillObstacle::Unreadable => StartObstacle::Unreadable,
+            })
+    }
+}
+
+impl Install {
+    /// The install of a filled archive: its drawer, the slave in it and the bytes of its files.
+    pub(super) fn filled(drawer: String, slave: String, unpacked: u64, disks: u8) -> Install {
+        Install {
+            folder: drawer,
+            slave,
+            unpacked,
+            made_from: MadeFrom::FilledInstall,
+            disks,
+            ..Install::default()
+        }
+    }
+
+    /// With what its slave's header says: the quit key, the memory and the Kickstart, which
+    /// must be one of the THEA1200's own.
+    pub(super) fn with_slave(
+        self,
+        header: &Slave,
+        kit: &WhdloadKit,
+    ) -> Result<Install, StartObstacle> {
+        let version =
+            |image: arl_formats::KickstartImage| image.revision().and_then(KickstartVersion::of);
+        let kickstart = kit.kickstart(header).map_err(|missing| match missing {
+            KickstartMissing::NotFound(image) => StartObstacle::Kickstart(version(image)),
+            KickstartMissing::NoKickstarts => StartObstacle::NoKickstarts,
+        })?;
+        Ok(Install {
             // WHDLoad's own quit key when the slave names none.
             quit_key: header.quit_key_name().unwrap_or_else(|| "F10".to_string()),
             memory: header.memory(),
             kickstart,
-            unpacked: match shape {
-                Shape::Drawer(_) => 0,
-                _ => (entries.iter())
-                    .filter(|entry| !entry.is_folder)
-                    .map(|entry| entry.size)
-                    .sum(),
-            },
+            ..self
         })
     }
 }
@@ -292,7 +417,8 @@ impl Install {
         // Every start writes no icons and waits for no splash screen (`thea1200-frontend.md` 6).
         const OPTIONS: &str = "Preload NoWriteInfo SplashDelay=0";
         let launch = CatalogLaunch {
-            made_from: MadeFrom::Install,
+            made_from: self.made_from,
+            disks: self.disks,
             returns: Install::returns(),
             slave: self.slave.clone(),
             options: OPTIONS.to_string(),

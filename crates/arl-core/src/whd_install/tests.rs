@@ -186,6 +186,22 @@ fn installs_are_indexed_once_and_matched_by_id_and_name() {
 }
 
 #[test]
+fn ids_come_from_the_addresses_of_pages() {
+    let id = |address| InstallClues::id_of(address);
+    assert_eq!(
+        id("https://whdload.de/games/Turrican2.html").as_deref(),
+        Some("whdload:Turrican2")
+    );
+    assert_eq!(id("http://hol.abime.net/925").as_deref(), Some("hol:925"));
+    assert_eq!(
+        id("https://www.lemonamiga.com/games/details.php?id=1081").as_deref(),
+        Some("lemon:1081")
+    );
+    assert_eq!(id("https://whdload.de/games/all.html?x=1"), None);
+    assert_eq!(id("https://en.wikipedia.org/wiki/Gods_(video_game)"), None);
+}
+
+#[test]
 fn an_install_is_filled_with_disk_images_or_their_files() {
     let home = TestHome::new("whd-installs-build");
     let installs = WhdInstalls::read(&cache(&home));

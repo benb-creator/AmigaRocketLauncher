@@ -73,6 +73,32 @@ pub(crate) struct InstallClues<'a> {
     pub(crate) ids: &'a [String],
 }
 
+impl InstallClues<'_> {
+    /// The id of a game at whdload.de, Hall of Light or Lemon Amiga from the address of its page
+    /// there: `whdload:Turrican2`, `hol:1535`, `lemon:1081`.
+    pub(crate) fn id_of(address: &str) -> Option<String> {
+        let (_, rest) = address.split_once("://")?;
+        let (host, path) = rest.split_once('/')?;
+        let host = host.trim_start_matches("www.");
+        let id = match host {
+            "whdload.de" => format!(
+                "whdload:{}",
+                path.strip_prefix("games/")?.strip_suffix(".html")?
+            ),
+            "hol.abime.net" => format!("hol:{}", path.trim_end_matches('/')),
+            "amiga.abime.net" => format!("hol:{}", path.strip_prefix("games/view/")?),
+            "lemonamiga.com" => format!("lemon:{}", path.strip_prefix("games/details.php?id=")?),
+            _ => return None,
+        };
+        let (_, value) = id.split_once(':')?;
+        let valid = !value.is_empty()
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"+-_".contains(&byte));
+        valid.then_some(id)
+    }
+}
+
 /// Why an install cannot be filled from a game's disk images.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FillObstacle {

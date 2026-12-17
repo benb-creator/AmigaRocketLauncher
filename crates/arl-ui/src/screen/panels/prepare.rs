@@ -43,6 +43,10 @@ impl PrepareLook {
     pub(crate) fn reason(texts: &Texts, obstacle: StartObstacle) -> String {
         let word = match obstacle {
             StartObstacle::FloppiesWithoutInstall => Word::StartFloppies,
+            StartObstacle::NeedsRawDic => Word::StartRawDic,
+            StartObstacle::InstallMethod => Word::StartInstallMethod,
+            StartObstacle::TooFewDisks => Word::StartTooFewDisks,
+            StartObstacle::DisksDiffer => Word::StartDisksDiffer,
             StartObstacle::CopyProtected => Word::StartCopyProtected,
             StartObstacle::CdWithoutInstall => Word::StartCd,
             StartObstacle::HardFile => Word::StartHardFile,

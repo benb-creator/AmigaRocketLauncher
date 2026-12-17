@@ -3,14 +3,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use arl_model::{
-    AmigaModel, CdImage, Cover, Disk, GameId, GameKey, GameRow, HardFile, Hashes, MatchState,
-    MetadataState, OnlineKey, ParsedName, RelPath, SourceKind, StickId, TitleKey, VariantId,
-    VariantRow, WhdloadPackage, Year,
+    AmigaModel, CdImage, Cover, Disk, GameId, GameKey, GameRow, HardFile, Hashes, KnownId,
+    MatchState, MetadataState, OnlineKey, ParsedName, RelPath, SourceKind, StickId, TitleKey,
+    VariantId, VariantRow, WhdloadPackage, Year,
 };
 use arl_model::{CategoryName, TreeId};
 use arl_observable::Observable;
 use arl_platform::{FakePlatform, VolumeInfo};
-use arl_store::catalog::{CatalogLaunch, Returns, TreeKind};
+use arl_store::catalog::{CatalogLaunch, MadeFrom, Returns, TreeKind};
 use arl_store::stick_state::{StateGame, StickState};
 use arl_testkit::{
     AdfBuilder, DmsBuilder, HardDiskBuilder, LhaBuilder, SlaveBuilder, StickTree, ZipBuilder,
@@ -868,6 +868,111 @@ fn impossible(plan: &PrepPlan) -> Vec<(String, PrepObstacle)> {
         .collect();
     left_out.sort_by(|a, b| a.0.cmp(&b.0));
     left_out
+}
+
+/// Floppy games get whdload.de's install filled with their disks, as an `.lha` that ARL starts
+/// (method 2) and the Carousel loads; those whose install can't be filled stay as disk images.
+#[test]
+fn floppy_games_go_as_filled_installs() {
+    let f = Fixture::new("filled");
+    fetch_whdload(&f);
+    let folder = WhdInstalls::cache_folder(&f.ctx.environment.paths.cache);
+    crate::whd_install::tests::add_bulk(&folder);
+    // Fetched today: nothing is asked for.
+    let now = f.ctx.environment.clock.now();
+    let fetched: String = ["refs.txt", "WHDIGamesG-I.lzh"]
+        .iter()
+        .map(|name| format!("{name}\t{now}\t\"x\"\n"))
+        .collect();
+    fs::write(folder.join("fetched.txt"), fetched).unwrap();
+    let files = HardDiskBuilder::new()
+        .boot_type(0x444F_5300)
+        .volume("Gods")
+        .file("Gods", b"code")
+        .file("level/1", &[7; 2000])
+        .adf();
+    f.games.add_file("Floppies/Gods.adf", &files);
+    let disk = |seed| AdfBuilder::new().bootable().seed(seed).build();
+    for (name, seed) in [("Axe 1", 1), ("Axe 2", 2), ("Gauntlet", 3), ("Galaxy", 4)] {
+        f.games
+            .add_file(&format!("Floppies/{name}.adf"), &disk(seed));
+    }
+    let adf = |path: &str| (f.file(path), DiskImage::Adf);
+    f.game("Gods", Kind::Game, floppies(vec![adf("Floppies/Gods.adf")]));
+    let axe = floppies(vec![adf("Floppies/Axe 1.adf"), adf("Floppies/Axe 2.adf")]);
+    f.game_with("Golden Axe", Kind::Game, axe, |game| {
+        game.publisher = Some("Virgin".into());
+    });
+    f.game_with(
+        "Gauntlet II",
+        Kind::Game,
+        floppies(vec![adf("Floppies/Gauntlet.adf")]),
+        |game| game.key = GameKey::Known(KnownId("hol:1290".into())),
+    );
+    f.game(
+        "Galaxy Force",
+        Kind::Game,
+        floppies(vec![adf("Floppies/Galaxy.adf")]),
+    );
+
+    let plan = f.plan();
+    assert_eq!(
+        cannot_start(&plan),
+        [
+            (
+                "Galaxy Force".to_string(),
+                StartObstacle::FloppiesWithoutInstall
+            ),
+            ("Gauntlet II".to_string(), StartObstacle::NeedsRawDic),
+        ]
+    );
+    assert_eq!(titles(&plan.convert), ["Gods", "Golden Axe"]);
+    let (_, result) = f.run(plan);
+    assert_eq!((result.startable, result.cannot_start), (2, 2));
+    assert_eq!(
+        f.written(),
+        [
+            "Games/G/Galaxy Force.adf",
+            "Games/G/Gauntlet II.adf",
+            "Games/G/Gods.lha",
+            "Games/G/Golden Axe.lha",
+        ]
+    );
+    let catalog = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
+    let launch = |title: &str| {
+        let game = (catalog.games.iter())
+            .find(|game| game.title == title)
+            .unwrap();
+        game.launches[0].clone()
+    };
+    let gods = launch("Gods");
+    assert_eq!(
+        (gods.made_from, gods.disks, gods.returns),
+        (MadeFrom::FilledInstall, 0, Returns::NotTested)
+    );
+    assert_eq!(
+        (
+            gods.drawer.as_str(),
+            gods.slave.as_str(),
+            gods.archive.as_str()
+        ),
+        ("Gods", "Gods.slave", "Games/G/Gods.lha")
+    );
+    let axe = launch("Golden Axe");
+    assert_eq!((axe.made_from, axe.disks), (MadeFrom::FilledInstall, 2));
+    assert!(axe.unpacked > 2 * 901_120);
+    let mut archive =
+        Containers::open_path(&f.thea.path(&axe.archive), &[], &Limits::default()).unwrap();
+    let second = archive.entry("GoldenAxe/Disk.2").unwrap();
+    assert_eq!(archive.read(&second, 1 << 21).unwrap(), disk(2));
+    let mut archive =
+        Containers::open_path(&f.thea.path(&gods.archive), &[], &Limits::default()).unwrap();
+    let level = archive.entry("Gods/data/level/1").unwrap();
+    assert_eq!(archive.read(&level, 4000).unwrap(), [7; 2000]);
+
+    // Again: the archives are made the same, so nothing is written twice.
+    let again = f.plan();
+    assert!(again.copy.is_empty() && again.convert.is_empty());
 }
 
 /// The default: each game once in the Carousel's formats, and ARL's catalog of the games it can

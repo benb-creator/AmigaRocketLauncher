@@ -161,6 +161,8 @@ Method 2: the archive is the file the THEA1200 Carousel loads; ARL keeps no seco
 
 Not verified: how much `RAM:` takes beyond the unpacked size, and how long unpacking takes on a 68020. WHDLoad can also read a game's data straight from an `.lha` given as `Data/K` through its plugin `WHDLoad.VFS` (WHDLoadArchiveFS, same page); the slave itself still has to be a file.
 
+Made from 1 (R08): whdload.de's install of a floppy game filled with the user's disk images (`thea1200-route-b.md` §1.2), written by ARL as an `.lha` of method 2 whose drawer is the install's name: the slave, its readme and icons, and the data as `Disk.1` … (`disks` is their number) or as the files of the disks (`disks` 0), in the data folder its install script names. The Carousel loads the same `.lha`.
+
 **Games that do not return** (`decisions.md`, the one exception to "no reset"): such a game stays startable. ARL on the PC fills "returns" from its check in Amiberry (the game started, then the quit key gave return code 0: returns) or from known data. For a record with "returns" = 2 the front end shows, on the details page in place of the key line, and on the launch screen for 2 s instead of 500 ms:
 
 > To leave this game, hold HOME on the side of the THEA1200 for 2 s, then restart Workbench.
