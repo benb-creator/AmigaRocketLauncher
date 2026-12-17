@@ -23,6 +23,8 @@ All sizes are in **units**: 1 unit = 1 px on a 1920×1080 screen. Mockups (stati
 | Fonts | Inter (text), Barlow Condensed SemiBold (titles); both SIL Open Font License 1.1 | Readable at distance; condensed titles look like film posters and fit long names |
 | Videos | Shown as a card with QR code and link (desktop: opens the browser); not played in the app | No video decoder or browser on the Pi |
 | Emulator, WHDLoad | Never a setup step. WHDLoad is fetched once in the background; progress shows on the launch screen only if the user gets there first | `decisions.md`: one install |
+| Preparing a stick | "Prepare stick for THEA1200…" is always in the Menu. Choosing a stick there selects it for preparing only, not as a game source. One stick serves ARL on the THEA1200 and the THEA1200 Carousel; the terminal tool `arl prepare-stick` does the same in the same words (2.16, 2.17) | The user could not find it. `decisions.md`: only what the user selected; one stick for both |
+| State and progress | Every folder and stick says whether it was scanned and what it is prepared for (2.14). Scans and stick preparation show a percentage, the step in words, the time so far and the time left (2.15) | "Looking at the games …" alone showed for minutes while the stick's light flashed |
 
 ## 1. Concept and visual language
 
@@ -129,7 +131,7 @@ Library (grid of one category node)
  │    └ More → Emulator settings, Refetch info, Change match, Delete download
  ├ X → View panel → Browse by (all trees), Sort, Jump to, switch, Sources, filter lists
  ├ Y → Search → Details
- └ MENU → Menu panel → Activity, Settings, Refetch info, Games to identify, Prepare stick, Eject, Help, Quit
+ └ MENU → Menu panel → Activity, Settings, Refetch info, Games to identify, Prepare stick (2.16), Eject, Help, Quit
 On top of any screen: toasts, dialogs, the index bar.
 Every screen and panel with a way back: the Back button at its top left (2.13).
 ```
@@ -231,7 +233,7 @@ Right panel, 600 wide. The one place that sets what the wall shows; the former B
 | | Sort by | Title A–Z (default), Title Z–A, Year oldest first, Year newest first, Best rated, Recently added, Recently played, Most played. Remembered per tree |
 | | Jump to… | Opens the index (see below) as a list; the way to jump without L/R |
 | Show | Local \| Local + Online | Same switch as in the top bar |
-| | Sources | Tick list: your game folders (by folder name, "Your folders" for several), each USB stick (by label), then each online source; with counts and state ("scanning…", "offline"). Online sources are greyed while the switch is on Local |
+| | Sources | Tick list: your game folders (by folder name, "Your folders" for several), each USB stick (by label), then each online source; with counts and state ("scanning · 62 %", "never scanned", "offline"; 2.14), a stick also with what it is prepared for on a second line. Online sources are greyed while the switch is on Local |
 | Filter | Genre | Tick list, nested like the genre tree; matches primary and secondary genres of a game |
 | | Year | Decades as tick rows plus "From" / "To" |
 | | Players, Amiga model, Controls, Rating (3+, 4+ stars) | Tick lists |
@@ -315,13 +317,13 @@ Sub-screens:
 
 ### 2.8 Menu
 
-Right panel, 520 wide, opened with MENU. Rows that do not apply are left out.
+Right panel, 520 wide, opened with MENU. Rows that do not apply are left out, except "Prepare stick for THEA1200…", which always shows (2.16).
 
 | Group | Rows |
 |---|---|
 | Focused game | Add to / Remove from favourites · Refetch info for this game · Emulator settings · Wrong game? Change… (2.5) · Delete downloaded files (asks; only for downloaded games) |
 | Library | **Refetch info…** (the spec's "refetch metadata"; the only way stored info is fetched again) → "This view (214 games)" / "All games" → confirmation with the number of games and the estimated time ("about 4 minutes; sources are asked slowly on purpose"), [Refetch] [Cancel]; runs as background activity · Games to identify (12) → list, each opens the chooser of 2.5 · Rescan drives · Update online lists |
-| | Prepare stick for THEA1200… → choose stick → summary (games to copy or convert, what cannot be converted, space needed) → runs as background activity → result |
+| | Prepare stick for THEA1200… → choose stick → the look and the summary → [Start] → progress → result (2.16). Enabled whenever a writable USB stick is plugged in, chosen as a game source or not; else disabled, with "Plug in a USB stick to prepare it for the THEA1200" |
 | App | Activity · Settings · Eject drive › (each stick) · Help (button overview) · Quit (asks; on a kiosk device also Shut down and Restart) |
 
 ### 2.9 Settings
@@ -330,12 +332,36 @@ Full screen: sections left (rows 56), options right. No accounts, logins or keys
 
 | Section | Options |
 |---|---|
-| Library | Save downloads to · Titles under covers (off) · Fetch game info for new games (on) · Rescan drives |
+| Library | Save downloads to · Titles under covers (off) · Fetch game info for new games (on) · Rescan drives · Game folders (below) |
 | Online | Each online source on/off with its licence note · Game-info sources on/off · Update online lists (weekly / only by hand) |
 | Emulation | Kickstart ROMs found (version, where) + "Check again" + "Get ROMs" (2.11) · Picture: sharp pixels / fill screen · Defaults for games without own settings |
 | Controllers | Connected controllers · Test · Remap buttons · Confirm with bottom or right button |
 | Screen and sound | Full screen / window (desktop) · Screen fit 0–5 % · Motion: full / reduced · UI sounds (off) · Button hints on/off |
 | System | Language · Storage used per drive · About: version, licences (Amiberry GPL-3 with source link, fonts, others), credits for the game-info sources, WHDLoad note · Show log |
+
+**Library › Game folders.** Everything ARL uses for games, and on a desktop the sticks it could use:
+
+```
+Game folders
+  ~/Games/Amiga                                                    Remove
+    Scanned today 14:32 · 4,345 games
+  USB · GAMES-2                                                    Remove
+    Scanning · 62 % · Reading 1,197 of 1,930 game files · about 2 min left
+    Not prepared for the THEA1200
+  Add folder
+USB sticks plugged in, not used
+  Look for games on GAMES-1
+    Prepared for the THEA1200: ARL · 3 days ago · 212 games
+  Look for games on PHOTO
+    Left untouched so far
+  Look for games on all USB sticks                                 off
+```
+
+- Rows are the usual settings rows (56), reached with pad, keys and mouse alike. The state lines under a row (meta; words and colours of 2.14) belong to it and take no focus.
+- In use: each game folder by its path (`~` for home), each chosen stick as "USB · label", also while it is not plugged in. A on the row removes it from ARL; nothing on the drive changes.
+- "USB sticks plugged in, not used" (desktop only): one row "Look for games on PHOTO" per plugged-in stick the user has not chosen. A makes it a game source: it moves up, and its scan starts. The group and its heading show only while there is such a stick. This is the lasting form of the toast's offer (2.12), and the only one for pad and keys.
+- A stick chosen only in the prepare flow (2.16) stays in the lower group.
+- A kiosk uses every stick: no lower group, no Remove on sticks.
 
 ### 2.10 First start and empty states – `first-start.svg`
 
@@ -347,7 +373,7 @@ On a desktop (not a kiosk) it is one page, "Where are your Amiga games?":
 
 | Card | States |
 |---|---|
-| Game folders | The folders' names, or "No folder chosen yet"; [Choose folder …] (the system's folder dialog, several folders; without one, a line to type the path in). Below, live while the page shows: "176 games in 2 folders and 1 stick so far · scanning" with the scan bar (the sticks the user chose count too). Before anything is chosen, no count and no bar: nothing is scanned |
+| Game folders | The folders' names, or "No folder chosen yet"; [Choose folder …] (the system's folder dialog, several folders; without one, a line to type the path in). Below, live while the page shows: "176 games in 2 folders and 1 stick so far · scanning" with the scan bar (the sticks the user chose count too), then the rest of the progress block (2.15). Before anything is chosen, no count and no bar: nothing is scanned. Plugged-in sticks the user has not chosen are rows below, "Look for games on PHOTO", as in Settings (2.9) |
 | Kickstart ROMs | Looking: "Looking for ROMs in your game folders …" · Found: tick, "Kickstart 1.3 and 3.1 found in ~/Games/Amiga/ROMs", [Change …] · None: warning, "No Kickstart ROM found", [Choose folder …] [Get ROMs] |
 | Online games | Toggle with the source names; it turns at once, no question first |
 
@@ -395,8 +421,8 @@ Browsing and downloading work without ROMs.
 
 | Event | UI |
 |---|---|
-| Inserted, not chosen (desktop) | A USB stick the user has not chosen is not read or written, marker or not: toast "PHOTO is left untouched" with "Look for games on PHOTO" (a click; also a row in Settings › Library). Chosen once, it is used whenever it comes and listed under Settings › Library › Game folders, where it can be removed. Fixed drives and host mounts (other partitions, /mnt, /media) are never offered: only a folder the user adds. Settings › Library › "Look for games on all USB sticks" uses every stick (and lists each) |
-| Inserted | Toast "GAMES-2 connected – scanning". Known games appear at once, new ones as they are found; a 3-high amber line under the top bar (y 120–123, above the location line) shows scan progress; toast at the end "GAMES-2: 412 games, 37 new" |
+| Inserted, not chosen (desktop) | A USB stick the user has not chosen is not read or written, marker or not: toast "PHOTO is left untouched" with "Look for games on PHOTO" (a click). The toast goes after 10 s; the same offer stays as a row under Settings › Library › Game folders while the stick is plugged in (2.9), for pad and keys too. Preparing it for the THEA1200 needs no choice first (2.16). Chosen once, it is used whenever it comes and listed under Settings › Library › Game folders, where it can be removed. Fixed drives and host mounts (other partitions, /mnt, /media) are never offered: only a folder the user adds. Settings › Library › "Look for games on all USB sticks" uses every stick (and lists each) |
+| Inserted | Toast "GAMES-2 connected – scanning". Known games appear at once, new ones as they are found; a 3-high amber line under the top bar (y 120–123, above the location line) shows scan progress, and the location line says it in words (2.15); toast at the end "GAMES-2: 412 games, 37 new" |
 | Removed | Toast "GAMES-2 removed – 412 games hidden"; its tiles fade out, the grid closes up. On Details of such a game: dialog "The stick with this game was removed" [OK] → Library |
 | Removed while writing or downloading | Dialog "GAMES-2 was removed while saving. The last download may be incomplete." [OK]; the download is marked failed |
 | Eject (Menu) | Toast "GAMES-1 can be removed now", or dialog "GAMES-1 is busy (downloading 1 game)" [Wait] [Cancel download and eject] |
@@ -415,7 +441,7 @@ Wording: what happened, then what to do; no codes in the main text.
 **Background activity** never blocks the UI.
 
 - Top-bar indicator: ring (progress or spinning) + the most important job in words ("Scanning GAMES-2 · 62 %", "Fetching game info · 37 of 412", "Downloading 2 games"). The words show only where they fit between the tabs and the switch (2.1); at 16:9 it is the ring alone. It is focusable and opens the Activity panel.
-- **Activity panel** (right, 600): running jobs with bar, numbers and [Pause] / [Cancel] where possible; below, the last 20 finished or failed jobs. Waiting states are named: "waiting – offline", "waiting – asking the source slowly".
+- **Activity panel** (right, 600): running jobs, each as a progress block (2.15: bar, percentage, step, time so far and time left) with [Pause] / [Cancel] where possible; below, the last 20 finished or failed jobs, each with how long it took. Waiting states are named: "waiting – offline", "waiting – asking the source slowly".
 - Covers of online games arrive slowly (about one per second per source). Tiles show the generated cover at once and cross-fade to the real one.
 
 ### 2.13 Back button
@@ -435,6 +461,345 @@ Every screen and panel with a way back shows it at its top left, as the visible 
 - The Controllers test and Remap read every pad button, so there it is for the mouse only; B twice and Esc stay.
 - None on the first start (no screen below it) and on the launch screen (B cancels only while preparing; it is not a page to stay on).
 - Right click, the mouse's back side button and the clickable hint "Back" remain ways back (5).
+
+### 2.14 State of game folders and sticks
+
+Every place that lists a game folder or a stick says what ARL knows about it, in the same words in the window and in the terminal tool (2.17).
+
+**What a stick is prepared for**
+
+| State | Words | Colour |
+|---|---|---|
+| ARL on the THEA1200 and the THEA1200 Carousel | `Prepared for the THEA1200: ARL and Carousel` | `text-dim` |
+| ARL on the THEA1200 only | `Prepared for the THEA1200: ARL` | `text-dim` |
+| THEA1200 Carousel only | `Prepared for the THEA1200: Carousel` | `text-dim` |
+| Not prepared | `Not prepared for the THEA1200` | `text-faint` |
+| A preparation was stopped, failed, or the stick was pulled | `Preparation not finished` | `error` |
+| Being prepared now | `Being prepared · 14 %` | `accent` |
+| Desktop: plugged in, not chosen, never prepared by this ARL | `Left untouched so far` | `text-faint` |
+
+- Where there is room (Settings, the prepare flow, the terminal), when and how many games follow: `Prepared for the THEA1200: ARL and Carousel · 3 days ago · 1,930 games`. The games are those the preparation put or kept on the stick for the THEA1200.
+- "THEA1200 Carousel" is the device's own menu, under its own name. The old label "the THEA1200's own menu" is gone everywhere.
+- Where the state comes from. A stick in use, and every stick on a kiosk: from the stick. A stick the user has not chosen is not read (`decisions.md`): ARL shows what it wrote down itself, in its data folder, when it prepared that stick on this computer. Without such a note the stick is `Left untouched so far`, with only its name and free space, which the system gives. Once the user chooses the stick (in the prepare flow, with `--stick`, or as a game source), the stick itself is read and the note is corrected.
+
+**Whether the games were scanned**
+
+| State | Full words | Short form |
+|---|---|---|
+| Never scanned | `Never scanned` | `never scanned` |
+| Waiting for another scan | `Waiting to be scanned` | `waiting` |
+| Scanning | `Scanning · 62 % · Reading 1,197 of 1,930 game files · about 2 min left` (2.15) | `scanning · 62 %` |
+| Scanned | `Scanned today 14:32 · 412 games` | `412 games` |
+| Scan stopped, failed, or the stick was pulled | `Scan not finished · 212 games so far` | `212 games · scan not finished` |
+| A stick in use that is not plugged in | `Not plugged in · scanned 12 Dec 2026 · 412 games` | not listed |
+
+- A scan state exists only for game folders and sticks in use. A stick that is not in use has none.
+- `Scanning` is `accent`, `Scan not finished` is `error`, `Never scanned` and `Not plugged in` are `text-faint`, the rest `text-dim`.
+
+**When:** `just now` (under a minute) · `12 min ago` (under an hour) · `today 14:32` · `yesterday 14:32` · `3 days ago` (2 to 6 days) · `12 Dec 2026`. Clock and date follow the system's settings.
+
+**Where it shows**
+
+| Place | Prepared for | Scan state |
+|---|---|---|
+| Settings › Library › Game folders (2.9) | Line under each stick, with when and games | Line under each folder and stick, full words |
+| Prepare flow: stick list and summary (2.16) | Line under each stick, with when and games | – |
+| View › Sources (2.3) | Second line under a stick's name, state only | Short form in the place of the count |
+| Folders tree: a source's tile and its marquee line | Stick: at the end of the marquee's fact line, `412 games · 3 folders · Prepared for the THEA1200: ARL and Carousel` | Short form as the tile's count line |
+| First start, Game folders card (2.10) | – | The total line and the progress block (2.15) |
+| Terminal tool (2.17) | The same line | The same line, full words |
+
+Not in toasts, Menu › Eject drive and the picker of "Save downloads to": these are no lists to judge sticks by.
+
+### 2.15 Progress
+
+Scans and stick preparation show real progress wherever they show at all: a percentage, the current step in words, the time so far and the time left.
+
+**The progress block** (one widget, used in the Activity panel, the prepare flow and the first start's Game folders card):
+
+```
+Preparing GAMES-1 for THEA1200                            title (body)
+▬▬▬▬▬▬▬▬▬▬▬▬▬▬▬▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭▭                  bar, 6 high, full width; track line, fill accent
+14 % · Copying 37 of 212 games                            label; text
+1:10 so far · about 7 min left                            meta; text-dim
+```
+
+| Part | Rule |
+|---|---|
+| Percentage | Of the whole job, all steps together, weighted by how long each is expected to take. Whole numbers, rounded down: 100 % shows only when the job is done. It never goes back |
+| Amount not known yet | No percentage. The full bar pulses (as "Checking …" in 2.6, animation 23) and the line is the step alone, with a count where one exists: `Listing files · 12,400 so far` |
+| Step | One of the fixed phrases below. Counts with thousands separators |
+| Time so far | A clock that ticks every second: `0:42`, `4:10`, `1:04:10`. It is the sign of life while the percentage stands still |
+| Time left | Rounded and in words: `less than a minute left` · `about 7 min left` (1 to 10 min, whole minutes) · `about 25 min left` (10 to 60 min, steps of 5) · `about 1 h 20 min left` (steps of 10 min). Never "0 min" |
+| Time left not known yet | `0:08 so far · working out the time left`. This is the case until the job has run 10 s and done 3 % of its work, and during a step whose amount is not known |
+| Steady time left | The shown value changes at most every 5 s. It goes down at once. It goes up only after the estimate has been higher for 15 s. The estimate itself is smoothed by the logic (section 6) |
+| Paused or waiting | The third line is the state instead: `paused`, `waiting – offline`, `waiting – GAMES-1 is being scanned` |
+| Done | The block goes; what follows is the result (a finished row, the summary, a toast) |
+
+The bar follows the value eased over 200 ms (animation 23). The block redraws once a second for the clock, and only while it is on screen.
+
+**Steps of a scan** (job title `Scanning GAMES-2`, a folder by its name)
+
+| Step | Words | Amount |
+|---|---|---|
+| Walk through the folders | `Listing files · 12,400 so far` | Not known: no percentage |
+| Open and recognise the game files | `Reading 1,197 of 1,930 game files` | The percentage runs over this step |
+
+Fetching game info and checking files stay jobs of their own, as now ("Fetching game info · 37 of 412").
+
+**Steps of a stick preparation.** The look before the summary is a job of its own (title `Looking at GAMES-1`); the preparation after [Start] is the second (title `Preparing GAMES-1 for THEA1200`). A step with nothing to do is skipped.
+
+| Job | Step | Words |
+|---|---|---|
+| Look | What is on the stick: games, the THEA1200's Workbench, free space | `Reading the stick` |
+| Look | Which games can start, what they need | `Checking 1,204 of 4,345 games` |
+| Prepare | WHDLoad, if ARL has not fetched it yet | `Getting WHDLoad` |
+| Prepare | Games to the stick | `Copying 37 of 212 games` |
+| Prepare | Games that need another format | `Converting 3 of 12 games` |
+| Prepare | Pictures for ARL on the THEA1200 | `Drawing 120 of 318 covers` |
+| Prepare | Game lists of ARL and of the Carousel | `Writing the game lists` |
+| Prepare | ARL's program, fonts, WHDLoad, Kickstarts | `Copying ARL to the stick` |
+| Prepare | The start entry in the stick's Workbench | `Adding ARL to the Workbench's start` |
+| Prepare | The stick stores what is still on its way | `Finishing: the stick stores the last files` |
+
+The percentage counts what has reached the stick, not what was handed to the system: the bar must not stand at 99 % for minutes while the stick's light flashes (section 6).
+
+**Where progress shows**
+
+| Widget | Where | Shows |
+|---|---|---|
+| Progress block | Activity panel, one per running job, with [Pause] / [Cancel] at the right of the title where possible | All four parts |
+| Progress block | Prepare flow: the look and the preparation (2.16) | All four parts |
+| Progress block | First start, Game folders card, under the line "176 games in 2 folders and 1 stick so far · scanning" | All four parts; the title names what is scanned |
+| Status in the location line | Library, right, 24 before the number of games: `Scanning GAMES-2 · 62 % · about 2 min left` (meta, `text-dim`, the percentage `accent`). Only for scans and stick preparation, and only once the job has run 2 s. The path's room (2.2) then ends 48 before it. In a narrow window first the time left goes, then the name (`Scanning · 62 %`). A click opens the Activity panel; it takes no focus | Job, percentage, time left |
+| Scan line | Library, y 120–123, as now, for scans and stick preparation. Its length is the percentage; it pulses over the full width while the amount is not known | Percentage |
+| Activity ring and its words | Top bar, as now (2.12). The ring's arc is the percentage | Percentage; job and percentage in words where they fit |
+| Row value | Menu row "Prepare stick for THEA1200…": `14 %` in `accent` while a preparation runs | Percentage |
+| State line | Settings › Library › Game folders, View › Sources (2.14) | Full or short form |
+| Terminal line | `arl prepare-stick` (2.17) | All four parts, the same words |
+
+- Several scans: the location line and the first-start card name the first one that runs and add `· 2 more to scan`.
+- Finished rows of the Activity panel keep the title and say how it went and how long it took: `Scanning GAMES-2 · done · 412 games, 37 new · took 2:10`; `Preparing GAMES-1 for THEA1200 · done · took 11:42`, which opens the result page (2.16) on A.
+
+### 2.16 Prepare stick for THEA1200
+
+A chain of sub-lists in the Menu panel (2.8), as built; no separate dialog. One stick serves both ARL on the THEA1200 and the THEA1200 Carousel, and that is the default.
+
+**The Menu row**
+
+| Case | Row |
+|---|---|
+| A writable USB stick is plugged in, chosen as a game source or not | "Prepare stick for THEA1200…", enabled |
+| No USB stick plugged in | The row stays, disabled (label `text-faint`), with a second line (meta, `text-faint`): "Plug in a USB stick to prepare it for the THEA1200". It can be focused; A only nudges (animation 15). It turns enabled the moment a stick comes |
+| Only read-only sticks | Disabled, second line: "PHOTO is read-only. Plug in a USB stick to prepare it for the THEA1200" |
+| A preparation runs | Value `14 %` in `accent`; A opens its progress page |
+| A preparation ended and its result was not looked at | Value `done` in `ok` (or `failed` in `error`); A opens the result page. After that the row is as usual |
+| ARL can't detect sticks on this system (Windows, macOS for now) | Disabled, second line: "Sticks can be prepared with ARL on Linux or a Raspberry Pi for now" |
+
+The row is never left out. The user needs to choose nothing before: not the toast, not Settings.
+
+**1. Choose the stick** (title "Prepare stick for THEA1200")
+
+```
+GAMES-1                                              21.4 GB free
+  Prepared for the THEA1200: ARL · 3 days ago · 212 games
+PHOTO                                                 3.1 GB free
+  Left untouched so far
+BACKUP
+  Read-only: can't be prepared
+ARL reads and writes only the stick you choose here. Its games are not added to your library.
+```
+
+- Every plugged-in USB stick, in use or not, by its label; the value is the free space; the line below is its state (2.14). Read-only sticks are listed, disabled.
+- The list shows even with one stick: choosing a row is the user's explicit selection of that stick (`decisions.md`), for this preparation: the look, the writing and the eject after it. A later preparation asks again here.
+- Choosing a stick here does not make it a game source: it is not scanned into the library, gets no tile under Folders and no row under Sources, and stays under "USB sticks plugged in, not used" in Settings (2.9). The last line says so; it shows only while the list has a stick that is not in use.
+- Sticks that come or go change the list at once. If the chosen stick goes before [Start], the flow is back here.
+
+**2. The look and the summary** (title: the stick's label)
+
+While ARL looks, the page is the progress block of 2.15 (`Reading the stick`, then `Checking 1,204 of 4,345 games`). B goes back and stops the look. Then:
+
+```
+Prepare it for                                              Both  ›
+1,930 games for the stick: 212 to copy, 12 to convert, 1,706 already there.
+ARL on the THEA1200: 318 games. THEA1200 Carousel: 1,930 games.
+Carousel only: 1,612 games ARL can't start yet                    ›
+Left out: 2,415 games can't start on the THEA1200                 ›
+1.2 GB needed, 21.4 GB free.
+[Start]
+```
+
+| Line | Rule |
+|---|---|
+| Prepare it for | Value: `Both` (always the default), `ARL on the THEA1200` or `THEA1200 Carousel`. A opens the three as a pick list, each with one line below it: Both: "ARL in Workbench mode, the Carousel in Carousel mode. Every game is on the stick once." · ARL on the THEA1200: "ARL starts with the Workbench and shows your games with their covers." · THEA1200 Carousel: "The THEA1200's own menu lists the games." A change makes the summary anew |
+| Games for the stick | Every game is on the stick once, in the Carousel's formats (`decisions.md`); games already there stay where they are |
+| Per target | Only with Both |
+| Carousel only | Only with Both, and only if there are any: games on the stick that ARL can't start yet. Opens the list of reasons |
+| Left out | Games of the library that go to no list, as nothing on the THEA1200 can start them (`decisions.md`: only games that can start). Only if there are any. Opens the list of reasons |
+| Space | In `error` when it is not enough, followed by "There is not enough free space on the stick." |
+| Notes, one line each, only when they apply | "The stick is up to date." · "ARL has not fetched WHDLoad yet; games start only with it. ARL fetches it when it is online." · "This ARL has no THEA1200 program. The stick gets the games without it." · "The THEA1200 WHDLoad package is not on the stick; the Carousel needs it for WHDLoad games." · "This stick has no THEA1200 Workbench yet. One step on the THEA1200 will be left." · "ARL can't add itself to this stick's Workbench. One step on the THEA1200 will be left." |
+| [Start] | Focused when the summary appears. Disabled when the space is not enough or the stick is up to date |
+
+- Against the built flow: the separate page "Prepare it for" goes, the target is the first row of the summary; the rows "Cannot be converted" and "Can't start on THEA1200" become the two lists below.
+
+**Lists of reasons** ("Carousel only", "Left out"): one row per reason with its number of games, most games first; A opens the games of that reason, by title. Never one flat list of thousands of games.
+
+| Reason | Row |
+|---|---|
+| Floppy game, no WHDLoad install | "Floppy games without a WHDLoad install" |
+| Disk images with copy protection, no install | "Copy-protected disk images without a WHDLoad install" |
+| CD game, no install | "CD games without a WHDLoad install" |
+| Hard file | "Hard files" |
+| Install packed as LZX | "WHDLoad installs packed as LZX" |
+| File names the stick can't hold | "File names a FAT or exFAT stick can't hold" |
+| Kickstart not among the user's ROMs | "Kickstart 2.04 is not among your ROMs" |
+| WHDLoad's Kickstart files not fetched | "WHDLoad's files for Kickstart 1.3 are missing; ARL fetches them when it is online" |
+| Failed on the device before | "Did not start on the THEA1200 last time" |
+| Online only | "Online games that are not downloaded" |
+| A format the Carousel can't load | "Disk image formats the THEA1200 can't load" |
+| Encrypted DMS | "Encrypted DMS files" |
+| Too large | "Files that are too large" |
+| Can't be read | "Files that can't be read" |
+| Over the limit | "Past the 16,000 games a stick holds" |
+
+The sentence per game ("It needs Kickstart 1.3, which ARL did not find among your ROMs.") stays for a game's own page.
+
+**3. Preparing** (title "Preparing GAMES-1")
+
+- The progress block of 2.15, then the line "You can go on using ARL. Leave the stick in." and the row [Stop].
+- B and the Back button go to the Menu; the preparation goes on as background activity. The Menu row leads back (above), and so does its row in the Activity panel.
+- [Stop], and [Cancel] in the Activity panel, ask: "Stop preparing GAMES-1?" "It will not be ready for the THEA1200 until it is prepared again. Games already copied stay on it." [Keep going] (focused) [Stop]. Its state is then `Preparation not finished`.
+- The stick is pulled: dialog "GAMES-1 was removed while it was being prepared" "It is not ready for the THEA1200. Plug it in and prepare it again." [OK].
+- A stick in use that is being scanned is prepared after its scan: `waiting – GAMES-1 is being scanned`.
+- One preparation at a time.
+
+**4. The result** (title "GAMES-1 is ready for the THEA1200", with the tick in `ok`)
+
+```
+Prepared for the THEA1200: ARL and Carousel · 1,930 games · took 11:42
+212 copied, 12 converted, 1,706 were already there.
+ARL on the THEA1200: 318 games. THEA1200 Carousel: 1,930 games.
+Carousel only: 1,612 games ARL can't start yet                    ›
+Left out: 2,415 games can't start on the THEA1200                 ›
+ARL starts by itself when the THEA1200 starts in Workbench mode.
+Workbench mode shows ARL, Carousel mode the THEA1200 Carousel: Options › Device options › Boot mode on the THEA1200.
+[Eject GAMES-1]   [Close]
+```
+
+- The same lines and lists as the summary, now as what was done. Games whose files could not be read while copying are in "Left out" under "Files that can't be read".
+- [Eject GAMES-1] is focused, where ARL can eject; then the toast "GAMES-1 can be removed now".
+- If the panel was closed meanwhile: toast "GAMES-1 is ready for the THEA1200", and the Menu row carries `done` until the result was looked at.
+- A stick in use is scanned again afterwards. A stick not in use is left alone again.
+- Failed: title "GAMES-1 is not ready", the reason in plain words as in 2.6 (the stick is full: needs x, y free · the stick was removed · the stick is read-only · a file could not be written), "Details" for the technical text, [Try again] [Close].
+
+**On the THEA1200: only what is still to do.** The typed step is gone whenever ARL could write its start entry into the Workbench on the stick. The result shows exactly one of these, for Both and for ARL on the THEA1200:
+
+| Case | Lines |
+|---|---|
+| The start entry is in the stick's Workbench (written now, or found there) | "ARL starts by itself when the THEA1200 starts in Workbench mode." No steps |
+| The stick has no THEA1200 Workbench yet | "One step is left, once:" · "1. Put the stick into the THEA1200 and choose Options › Switch to Workbench mode. The THEA1200 puts its Workbench onto the stick." · "2. Bring the stick back and prepare it again. That is quick, and from then on ARL starts by itself." |
+| The Workbench is there, but ARL could not write into it safely (or this ARL can't do it yet) | "One step is left, once, on the THEA1200:" · "1. Start it in Workbench mode with the stick in." · "2. Open the Shell (System › System › Shell), type  execute DH2:ARL/install  and press Return." |
+
+- Steps are numbered lines in `text`, the command in the body font with two spaces around it; they are also the last lines of the terminal tool's summary.
+- The line about the Boot mode always shows, as the stick now serves two modes: Both as above; ARL only: "ARL shows in Workbench mode: Options › Device options › Boot mode on the THEA1200."; Carousel only: "The THEA1200 Carousel lists the games in Carousel mode."
+- With THEA1200 Carousel alone, nothing of the start entry shows.
+
+### 2.17 Terminal tool: `arl prepare-stick`
+
+`arl prepare-stick [--stick <mount point>]` prepares a stick without the window. It uses the library, the game folders and the ROM folder chosen in ARL, and prepares for Both; the other two targets are in the window only. Every phrase is the window's: states (2.14), progress (2.15), summary, reasons and steps (2.16). Plain text, no colours.
+
+**With `--stick <mount point>`:** the stick's root folder. Naming it is the user's explicit selection. It prepares at once, with no question. The folder must be the root of a mounted volume that can be written; ARL takes the user's word that it is the stick (card readers, sticks the system does not report as USB).
+
+**Without it:** the sticks ARL detects, then a question.
+
+```
+$ arl prepare-stick
+USB sticks
+  1  GAMES-1  /media/ben/GAMES-1  21.4 GB free
+     Prepared for the THEA1200: ARL · 3 days ago · 212 games
+     Scanned today 14:32 · 412 games
+  2  PHOTO  /media/ben/PHOTO  3.1 GB free
+     Left untouched so far
+  –  BACKUP  /media/ben/BACKUP
+     Read-only: can't be prepared
+Prepare which stick? Type its number and press Enter (Enter alone quits):
+```
+
+- The list shows even with one stick: the number is the explicit selection. Sticks that are not in use show what ARL wrote down itself, or `Left untouched so far`; nothing on them is read before the choice (2.14). The scan line shows only for sticks in use.
+- Another input: "Type a number from 1 to 2." and the question again. Enter alone: "Nothing prepared.", exit 0.
+- The input is no terminal (a script) and `--stick` is missing: the list, then "Give the stick with --stick <mount point>.", exit 2.
+
+**No stick found:**
+
+```
+No USB stick found.
+Plug in a USB stick and run this again, or give its folder: arl prepare-stick --stick <mount point>
+```
+
+Exit 3. Where ARL can't detect sticks yet (Windows, macOS), the first line is "ARL can't find USB sticks on this system yet." and the second is the `--stick` half alone.
+
+**The run.** First the library is brought up to date as at ARL's start, then the look, then the preparation:
+
+```
+Game folders
+  ~/Games/Amiga  Scanned today 14:32 · 4,345 games
+  USB · GAMES-2  Never scanned
+Scanning GAMES-2
+  62 % · Reading 1,197 of 1,930 game files · 0:42 so far · about 2 min left
+GAMES-2: 412 games, 37 new
+Looking at GAMES-1
+  27 % · Checking 1,204 of 4,345 games · 0:08 so far · working out the time left
+Preparing GAMES-1 for THEA1200
+  1,930 games for the stick: 212 to copy, 12 to convert, 1,706 already there.
+  1.2 GB needed, 21.4 GB free.
+  14 % · Copying 37 of 212 games · 1:10 so far · about 7 min left
+```
+
+| Output | Progress line |
+|---|---|
+| A terminal | One line per job, rewritten in place (carriage return), at most 4 times a second and at least once a second for the clock. Cut at the terminal's width, from the right. When the job ends, the line stays as its last state and the next output starts on a new line |
+| Not a terminal (a pipe, a file) | Plain lines, nothing rewritten: one when a step starts, then one every 10 s |
+
+Ctrl+C stops: "Stopped. GAMES-1 is not ready for the THEA1200: prepare it again.", exit 130. Nothing asks in between, also not before writing: the option or the number was the go-ahead.
+
+**The final summary** is the result page of 2.16, line for line; the two lists are their reasons with the numbers:
+
+```
+GAMES-1 is ready for the THEA1200
+Prepared for the THEA1200: ARL and Carousel · 1,930 games · took 11:42
+212 copied, 12 converted, 1,706 were already there.
+ARL on the THEA1200: 318 games. THEA1200 Carousel: 1,930 games.
+Carousel only: 1,612 games ARL can't start yet
+   1,596  Floppy games without a WHDLoad install
+      16  Copy-protected disk images without a WHDLoad install
+Left out: 2,415 games can't start on the THEA1200
+   2,300  Online games that are not downloaded
+     103  Kickstart 2.04 is not among your ROMs
+      12  Hard files
+The games behind each reason: ~/.local/share/amiga-rocket-launcher/prepare/GAMES-1-left-out.txt
+ARL starts by itself when the THEA1200 starts in Workbench mode.
+Workbench mode shows ARL, Carousel mode the THEA1200 Carousel: Options › Device options › Boot mode on the THEA1200.
+Eject GAMES-1 before you pull it out.
+```
+
+- The games behind the reasons would be thousands of lines: they go into a text file in ARL's data folder (`<data>/prepare/<label>-left-out.txt`: one per stick, replaced at each preparation; each reason, then its titles), and the summary names it. The tool does not eject.
+- The steps on the THEA1200 come where the line "ARL starts by itself …" is, only when still needed (2.16).
+- Already up to date: "The stick is up to date." in place of the line of copied games; exit 0.
+
+**Exit codes**
+
+| Code | Meaning | Last line |
+|---|---|---|
+| 0 | The stick is ready, or nothing was chosen | The summary, or "Nothing prepared." |
+| 1 | The preparation failed; the stick is not ready | "GAMES-1 is not ready: " and the reason (the stick was removed · the stick is read-only · a file could not be written) |
+| 2 | Wrong command line, or a question that can't be asked | How to call it |
+| 3 | No USB stick found, or `--stick` names no folder that can be used | As above, or "/media/ben/GAMES-1 is not the root folder of a plugged-in stick." |
+| 4 | Not enough free space on the stick | "GAMES-1 is not ready: 1.2 GB needed, 0.4 GB free." Nothing was written |
+| 5 | ARL has no games for the stick | "No game folder is chosen yet. Start ARL and choose where your games are." or "None of your games can start on the THEA1200." with the reasons |
+| 6 | The library is in use by an open ARL, if the two can't share it | "ARL is open. Close it, or use its Menu › Prepare stick for THEA1200…" |
+| 130 | Stopped with Ctrl+C | "Stopped. GAMES-1 is not ready for the THEA1200: prepare it again." |
+
+Messages go to standard output, errors to standard error.
 
 ## 3. Online-only games compared to local ones
 
@@ -549,6 +914,9 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 
 **Sources** (observable list)
 - Per source: id, kind (your game folders, USB stick, online), name (stick label), state (connected, scanning with progress, ready, offline, error with reason), writable, free space, number of games, ticked by the user, is download target. Online sources also: licence note, age of the list, on/off.
+- Scan state per game folder and stick in use (2.14): never scanned, waiting, scanning (the scan's job), scanned (when, games), not finished (games so far); for a stick also plugged in or not. It survives a restart.
+- USB sticks that are plugged in and not in use (desktop), as their own observable list: id, label, mount point, writable, free space. Nothing on them is read. Command: use it as a game source.
+- What a stick is prepared for (2.14): ARL, Carousel, both, nothing, not finished, being prepared; when; games; and whether this is read from the stick or from ARL's own note. ARL writes that note into its data folder at every preparation, per stick, so the state of a stick it may not read is still known.
 - Events: source added, source removed, ROMs found on a source.
 - Commands: tick / untick, eject (result: done or busy with reason), rescan, set download target.
 - The switch Local / Local + Online as a settable value, and whether online games were on once (the lists are fetched only then).
@@ -600,7 +968,9 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 - Kickstart ROMs found (version, model, where), scan state, command "check again", the shop address (Amiga Forever) and the folder name to copy ROMs to.
 
 **Background jobs** (observable list)
-- Kind (scan, online list update, info fetch, download, WHDLoad fetch, stick preparation), title values (which stick, which source), progress (done and total, or unknown), state (running, paused, waiting with reason, done, failed with reason), can pause, can cancel; commands pause, resume, cancel.
+- Kind (scan, online list update, info fetch, download, WHDLoad fetch, the look at a stick, stick preparation), title values (which stick, which source), progress (done and total, or unknown), state (running, paused, waiting with reason, done, failed with reason), can pause, can cancel; commands pause, resume, cancel.
+- For scans, the look at a stick and stick preparation (2.15): the fraction of the whole job (0–1, never going back, or unknown), weighted over its steps by the time they are expected to take; the current step as a kind with done and total (or done alone); when it started; the seconds left, or unknown. The estimate is smoothed (speed since the start mixed with the speed of the last minute, steps to come counted with their own expected speed) and unknown until 10 s have passed and 3 % is done. When it ends: how long it took and its numbers (scan: games, new).
+- Writing to a stick counts as done when it has reached the stick: the preparation makes the system store its files as it goes, in portions, so that the last step is short.
 - One summary value for the top bar: the most important running job and the number of jobs.
 - History of the last 20 finished or failed jobs.
 
@@ -608,13 +978,16 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 - For a scope (one game, current view, all games): the number of games and an estimated duration before starting; start command; the run itself is a background job.
 
 **Prepare stick for THEA1200**
-- For a chosen stick: what will be copied or converted, what cannot be, space needed and free; start command; background job; result list.
+- The sticks that can be prepared: every plugged-in USB stick, in use or not, with label, writable, free space and what it is prepared for. Command: choose a stick for preparing. That lets ARL read and write this stick for the look, the preparation and the eject, and does not make it a source.
+- The look (a background job with progress) gives the plan for a target (both, ARL, Carousel): games for the stick (to copy, to convert, already there), games per target, the games only the Carousel starts and the games left out, both grouped by reason kind with the game titles, space needed and free, what is missing (WHDLoad, the THEA1200 program, the THEA1200's WHDLoad package), and what will happen to the start entry (will be written, is there, no Workbench on the stick, can't be written safely).
+- Start command; the preparation as a background job with progress; stop command. Result: the same numbers as done, how long it took, games that could not be written, the outcome for the start entry, or the failure with its reason kind. The result stays readable until the next preparation, and whether the user has looked at it.
+- The terminal tool uses the same logic and the same texts as the window (2.17).
 
 **Settings**
 - Every setting of 2.9 as an observable value with its allowed values.
 
 **Events for toasts and dialogs**
-- Stick connected (name), scan finished (games found, new), stick removed (name, games hidden), stick removed while writing, download finished or failed (game), info fetch finished (games updated, not found), eject done or refused, ROM found, database damaged (can rebuild), any other error as: kind, values, technical text, possible actions.
+- Stick connected (name), a stick offered (plugged in, not chosen), scan finished (games found, new), stick removed (name, games hidden), stick removed while writing or while being prepared, stick preparation finished or failed, download finished or failed (game), info fetch finished (games updated, not found), eject done or refused, ROM found, database damaged (can rebuild), any other error as: kind, values, technical text, possible actions.
 
 ## 7. Rules for the renderer (Raspberry Pi 4, THEA1200)
 
@@ -630,7 +1003,8 @@ Everything is observable: the UI subscribes and never polls. Wording of messages
 
 - The quit chord (HOME + MENU), the disk-swap chord (HOME + R) and the keyboard way out (F12, Quit) are proposals; they must be set in the emulator configuration the launcher writes. If they change, only the hint texts change.
 - Manual pages: the design assumes the logic can deliver page images. If not, the Reader falls back to the Link card.
-- "Prepare stick for THEA1200" follows `decisions.md`; its exact steps depend on the conversion design.
+- "Prepare stick for THEA1200" (2.16): the steps of 2.15 name what the user sees; the software design may merge or skip steps, not rename them. Not verified: whether the Carousel ignores the `ARL/` folder; whether the start entry can be written into the stick's Workbench (`docs/TODO.md` 1). Until it can, every result shows the typed step.
+- `arl prepare-stick` (2.17): exit code 6 is needed only if the window and the tool can't share the library.
 - Font licences (SIL Open Font License 1.1 for Inter and Barlow) are stated from memory, not checked online in this task: confirm with the licence file of each font when the files are added.
 - Not in this version: save states on the details page, playing videos inside the app, touch input.
 
