@@ -466,14 +466,13 @@ fn rows_that_do_not_apply_are_absent() {
     // Menu: without a focused game no game rows; without sticks none of theirs (the online
     // sources are on by default); without unsure games none to identify.
     let menu = MenuPanel::new(&mut bench.ui, None);
-    for row in [
-        "Add to favourites",
-        "Prepare stick for THEA1200…",
-        "Eject drive",
-        "Games to identify",
-    ] {
+    for row in ["Add to favourites", "Eject drive", "Games to identify"] {
         assert!(menu.row(row).is_none(), "{row} in {:?}", menu.texts());
     }
+    assert!(
+        menu.row("Prepare stick for THEA1200…").is_some(),
+        "always there"
+    );
     assert_eq!(menu.row("Refetch info…").map(|row| row.2), Some(true));
     assert_eq!(menu.row("Activity").map(|row| row.2), Some(true));
 }
@@ -588,6 +587,35 @@ fn quit_in_the_menu_ends_the_loop() {
 }
 
 #[test]
+fn the_prepare_row_is_always_there_and_says_what_it_needs() {
+    const ROW: &str = "Prepare stick for THEA1200…";
+    let mut bench = Bench::new("panels-prepare-row", |_| {});
+    let mut menu = MenuPanel::new(&mut bench.ui, None);
+    menu.enter(&mut bench.ui);
+    assert_eq!(
+        menu.lines_of(ROW),
+        ["Plug in a USB stick to prepare it for the THEA1200"]
+    );
+    bench.choose(&mut menu, ROW);
+    assert!(menu.row("Activity").is_some(), "it only nudges");
+    // A read-only stick the user has not chosen as a game source.
+    let id = SourceId::Stick(StickId([2; 16]));
+    let photo = Source::new(id, SourceKind::Stick, "PHOTO".into(), None, None);
+    bench.app().sources().offered().push(photo.clone());
+    bench.update(&mut menu);
+    assert!(menu.lines_of(ROW)[0].starts_with("PHOTO is read-only."));
+    let id = SourceId::Stick(StickId([3; 16]));
+    let games = Source::new(id, SourceKind::Stick, "GAMES-9".into(), None, None);
+    games.set_writable(true);
+    bench.app().sources().offered().remove(&photo);
+    bench.app().sources().offered().push(games);
+    bench.update(&mut menu);
+    assert!(menu.lines_of(ROW).is_empty());
+    bench.choose(&mut menu, ROW);
+    assert_eq!(menu.texts(), ["GAMES-9"]);
+}
+
+#[test]
 fn the_menu_prepares_a_stick_for_thea1200() {
     let folder = Folder::new("panels-prepare-stick");
     let root: Arc<Path> = folder.0.join("stick").into();
@@ -608,66 +636,87 @@ fn the_menu_prepares_a_stick_for_thea1200() {
     let mut menu = MenuPanel::new(&mut bench.ui, None);
     menu.enter(&mut bench.ui);
     bench.choose(&mut menu, "Prepare stick for THEA1200…");
+    // Every plugged-in stick with what it is prepared for; this one is in use, so it is read.
     assert_eq!(menu.texts(), ["GAMES-1"]);
+    assert_eq!(menu.lines_of("GAMES-1"), ["Not prepared for the THEA1200"]);
     bench.choose(&mut menu, "GAMES-1");
+    let wait_for_start = |bench: &mut Bench, menu: &mut MenuPanel| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while menu.row("Start").is_none() {
+            assert!(Instant::now() < deadline, "no plan");
+            bench.ui.app().wait(Some(Duration::from_millis(10)));
+            bench.update(menu);
+        }
+    };
+    wait_for_start(&mut bench, &mut menu);
+    // The target is the first row, Both by default. The game goes on the stick for the Carousel;
+    // ARL can't start it, for a reason with its number of games.
+    let rows = menu.rows();
+    assert_eq!(
+        (rows[0].0.as_str(), rows[0].1.as_str()),
+        ("Prepare it for", "Both")
+    );
+    let notes = menu.notes();
+    assert!(notes[0].starts_with("1 game for the stick:"), "{notes:?}");
+    assert!(
+        notes[1].starts_with("ARL on the THEA1200: 0 games."),
+        "{notes:?}"
+    );
+    const CAROUSEL: &str = "Carousel only: 1 game ARL can't start yet";
+    assert!(menu.row(CAROUSEL).is_some(), "{rows:?}");
+    bench.choose(&mut menu, CAROUSEL);
+    assert_eq!(menu.rows(), [("Hard files".into(), "1".into(), true)]);
+    bench.choose(&mut menu, "Hard files");
+    assert_eq!(menu.texts(), ["Hard Drivin'"]);
+    menu.act(&Action::Back, &mut bench.ui);
+    menu.act(&Action::Back, &mut bench.ui);
+    // Another target makes the summary anew; for ARL alone the game is left out.
+    bench.choose(&mut menu, "Prepare it for");
     assert_eq!(
         menu.texts(),
-        [
-            "ARL and the THEA1200 Carousel",
-            "ARL on the THEA1200",
-            "THEA1200 Carousel"
-        ]
+        ["Both", "ARL on the THEA1200", "THEA1200 Carousel"]
     );
-    bench.choose(&mut menu, "ARL and the THEA1200 Carousel");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while menu.row("Start").is_none() {
-        assert!(Instant::now() < deadline, "no plan");
+    assert_eq!(menu.lines_of("Both").len(), 1);
+    bench.choose(&mut menu, "ARL on the THEA1200");
+    wait_for_start(&mut bench, &mut menu);
+    assert_eq!(menu.rows()[0].1, "ARL on the THEA1200");
+    assert!(
+        menu.row("Left out: 1 game can't start on the THEA1200")
+            .is_some()
+    );
+    assert!(menu.row(CAROUSEL).is_none());
+    // The stick is still the user's choice for this preparation only: not a new source.
+    let sources = bench.app().library().sources().snapshot();
+    let sticks = sources
+        .iter()
+        .filter(|source| *source.kind() == SourceKind::Stick);
+    assert_eq!(sticks.count(), 1);
+    // Back to Both, then the preparation: its page, then how it ended, which the Menu row tells.
+    bench.choose(&mut menu, "Prepare it for");
+    bench.choose(&mut menu, "Both");
+    wait_for_start(&mut bench, &mut menu);
+    bench.choose(&mut menu, "Start");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while menu.row("Close").is_none() {
+        assert!(Instant::now() < deadline, "not ended: {:?}", menu.rows());
         bench.ui.app().wait(Some(Duration::from_millis(10)));
         bench.update(&mut menu);
     }
-    // The game goes on the stick for the Carousel; ARL's catalog leaves it out, with the reason.
     let notes = menu.notes();
-    assert!(notes[0].starts_with("1 game for the stick"), "{notes:?}");
-    assert!(notes[0].contains("starts 0 of them"), "{notes:?}");
+    assert!(menu.row("Try again").is_none(), "failed: {notes:?}");
+    let prepared = "Prepared for the THEA1200: ARL and Carousel";
+    assert!(notes[0].starts_with(prepared), "{notes:?}");
+    let boot = notes.iter().any(|note| note.starts_with("Workbench mode shows ARL"));
+    assert!(boot, "{notes:?}");
+    // The test stick has no THEA1200 Workbench: the step that puts it there is left.
+    assert!(notes.contains(&"One step is left, once:".to_string()), "{notes:?}");
+    // Seen, the Menu row is as usual again.
+    let mut menu = MenuPanel::new(&mut bench.ui, None);
     assert_eq!(
-        menu.row("Carousel only").map(|row| row.1),
-        Some("1".to_string())
+        menu.row("Prepare stick for THEA1200…").map(|row| row.1),
+        Some(String::new())
     );
-    assert_eq!(menu.row("Start").map(|row| row.2), Some(true));
-    bench.choose(&mut menu, "Carousel only");
-    assert_eq!(menu.texts(), ["Hard Drivin'"]);
-    assert!(menu.notes()[0].contains("Hard files"));
-}
-
-#[test]
-fn the_result_of_a_preparation_shows_the_steps_on_the_thea1200() {
-    let bench = Bench::new("panels-prepared", |_| {});
-    let result = arl_core::PrepResult {
-        target: arl_core::PrepTarget::Arl,
-        copied: 2,
-        converted: 1,
-        failed: Vec::new(),
-        games: 12,
-        startable: 8,
-        cannot_start: 4,
-        hook: Some(arl_core::StartHook::NoSystemDisk),
-    };
-    let dialog = super::prepare::PrepareLook::result::<Ui>(bench.ui.texts(), "THEA", &result);
-    let (title, text) = dialog.words();
-    assert!(title.contains("THEA"));
-    assert!(text.contains("12 games") && text.contains("8"));
-    assert!(text.contains("Boot mode to Workbench") && text.contains("execute DH2:ARL/install"));
-
-    // The stick's Workbench starts ARL already: nothing is typed.
-    for hook in [arl_core::StartHook::Written, arl_core::StartHook::Present] {
-        let result = arl_core::PrepResult {
-            hook: Some(hook),
-            ..result.clone()
-        };
-        let dialog = super::prepare::PrepareLook::result::<Ui>(bench.ui.texts(), "THEA", &result);
-        let (_, text) = dialog.words();
-        assert!(text.contains("Boot mode to Workbench") && !text.contains("execute"));
-    }
+    menu.enter(&mut bench.ui);
 }
 
 /// A job that counts up until it is cancelled.

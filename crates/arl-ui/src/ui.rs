@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use arl_core::{App, DeviceClass, Environment, Launch, LaunchPhase, PowerAction};
+use arl_core::{App, DeviceClass, Environment, JobId, Launch, LaunchPhase, PowerAction};
 use arl_media::FontSet;
 use arl_media::text::FontError;
 use arl_observable::Subscriptions;
@@ -63,6 +63,9 @@ pub struct Ui {
     handing_over: Option<Rc<Launch>>,
     /// Asked for by a screen; the loop returns it after the pass.
     ending: Option<Ending>,
+    /// The stick preparation whose result the user has seen (`ux.md` 2.16: the Menu row says
+    /// `done` until then).
+    seen_preparation: Option<JobId>,
     /// Keeps the watches informed.
     _subscriptions: Subscriptions,
 }
@@ -125,6 +128,7 @@ impl Ui {
                 user: environment.user_mappings(),
             },
             handing_over: None,
+            seen_preparation: None,
             ending: None,
             _subscriptions: subscriptions,
         };
@@ -447,6 +451,15 @@ impl Ui {
 
     pub fn texts(&self) -> &Texts {
         &self.texts
+    }
+
+    /// The stick preparation whose result the user has seen.
+    pub fn seen_preparation(&self) -> Option<JobId> {
+        self.seen_preparation
+    }
+
+    pub fn set_seen_preparation(&mut self, job: JobId) {
+        self.seen_preparation = Some(job);
     }
 }
 

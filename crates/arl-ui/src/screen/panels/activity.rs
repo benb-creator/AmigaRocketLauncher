@@ -8,7 +8,7 @@ use std::time::Instant;
 use arl_core::{App, Job, JobId, JobState};
 use arl_observable::{List, Subscriptions};
 
-use super::{Event, Item, Line, Sheet};
+use super::{Event, Item, Line, MenuPanel, Sheet};
 use crate::bind::Watch;
 use crate::screen::{Hint, Overlay, Transition};
 use crate::texts::{Texts, Word};
@@ -173,11 +173,19 @@ impl ActivityPanel {
         items
     }
 
-    /// Does what a chosen row stands for.
+    /// Does what a chosen row stands for. The row of a stick preparation leads to its page in the
+    /// Menu: its progress, or its result (`ux.md` 2.16).
     fn choose(&mut self, ui: &mut Ui, key: Key) -> Transition {
         let running = self.app.jobs().running().snapshot();
         let job = |id: JobId| running.iter().find(|job| *job.id() == id).cloned();
+        let preparation = self.app.stick_prep().job().get();
         match (key, *self.sheet.level()) {
+            (Key::Running(id) | Key::Ended(id), _)
+                if (preparation.as_ref())
+                    .is_some_and(|job| *job.id() == id && *job.can_cancel()) =>
+            {
+                return Transition::Open(Box::new(MenuPanel::preparation(ui)));
+            }
             (Key::Running(id), _) => {
                 if let Some(job) = job(id)
                     && (*job.can_pause() || *job.can_cancel())

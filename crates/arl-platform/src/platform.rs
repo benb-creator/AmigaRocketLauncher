@@ -37,6 +37,8 @@ pub struct Capabilities {
     pub power: bool,
     pub kiosk: bool,
     pub eject: bool,
+    /// It notices USB sticks that come and go.
+    pub sticks: bool,
 }
 
 /// The operating system (Bridge; one implementor per OS and `FakePlatform`).

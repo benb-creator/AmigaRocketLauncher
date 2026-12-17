@@ -14,7 +14,6 @@ use arl_observable::Subscription;
 
 use crate::bind::Frames;
 use crate::screen::details::Named;
-use crate::screen::panels::prepare::PrepareLook;
 use crate::screen::{Host, Navigator, ToastAction, Transition};
 use crate::texts::{Texts, Word};
 use crate::texture::Icon;
@@ -89,11 +88,8 @@ impl NoticeView {
     }
 
     /// The dialog for a notice the user must not miss (`ux.md` 2.12): a stick removed while it was
-    /// written, and the result of "Prepare stick for THEA1200" with the steps that come once.
+    /// written.
     fn dialog<U: Host + 'static>(texts: &Texts, notice: &Notice) -> Option<Dialog<U>> {
-        if let NoticeKind::StickPrepared { name, result } = &notice.kind {
-            return Some(PrepareLook::result(texts, name, result));
-        }
         let NoticeKind::SourceRemovedWhileWriting { name } = &notice.kind else {
             return None;
         };
@@ -111,9 +107,9 @@ impl NoticeView {
     /// The icon of a notice's toast, in its colour.
     fn icon(notice: &Notice) -> (Icon, Colour) {
         match &notice.kind {
-            NoticeKind::ScanFinished { .. } | NoticeKind::DownloadFinished { .. } => {
-                (Icon::CheckCircle, theme::OK)
-            }
+            NoticeKind::ScanFinished { .. }
+            | NoticeKind::DownloadFinished { .. }
+            | NoticeKind::StickPrepared { .. } => (Icon::CheckCircle, theme::OK),
             NoticeKind::DownloadFailed { .. }
             | NoticeKind::NotSaved { .. }
             | NoticeKind::ListFailed { .. } => (Icon::Error, theme::ERROR),
@@ -160,6 +156,8 @@ impl NoticeView {
                 texts.fill(Word::SourceRemovedHidden, &[&**name, &games(hidden)])
             }
             NoticeKind::EjectDone { name } => texts.fill(Word::EjectDone, &[&**name]),
+            // The result page is in the Menu, whose row says `done` until it was looked at.
+            NoticeKind::StickPrepared { name, .. } => texts.fill(Word::StickReady, &[&**name]),
             NoticeKind::RomFound { version, source } => {
                 let kickstart = texts.fill(Word::Kickstart, &[version.version.name()]);
                 let place = texts.fill(Word::OnDrive, &[&**source]);

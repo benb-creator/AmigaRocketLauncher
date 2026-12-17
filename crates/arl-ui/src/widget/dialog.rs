@@ -101,12 +101,6 @@ impl<U: Host + 'static> Dialog<U> {
         self
     }
 
-    /// The title and the sentences.
-    #[cfg(test)]
-    pub(crate) fn words(&self) -> (&str, &str) {
-        (&self.title, &self.text)
-    }
-
     /// The address of the QR code.
     pub fn code_address(&self) -> Option<&str> {
         self.code.as_ref().map(|(address, _)| address.as_str())

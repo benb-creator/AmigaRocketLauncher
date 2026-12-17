@@ -32,6 +32,7 @@ impl FakePlatform {
                     power: true,
                     kiosk: false,
                     eject: true,
+                    sticks: true,
                 },
                 memory_mb: 4096,
                 ejected: Vec::new(),

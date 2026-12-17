@@ -57,6 +57,7 @@ impl Kiosk {
             power: self.active,
             kiosk: self.active,
             eject: true,
+            sticks: true,
         }
     }
 
@@ -561,6 +562,7 @@ mod tests {
             desktop.capabilities(),
             Capabilities {
                 eject: true,
+                sticks: true,
                 ..Capabilities::default()
             }
         );
