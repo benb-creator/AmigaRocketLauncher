@@ -253,10 +253,7 @@ impl Texts {
                 return self.fill(Word::ReasonKickstart, &[version.name()]);
             }
             StartObstacle::Kickstart(None) => Word::ReasonAnyKickstart,
-            StartObstacle::KickstartFiles(Some(version)) => {
-                return self.fill(Word::ReasonKickstartFiles, &[version.name()]);
-            }
-            StartObstacle::KickstartFiles(None) => Word::ReasonAnyKickstartFiles,
+            StartObstacle::NoKickstarts => Word::ReasonNoKickstarts,
             StartObstacle::Unreadable => Word::ReasonUnreadable,
             StartObstacle::FailedOnDevice => Word::ReasonFailed,
         };

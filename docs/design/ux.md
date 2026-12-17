@@ -653,8 +653,8 @@ Left out: 2,415 games can't start on the THEA1200                 ›
 | Hard file | "Hard files" |
 | Install packed as LZX | "WHDLoad installs packed as LZX" |
 | File names the stick can't hold | "File names a FAT or exFAT stick can't hold" |
-| Kickstart not among the user's ROMs | "Kickstart 2.04 is not among your ROMs" |
-| WHDLoad's Kickstart files not fetched | "WHDLoad's files for Kickstart 1.3 are missing; ARL fetches them when it is online" |
+| Kickstart not among the THEA1200's own (`decisions.md`: the user's ROMs never go on the stick) | "Kickstart 2.04 is not among the THEA1200's own Kickstarts" |
+| The THEA1200's own Kickstarts are not on the stick | "The THEA1200's own Kickstarts are not on the stick" |
 | Failed on the device before | "Did not start on the THEA1200 last time" |
 | Online only | "Online games that are not downloaded" |
 | A format the Carousel can't load | "Disk image formats the THEA1200 can't load" |
@@ -663,7 +663,7 @@ Left out: 2,415 games can't start on the THEA1200                 ›
 | Can't be read | "Files that can't be read" |
 | Over the limit | "Past the 16,000 games a stick holds" |
 
-The sentence per game ("It needs Kickstart 1.3, which ARL did not find among your ROMs.") stays for a game's own page.
+The sentence per game ("It needs Kickstart 1.3, which is not among the THEA1200's own Kickstarts on the stick.") stays for a game's own page.
 
 **3. Preparing** (title "Preparing GAMES-1")
 
@@ -775,7 +775,7 @@ Carousel only: 1,612 games ARL can't start yet
       16  Copy-protected disk images without a WHDLoad install
 Left out: 2,415 games can't start on the THEA1200
    2,300  Online games that are not downloaded
-     103  Kickstart 2.04 is not among your ROMs
+     103  Kickstart 2.04 is not among the THEA1200's own Kickstarts
       12  Hard files
 The games behind each reason: ~/.local/share/amiga-rocket-launcher/prepare/GAMES-1-left-out.txt
 ARL starts by itself when the THEA1200 starts in Workbench mode.
