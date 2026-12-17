@@ -31,7 +31,8 @@ use std::sync::Arc;
 use arl_formats::adz::AdzImage;
 use arl_formats::dms::{DmsError, DmsImage};
 use arl_formats::{
-    ByteSource, Container, ContainerEntry, ContainerError, Containers, CueSheet, FileSource, Limits,
+    ByteSource, Container, ContainerEntry, ContainerError, Containers, CueSheet, FileSource,
+    FolderContainer, LhaAttributes, LhaWriter, Limits,
 };
 use arl_model::{
     Availability, CdFormat, ControlDevice, DiskImage, FileRef, Game, GameId, GenreId, Kind,
@@ -507,7 +508,8 @@ pub enum PrepObstacle {
     OnlineOnly,
     /// An image format that cannot be converted (IPF, SCP, FDI, CHD, a raw CD image).
     UnsupportedImage,
-    /// A WHDLoad install as LZX archive or drawer: THEA1200 loads only `.lha`.
+    /// A WHDLoad install as LZX archive, or as a drawer inside an archive: THEA1200 loads only
+    /// `.lha`.
     UnsupportedWhdload,
     EncryptedDms,
     /// A file of 4 GiB or more on a FAT32 stick.
@@ -603,8 +605,19 @@ enum Content {
     Copy(Origin),
     /// A DMS or ADZ archive unpacked to an ADF.
     Adf(Origin, DiskImage),
+    /// A WHDLoad drawer on the PC packed into an LhA archive.
+    Drawer(Drawer),
     Text(String),
 }
+
+/// A WHDLoad drawer on the PC as the `.lha` the Carousel and ARL's front end load: the drawer
+/// under its name, and its icon beside it when there is one.
+#[derive(Clone, Debug)]
+struct Drawer(PathBuf);
+
+/// A member of a drawer's archive: its path there, the file on the PC (none for a folder), its
+/// size and time.
+type DrawerMember = (String, Option<PathBuf>, u64, Timestamp);
 
 /// A file on a source: loose, or a member inside containers.
 #[derive(Clone, Debug)]
@@ -918,6 +931,11 @@ impl Candidate {
                 WhdloadPacking::Lha => {
                     let (origin, size) = self.origin(&package.file)?;
                     Shape::Single("lha", Content::Copy(origin), size)
+                }
+                WhdloadPacking::Folder if package.file.inner.is_empty() => {
+                    let drawer = Drawer(self.root.join(package.file.path.as_str()));
+                    let members = drawer.members().map_err(|_| PrepObstacle::Unreadable)?;
+                    Shape::Single("lha", Content::Drawer(drawer), Drawer::size(&members))
                 }
                 WhdloadPacking::Lzx | WhdloadPacking::Folder => {
                     return Err(PrepObstacle::UnsupportedWhdload);
@@ -1278,7 +1296,7 @@ impl Work {
     fn converts(&self) -> bool {
         self.pieces.iter().any(|piece| match &piece.content {
             Content::Copy(origin) => !origin.inner.is_empty(),
-            Content::Adf(..) => true,
+            Content::Adf(..) | Content::Drawer(_) => true,
             Content::Text(_) => false,
         })
     }
@@ -1424,12 +1442,81 @@ impl Piece {
                     .map_err(StoreError::from)?;
                 written.add(self.size);
             }
+            Content::Drawer(drawer) => {
+                let data = drawer.write(&mut file, written)?;
+                // The headers of the archive.
+                written.add(self.size.saturating_sub(data));
+            }
             Content::Text(text) => {
                 file.write_all(text.as_bytes()).map_err(StoreError::from)?;
                 written.add(self.size);
             }
         }
         Ok(file.commit()?)
+    }
+}
+
+impl Drawer {
+    /// The drawer's name.
+    fn name(&self) -> String {
+        (self.0.file_name()).map_or(String::new(), |name| name.to_string_lossy().into_owned())
+    }
+
+    /// The members of its archive: the drawer, its folders and files below it, each folder before what it
+    /// holds, then its icon.
+    fn members(&self) -> Result<Vec<DrawerMember>, ContainerError> {
+        let name = self.name();
+        let entries = FolderContainer::new(&self.0, &Limits::default()).entries()?;
+        let mut members = vec![(name.clone(), None, 0, Timestamp(0))];
+        for entry in entries {
+            let file = (!entry.is_folder).then(|| self.0.join(&entry.name));
+            let mtime = entry.mtime.unwrap_or(Timestamp(0));
+            members.push((format!("{name}/{}", entry.name), file, entry.size, mtime));
+        }
+        let icon = self.0.with_file_name(format!("{name}.info"));
+        if let Ok(found) = fs::metadata(&icon)
+            && found.is_file()
+        {
+            members.push((
+                format!("{name}.info"),
+                Some(icon),
+                found.len(),
+                Timestamp(0),
+            ));
+        }
+        Ok(members)
+    }
+
+    /// The bytes of its archive.
+    fn size(members: &[DrawerMember]) -> u64 {
+        LhaWriter::size(
+            (members.iter())
+                .map(|(path, file, size, _)| (path.as_str(), file.as_ref().map(|_| *size))),
+        )
+    }
+
+    /// Writes the archive into `file`; gives the bytes of its files, which `written` counted.
+    fn write(&self, file: &mut SafeFile, written: &mut Written) -> Result<u64, Stop> {
+        let unreadable = |_| Stop::Game(PrepObstacle::Unreadable);
+        let members = self.members().map_err(unreadable)?;
+        let mut writer = LhaWriter::new(file);
+        let mut data = 0;
+        for (path, file, size, mtime) in members {
+            written.check()?;
+            let attributes = LhaAttributes { protect: 0, mtime };
+            match file {
+                None => writer.add_folder(&path, attributes),
+                Some(file) => {
+                    let bytes = fs::read(file).map_err(|_| Stop::Game(PrepObstacle::Unreadable))?;
+                    writer.add_file(&path, &bytes, attributes)
+                }
+            }
+            .map_err(StoreError::from)?;
+            written.add(size);
+            data += size;
+        }
+        writer.finish().map_err(StoreError::from)?;
+        Ok(data)
     }
 }
 

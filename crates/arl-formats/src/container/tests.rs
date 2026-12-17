@@ -508,7 +508,8 @@ fn written_lha_reads_back() {
         mtime: Timestamp(seconds),
     };
     let disk = adf("Spiel");
-    let mut writer = LhaWriter::new(Vec::new());
+    let mut bytes = Vec::new();
+    let mut writer = LhaWriter::new(&mut bytes);
     writer.add_folder("Spiel", at(1_000_000_000)).unwrap();
     writer
         .add_file("Spiel/Spiel.slave", b"slave bytes", at(1_000_000_001))
@@ -518,7 +519,15 @@ fn written_lha_reads_back() {
         .unwrap();
     writer.add_file("Spiel/data/Über", b"", at(0)).unwrap();
     writer.add_file("Spiel.info", b"\xE3\x10", at(5)).unwrap();
-    let bytes = writer.finish().unwrap();
+    writer.finish().unwrap();
+    let members = [
+        ("Spiel", None),
+        ("Spiel/Spiel.slave", Some(11)),
+        ("Spiel/Disk.1", Some(disk.len() as u64)),
+        ("Spiel/data/Über", Some(0)),
+        ("Spiel.info", Some(2)),
+    ];
+    assert_eq!(LhaWriter::size(members), bytes.len() as u64);
     assert_eq!(
         (&bytes[2..7], bytes[20], bytes[23]),
         (&b"-lhd-"[..], 2, b'A')
@@ -551,9 +560,11 @@ fn written_lha_keeps_the_protection_bits_and_never_starts_a_header_with_0() {
     // Names around 256 bytes of header hit the padding rule.
     for len in 200..260 {
         let name = "n".repeat(len);
-        let mut writer = LhaWriter::new(Vec::new());
+        let mut bytes = Vec::new();
+        let mut writer = LhaWriter::new(&mut bytes);
         writer.add_file(&name, b"x", attributes).unwrap();
-        let bytes = writer.finish().unwrap();
+        writer.finish().unwrap();
+        assert_eq!(LhaWriter::size([(name.as_str(), Some(1))]), bytes.len() as u64);
         assert_ne!(bytes[0], 0);
         assert_eq!(bytes[19], 0b0100_0010);
         let mut lha = open(FileType::Lha, bytes);

@@ -503,7 +503,10 @@ fn prepares_a_stick_with_only_accepted_formats() {
             "Alpha", "Beta", "Delta", "Epsilon", "Iota", "Omicron", "Sigma"
         ]
     );
-    assert_eq!(titles(&plan.convert), ["Eta", "Nu", "Theta", "Xi", "Zeta"]);
+    assert_eq!(
+        titles(&plan.convert),
+        ["Eta", "Gamma", "Nu", "Theta", "Xi", "Zeta"]
+    );
     let mut impossible: Vec<(String, PrepObstacle)> = plan
         .impossible
         .iter()
@@ -513,7 +516,6 @@ fn prepares_a_stick_with_only_accepted_formats() {
     assert_eq!(
         impossible,
         [
-            ("Gamma".to_string(), PrepObstacle::UnsupportedWhdload),
             ("Kappa".to_string(), PrepObstacle::EncryptedDms),
             ("Lambda".to_string(), PrepObstacle::UnsupportedImage),
             ("Mu".to_string(), PrepObstacle::OnlineOnly),
@@ -529,7 +531,7 @@ fn prepares_a_stick_with_only_accepted_formats() {
     assert_eq!(job.state(), JobState::Done);
     assert_eq!(
         (result.copied, result.converted, result.failed.len()),
-        (7, 5, 0)
+        (7, 6, 0)
     );
 
     let written = f.written();
@@ -570,6 +572,16 @@ fn prepares_a_stick_with_only_accepted_formats() {
     assert_eq!(read(&f.thea, "Games/N/Nu/nu.bin"), [7; 4704]);
     assert!(f.thea.path("Games/N/Nu/Nu.cue").is_file());
     assert!(f.thea.path("Games/I/Iota.iso").is_file());
+    // A drawer goes on the stick as its archive, with its icon.
+    let mut gamma =
+        Containers::open_path(&f.thea.path("Games/G/Gamma.lha"), &[], &Limits::default()).unwrap();
+    let slave = gamma.entry("Gamma/Gamma.slave").unwrap();
+    assert_eq!(
+        gamma.read(&slave, 1 << 20).unwrap(),
+        read(&f.games, "Games/Gamma/Gamma.slave")
+    );
+    assert!(gamma.entry("Gamma").unwrap().is_folder);
+    assert!(gamma.entry("Gamma.info").is_ok());
     assert!(
         !written
             .iter()
@@ -582,7 +594,7 @@ fn prepares_a_stick_with_only_accepted_formats() {
     // Again: everything is there, and nothing is written twice.
     let again = f.plan();
     assert!(again.copy.is_empty() && again.convert.is_empty());
-    assert_eq!((again.needed, again.impossible.len()), (0, 6));
+    assert_eq!((again.needed, again.impossible.len()), (0, 5));
     let (_, result) = f.run(again);
     assert_eq!((result.copied, result.converted), (0, 0));
     assert_eq!(f.written(), written);
@@ -883,13 +895,12 @@ fn prepares_one_stick_for_both() {
     assert_eq!(
         impossible(&plan),
         [
-            ("Gamma".to_string(), PrepObstacle::UnsupportedWhdload),
             ("Lambda".to_string(), PrepObstacle::UnsupportedImage),
             ("Mu".to_string(), PrepObstacle::OnlineOnly),
             ("Nu".to_string(), PrepObstacle::UnsupportedWhdload),
         ]
     );
-    assert_eq!((plan.games(), plan.startable()), (7, 3));
+    assert_eq!((plan.games(), plan.startable()), (8, 4));
     assert!(plan.old_drawers.is_empty());
     assert!(plan.needed > 3 * (144 * 180 + 224 * 280) * 2);
 
@@ -897,9 +908,9 @@ fn prepares_one_stick_for_both() {
     assert_eq!(job.state(), JobState::Done);
     assert_eq!(
         (result.games, result.startable, result.cannot_start),
-        (7, 3, 4)
+        (8, 4, 4)
     );
-    // No drawers, no second copy.
+    // No drawers, no second copy: a drawer on the PC goes as its archive.
     assert_eq!(
         f.written(),
         [
@@ -908,6 +919,7 @@ fn prepares_one_stick_for_both() {
             "Games/D/Delta.m3u",
             "Games/D/Delta/Delta (Disk 1 of 2).adf",
             "Games/D/Delta/Delta (Disk 2 of 2).adf",
+            "Games/G/Gamma.lha",
             "Games/I/Iota.iso",
             "Games/K/Kappa.lha",
             "Games/O/Omega.lha",
@@ -930,7 +942,7 @@ fn prepares_one_stick_for_both() {
     let names: Vec<&str> = (catalog.games.iter())
         .map(|game| game.title.as_str())
         .collect();
-    assert_eq!(names, ["Alpha", "Beta", "Omega"]);
+    assert_eq!(names, ["Alpha", "Beta", "Gamma", "Omega"]);
     let launch = &catalog.games[0].launches[0];
     assert!(launch.unpacked > 0);
     assert_eq!(
@@ -948,8 +960,15 @@ fn prepares_one_stick_for_both() {
             ..CatalogLaunch::default()
         }
     );
+    // The drawer on the PC is in its archive under its name.
+    let gamma = &catalog.games[2].launches[0];
+    assert_eq!(
+        (gamma.drawer.as_str(), gamma.archive.as_str()),
+        ("Gamma", "Games/G/Gamma.lha")
+    );
+    assert!(gamma.unpacked > 0);
     // A file the stick cannot hold is no matter in RAM:.
-    assert_eq!(catalog.games[2].launches[0].drawer, "Omega");
+    assert_eq!(catalog.games[3].launches[0].drawer, "Omega");
     for game in &catalog.games {
         assert!(game.reason.is_empty() && !game.launches.is_empty());
         assert!(
@@ -980,7 +999,7 @@ fn prepares_one_stick_for_both() {
             .iter()
             .all(|tree| !tree.name.contains("start"))
     );
-    assert_eq!(catalog.trees[4].kind, TreeKind::Games(vec![0, 1, 2]));
+    assert_eq!(catalog.trees[4].kind, TreeKind::Games(vec![0, 1, 2, 3]));
     assert!(
         catalog
             .categories
@@ -992,7 +1011,7 @@ fn prepares_one_stick_for_both() {
     let drawn = f.drawn.load(Ordering::Relaxed);
     let again = f.plan();
     assert!(again.copy.is_empty() && again.convert.is_empty());
-    assert_eq!(again.startable(), 3);
+    assert_eq!(again.startable(), 4);
     f.run(again);
     assert_eq!(f.drawn.load(Ordering::Relaxed), drawn);
     let again = StickCatalog::read(&f.thea.path(StickCatalog::FOLDER)).unwrap();
@@ -1007,13 +1026,19 @@ fn arl_alone_takes_only_the_games_it_can_start() {
     f.prep.target().set(PrepTarget::Arl);
     let plan = f.plan();
     assert_eq!(cannot_start(&plan).len(), 4);
-    assert_eq!((plan.games(), plan.startable()), (3, 3));
+    assert_eq!((plan.games(), plan.startable()), (4, 4));
     assert_eq!(titles(&plan.copy), ["Alpha", "Beta", "Omega"]);
+    assert_eq!(titles(&plan.convert), ["Gamma"]);
     let (_, result) = f.run(plan);
-    assert_eq!((result.games, result.cannot_start), (3, 4));
+    assert_eq!((result.games, result.cannot_start), (4, 4));
     assert_eq!(
         f.written(),
-        ["Games/A/Alpha.lha", "Games/B/Beta.lha", "Games/O/Omega.lha"]
+        [
+            "Games/A/Alpha.lha",
+            "Games/B/Beta.lha",
+            "Games/G/Gamma.lha",
+            "Games/O/Omega.lha"
+        ]
     );
 
     // Both afterwards add the Carousel's games and copy nothing twice.
@@ -1031,7 +1056,7 @@ fn arl_alone_takes_only_the_games_it_can_start() {
         ["Delta", "Iota", "Kappa", "Sigma"]
     );
     f.run(plan);
-    assert_eq!(f.written().len(), 9);
+    assert_eq!(f.written().len(), 10);
 }
 
 /// WHDLoad uses the THEA1200's own Kickstarts; the user's ROMs never go on the stick, and those

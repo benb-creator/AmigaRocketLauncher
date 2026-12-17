@@ -14,8 +14,8 @@ use delharc::crc::Crc16;
 /// a 26-byte base header, then extended headers of type, data and the size of the next one (0
 /// ends the list): 0x00 the CRC-16 of the whole header, 0x01 the name, 0x02 the folders with
 /// 0xFF between them.
-pub struct LhaWriter<W: Write> {
-    out: W,
+pub struct LhaWriter<'a> {
+    out: &'a mut dyn Write,
 }
 
 /// What a member keeps besides its name and data.
@@ -27,9 +27,27 @@ pub struct LhaAttributes {
     pub mtime: Timestamp,
 }
 
-impl<W: Write> LhaWriter<W> {
-    pub fn new(out: W) -> LhaWriter<W> {
+impl<'a> LhaWriter<'a> {
+    pub fn new(out: &'a mut dyn Write) -> LhaWriter<'a> {
         LhaWriter { out }
+    }
+
+    /// The bytes of an archive of these members: a file with its size, a folder with none.
+    pub fn size<'p>(members: impl IntoIterator<Item = (&'p str, Option<u64>)>) -> u64 {
+        let attributes = LhaAttributes {
+            protect: 0,
+            mtime: Timestamp(0),
+        };
+        let headers: u64 = (members.into_iter())
+            .map(|(path, size)| {
+                let header = match size {
+                    Some(size) => LhaWriter::header(b"-lh0-", path, size as u32, 0, attributes),
+                    None => LhaWriter::header(b"-lhd-", &format!("{path}/"), 0, 0, attributes),
+                };
+                header.map_or(0, |header| header.len() as u64) + size.unwrap_or(0)
+            })
+            .sum();
+        headers + 1
     }
 
     /// Adds a file at `path` ('/' between folders).
@@ -43,29 +61,30 @@ impl<W: Write> LhaWriter<W> {
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "a member of 4 GiB"))?;
         let mut crc = Crc16::default();
         crc.digest(data);
-        self.add(b"-lh0-", path, size, crc.sum16(), attributes)?;
+        let header = LhaWriter::header(b"-lh0-", path, size, crc.sum16(), attributes)?;
+        self.out.write_all(&header)?;
         self.out.write_all(data)
     }
 
     /// Adds a folder at `path`.
     pub fn add_folder(&mut self, path: &str, attributes: LhaAttributes) -> io::Result<()> {
-        self.add(b"-lhd-", &format!("{path}/"), 0, 0, attributes)
+        let header = LhaWriter::header(b"-lhd-", &format!("{path}/"), 0, 0, attributes)?;
+        self.out.write_all(&header)
     }
 
-    /// Writes the end mark and gives the output back.
-    pub fn finish(mut self) -> io::Result<W> {
-        self.out.write_all(&[0])?;
-        Ok(self.out)
+    /// Writes the end mark.
+    pub fn finish(self) -> io::Result<()> {
+        self.out.write_all(&[0])
     }
 
-    fn add(
-        &mut self,
+    /// The header of a member.
+    fn header(
         method: &[u8; 5],
         path: &str,
         size: u32,
         crc: u16,
         attributes: LhaAttributes,
-    ) -> io::Result<()> {
+    ) -> io::Result<Vec<u8>> {
         let latin1 = |text: &str| -> Vec<u8> {
             text.chars()
                 .map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?'))
@@ -114,6 +133,6 @@ impl<W: Write> LhaWriter<W> {
         let mut sum = Crc16::default();
         sum.digest(&header);
         header[27..29].copy_from_slice(&sum.sum16().to_le_bytes());
-        self.out.write_all(&header)
+        Ok(header)
     }
 }

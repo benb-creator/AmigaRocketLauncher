@@ -24,7 +24,7 @@ use arl_store::catalog::{
 use arl_store::safe_file::SafeFile;
 use arl_store::stick_state::{StateGame, StickState};
 
-use super::{Candidate, KitSources, Origin, Shape, Stop, Work, Written};
+use super::{Candidate, Content, KitSources, Origin, Shape, Stop, Work, Written};
 use crate::whdload_kit::{KickstartFile, KickstartMissing, KitError, WhdloadKit};
 use crate::{Context, Stage};
 
@@ -241,8 +241,16 @@ impl Candidate {
             KickstartMissing::NotFound(image) => Kickstart(version(image)),
             KickstartMissing::NoKickstarts => NoKickstarts,
         })?;
+        // A drawer on the PC goes into its archive under its name.
+        let folder = match (shape, folder) {
+            (Shape::Single(_, Content::Drawer(drawer), _), "") => drawer.name(),
+            (Shape::Single(_, Content::Drawer(drawer), _), folder) => {
+                format!("{}/{folder}", drawer.name())
+            }
+            (_, folder) => folder.to_string(),
+        };
         Ok(Install {
-            folder: folder.to_string(),
+            folder,
             slave: name.to_string(),
             // WHDLoad's own quit key when the slave names none.
             quit_key: header.quit_key_name().unwrap_or_else(|| "F10".to_string()),
