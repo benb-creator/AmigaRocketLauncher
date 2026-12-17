@@ -284,6 +284,45 @@ static bool launcher_unpacked(const Launcher *launcher, int32_t *code)
     return true;
 }
 
+/* The last line the last run wrote into launcher->output, printable, in launcher->said; "" for none. */
+static void launcher_hear(Launcher *launcher)
+{
+    char *said = launcher->said;
+    said[0] = 0;
+    File file;
+    if (!file_open(&file, launcher->output))
+        return;
+    char text[256];
+    uint32_t size = file.size < sizeof text ? file.size : sizeof text;
+    if (!file_read(&file, file.size - size, text, size))
+        size = 0;
+    file_close(&file);
+    while (size > 0 && (uint8_t)text[size - 1] <= ' ')
+        size--;
+    uint32_t start = size;
+    while (start > 0 && text[start - 1] != '\n')
+        start--;
+    uint32_t length = 0;
+    for (uint32_t i = start; i < size && length + 1 < sizeof launcher->said; i++) {
+        uint8_t c = (uint8_t)text[i];
+        said[length++] = (c >= 32 && c < 127) || c >= 160 ? (char)c : ' ';
+    }
+    said[length] = 0;
+}
+
+/* Sets the JIT with RGL's C:prefs: "off", "cpuonly" or "cpufpu" (the choices its usage text names). */
+static void launcher_set_jit(Launcher *launcher, const char *jit)
+{
+    Runner *runner = launcher->runner;
+    char arguments[32];
+    int32_t code;
+    snprintf(arguments, sizeof arguments, "set cpu_jit %s", jit);
+    if (runner_run(runner, "RAM:", "C:prefs", arguments, launcher->output, &code))
+        log_add(launcher->log, "JIT %s: code %ld, %lu ms", jit, (long)code, (unsigned long)runner->took);
+    else
+        log_add(launcher->log, "JIT %s: C:prefs could not be started: error %ld", jit, (long)runner->error);
+}
+
 void launcher_open(Launcher *launcher, Catalog *catalog, Library *library, State *state, Runner *runner, Log *log,
     const char *stick, const char *kickstarts)
 {
@@ -314,9 +353,11 @@ void launcher_open(Launcher *launcher, Catalog *catalog, Library *library, State
     char folder[256];
     launcher->device_kickstarts = file_join(folder, sizeof folder, stick, "THEA1200/Kickstarts") && file_exists(folder);
     launcher->lha = file_exists("C:LhA");
-    log_add(log, "WHDLoad: %s; THEA1200/Kickstarts %s; C:LhA %s; stick %s",
+    launcher->prefs = file_exists("C:prefs");
+    log_add(log, "WHDLoad: %s; THEA1200/Kickstarts %s; C:LhA %s; C:prefs %s; stick %s",
         launcher->whdload[0] ? launcher->whdload : "none", launcher->device_kickstarts ? "found" : "missing",
-        launcher->lha ? "found" : "missing", launcher->root);
+        launcher->lha ? "found" : "missing", launcher->prefs ? "found, JIT off for games" : "missing, JIT left as it is",
+        launcher->root);
 }
 
 LaunchResult launcher_play(Launcher *launcher, uint32_t game, uint32_t now)
@@ -412,6 +453,26 @@ void launcher_tick(Launcher *launcher, uint32_t now)
     launcher->due = false;
     const Game *game = &launcher->catalog->games[launcher->game];
     listeners_call(&launcher->listeners, LAUNCH_GIVE_BACK, launcher->game);
+    /* The JIT off while games run, as Amiberry's own WHDLoad starts have it (thea1200-route-b.md
+       11.4); the setting is read before the first game and set again after each. */
+    if (launcher->prefs && !launcher->jit) {
+        static const char *const jits[] = {"off", "cpuonly", "cpufpu"};
+        int32_t code;
+        launcher->jit = "";
+        if (runner_run(launcher->runner, "RAM:", "C:prefs", "get cpu_jit", launcher->output, &code)) {
+            launcher_hear(launcher);
+            const char *word = strrchr(launcher->said, ' ');
+            word = word ? word + 1 : launcher->said;
+            for (size_t i = 0; i < sizeof jits / sizeof jits[0]; i++) {
+                if (strcmp(word, jits[i]) == 0)
+                    launcher->jit = jits[i];
+            }
+        }
+        log_add(launcher->log, "JIT before: %s (C:prefs said \"%s\")", launcher->jit[0] ? launcher->jit : "not known",
+            launcher->said);
+    }
+    if (launcher->prefs && strcmp(launcher->jit, "off") != 0)
+        launcher_set_jit(launcher, "off");
     launcher->started = clock_ms();
     log_add(launcher->log, "WHDLoad starts %lu ms after Play", (unsigned long)(launcher->started - launcher->played));
     /* The first record's archive was unpacked beside the launch screen; a later one's is unpacked here. */
@@ -437,31 +498,13 @@ void launcher_tick(Launcher *launcher, uint32_t now)
             bool early = launcher->code == 0 && runner->took < LAUNCH_AT_ONCE_MS;
             if (early)
                 launcher->result = LAUNCH_AT_ONCE;
-            /* WHDLoad's message, when it wrote one: its last line, and the AmigaDOS error it names, as
-               in "DOS-Error #219 (seek failure)" (thea1200-route-b.md 2). Its requesters write nothing. */
-            File file;
-            if (file_open(&file, launcher->output)) {
-                char text[256];
-                uint32_t size = file.size < sizeof text ? file.size : sizeof text;
-                if (!file_read(&file, file.size - size, text, size))
-                    size = 0;
-                file_close(&file);
-                while (size > 0 && (uint8_t)text[size - 1] <= ' ')
-                    size--;
-                uint32_t start = size;
-                while (start > 0 && text[start - 1] != '\n')
-                    start--;
-                uint32_t length = 0;
-                for (uint32_t i = start; i < size && length + 1 < sizeof launcher->said; i++) {
-                    uint8_t c = (uint8_t)text[i];
-                    said[length++] = (c >= 32 && c < 127) || c >= 160 ? (char)c : ' ';
-                }
-                said[length] = 0;
-                const char *hash = strchr(said, '#');
-                for (const char *digit = hash ? hash + 1 : ""; isdigit((unsigned char)*digit) && launcher->error < 6553;
-                     digit++)
-                    launcher->error = (uint16_t)(launcher->error * 10 + (*digit - '0'));
-            }
+            /* WHDLoad's message, when it wrote one, and the AmigaDOS error it names, as in
+               "DOS-Error #219 (seek failure)" (thea1200-route-b.md 2). Its requesters write nothing. */
+            launcher_hear(launcher);
+            const char *hash = strchr(said, '#');
+            for (const char *digit = hash ? hash + 1 : ""; isdigit((unsigned char)*digit) && launcher->error < 6553;
+                 digit++)
+                launcher->error = (uint16_t)(launcher->error * 10 + (*digit - '0'));
             state_set_result(launcher->state, game->id, launcher->record, early ? STATE_AT_ONCE : launcher->code,
                 launcher->error);
             log_add(launcher->log, "start %d returned %ld after %lu ms%s%s%s", launcher->record + 1,
@@ -489,6 +532,10 @@ void launcher_tick(Launcher *launcher, uint32_t now)
             unpacked = launcher_unpack(launcher, true);
     }
     launcher->returned = clock_ms();
+    /* A setting not known stays off: the device's default as far as known (its thea1200_system.uae
+       has no cachesize line, thea1200-route-b.md 11.4). */
+    if (launcher->prefs && launcher->jit[0] && strcmp(launcher->jit, "off") != 0)
+        launcher_set_jit(launcher, launcher->jit);
     state_save(launcher->state);
     listeners_call(&launcher->listeners, LAUNCH_TAKE_BACK, launcher->game);
 }

@@ -395,6 +395,49 @@ void test_launcher_keeps_what_whdload_said(void)
     stick_close(&s);
 }
 
+void test_launcher_switches_the_jit_off_for_games(void)
+{
+    Stick s;
+    stick_open(&s, "launch-jit-none");
+    /* Without RGL's C:prefs only WHDLoad runs. */
+    CHECK(!s.launcher.prefs && strstr(s.log.text, "C:prefs missing") != NULL);
+    CHECK(stick_play(&s, 0) == LAUNCH_STARTED && s.runner.runs == 1);
+    stick_close(&s);
+
+    /* With it: the setting is read before the first game, off for each game and back after it. */
+    stick_open(&s, "launch-jit");
+    Launcher *l = &s.launcher;
+    l->prefs = true;
+    s.script.said[0] = "cpu_jit: cpuonly\n";
+    CHECK(stick_play(&s, 0) == LAUNCH_STARTED);
+    CHECK(s.runner.runs == 4 && strcmp(l->jit, "cpuonly") == 0 && l->result == LAUNCH_FINE);
+    CHECK(strcmp(s.script.programs[0], "C:prefs") == 0 && strcmp(s.script.arguments[0], "get cpu_jit") == 0);
+    CHECK(strcmp(s.script.arguments[1], "set cpu_jit off") == 0);
+    CHECK(strcmp(s.script.programs[2], l->whdload) == 0);
+    CHECK(strcmp(s.script.arguments[3], "set cpu_jit cpuonly") == 0);
+    CHECK(stick_play(&s, 0) == LAUNCH_STARTED);
+    CHECK(s.runner.runs == 7 && strcmp(s.script.arguments[4], "set cpu_jit off") == 0);
+    CHECK(strcmp(s.script.programs[5], l->whdload) == 0);
+    stick_close(&s);
+
+    /* Off already: nothing to switch. */
+    stick_open(&s, "launch-jit-off");
+    s.launcher.prefs = true;
+    s.script.said[0] = "off";
+    CHECK(stick_play(&s, 0) == LAUNCH_STARTED);
+    CHECK(s.runner.runs == 2 && strcmp(s.script.programs[1], s.launcher.whdload) == 0);
+    stick_close(&s);
+
+    /* An answer not understood: off for the game, and it stays off. */
+    stick_open(&s, "launch-jit-unknown");
+    s.launcher.prefs = true;
+    s.script.said[0] = "Unable to get pref value\n";
+    CHECK(stick_play(&s, 0) == LAUNCH_STARTED);
+    CHECK(s.runner.runs == 3 && s.launcher.jit[0] == 0 && strcmp(s.script.arguments[1], "set cpu_jit off") == 0);
+    CHECK(strstr(s.log.text, "Unable to get pref value") != NULL);
+    stick_close(&s);
+}
+
 /* Lodz Demo (game 4) starts from Demos/Lodz Demo.lha: C:LhA is there, the Kickstart too, and the
    fake's unpacking leaves its drawer LodzDemo with the slave in the folder for unpacked files. */
 static void stick_archive(Stick *stick, const char *name)

@@ -336,7 +336,7 @@ On the device, the user could not leave Cybernetix and Donkey Kong: F10 did noth
 | Fact | Mark, source |
 |---|---|
 | The device's Workbench configuration on the user's stick (`thea1200_system.uae`) has no `cachesize` line; Amiberry's default is 0, JIT off | Verified: the user's file (local copy in `/workspace/arl-cache/thea1200/`), `src/cfgfile.cpp` `default_prefs` (`p->cachesize = 0`); that the device adds nothing: not verified |
-| In Workbench mode the System Manager (Work drawer) switches CPU speed and JIT; RGL's THEA1200-tools do the same from a Shell: `prefs set cpu_jit on\|off` (RGL-private uaelib calls) | Verified: [RGL, Using Workbench](https://retrogames.biz/support/thea1200/workbench/) ("CPU tab"); §6 and the strings of `prefs` ("Invalid JIT setting") |
+| In Workbench mode the System Manager (Work drawer) switches CPU speed and JIT; RGL's THEA1200-tools do the same from a Shell: `prefs set cpu_jit off\|cpuonly\|cpufpu`, `prefs get cpu_jit` (RGL-private uaelib calls) | Verified: [RGL, Using Workbench](https://retrogames.biz/support/thea1200/workbench/) ("CPU tab"); §6 and the strings of `prefs` ("Invalid JIT setting", "Choices for cpu_jit:" off, cpuonly, cpufpu; "operations are: list, set <pref> <value>, get <pref>"); what `get` prints: not verified |
 | Amiberry's WHDLoad database sets JIT for 2 of 11,397 entries and never switches it off: its WHDLoad booter starts games without JIT | Verified: `whdload_db.json` (hardware keys counted); conclusion: inference |
 | Locally, Amiberry with JIT stalled once in B06 | Measured (thea1200-frontend.md A, B06) |
 | If the user's Workbench mode runs with JIT on, hangs of hardware-banging games are plausible from it | Inference |

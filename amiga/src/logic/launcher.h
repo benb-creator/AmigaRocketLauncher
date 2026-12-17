@@ -80,6 +80,9 @@ typedef struct {
     bool device_kickstarts; /* the stick has THEA1200/Kickstarts, which ARL/start adds to DEVS: */
     char whdload[256];    /* the WHDLoad found when the launcher opened; "" for none */
     bool lha;             /* C:LhA is there to unpack archives */
+    bool prefs;           /* C:prefs of RGL's THEA1200-tools is there to switch the JIT off for games */
+    const char *jit;      /* the JIT setting before the first game ("off", "cpuonly", "cpufpu"); NULL until
+                             read, "" when prefs's answer was not understood */
     char root[256];       /* the stick's root by its full name, for command lines: "USB Fixed:" */
     /* Files in RAM: and T:, as fields so that the tests can put them elsewhere. */
     char unpacked[128];   /* RAM:ARL-Game, the folder an archive is unpacked into */
@@ -111,7 +114,8 @@ typedef struct {
    Kickstart files. Looks for WHDLoad once: ARL/WHDLoad, THEA1200/whdboot/WHDLoad, C:WHDLoad.
    Kickstarts are only the THEA1200's own, in the stick's THEA1200/Kickstarts (the device fills
    it; Amiga Forever's licence does not allow its ROMs there, thea1200-empty-stick.md). Archives
-   are unpacked with C:LhA, which the THEA1200's Workbench (Amiga Forever's 3.1) has. */
+   are unpacked with C:LhA, which the THEA1200's Workbench (Amiga Forever's 3.1) has. With C:prefs
+   (RGL's THEA1200-tools, installed by the user) the JIT is off while a game runs. */
 void launcher_open(Launcher *launcher, Catalog *catalog, Library *library, State *state, Runner *runner, Log *log,
     const char *stick, const char *kickstarts);
 /* Play: the game's records in the order to try, the one that worked last time first; the first
