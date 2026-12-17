@@ -27,8 +27,8 @@ use arl_store::safe_file::SafeFile;
 use arl_store::stick_state::{StateGame, StickState};
 
 use super::{Candidate, Entry, KitSources, Origin, PrepObstacle, Shape, Stop, Work, Written};
-use crate::Context;
 use crate::whdload_kit::{KickstartFile, KickstartMissing, KitError, WhdloadKit};
+use crate::{Context, Stage};
 
 /// What ARL's UI gives a stick for its front end: the catalog's words in the user's language
 /// (`stick-catalog.md` 3) and the painter of its pictures. Used on the main thread.
@@ -733,6 +733,13 @@ impl ArlPart {
             )
             .collect();
         let wanted_covers: HashSet<u64> = keys.iter().map(|keys| keys.1).collect();
+        let stored = (
+            PicturePack::keys(&folder, StickCatalog::TILES, StickCatalog::TILE),
+            PicturePack::keys(&folder, StickCatalog::COVERS, StickCatalog::COVER),
+        );
+        let missing = (keys.iter())
+            .filter(|(tile, cover)| !stored.0.contains(tile) || !stored.1.contains(cover))
+            .count() as u32;
         let mut tiles = PicturePack::open(
             &folder,
             StickCatalog::TILES,
@@ -746,11 +753,22 @@ impl ArlPart {
             &wanted_covers,
         )?;
         let picture = |(width, height): (u16, u16)| u64::from(width) * u64::from(height) * 2;
+        let (ctx, mut drawing) = (written.ctx, 0);
         for (index, (tile_key, cover_key)) in keys.iter().enumerate() {
             written.check()?;
             let (art, painter) = (&self.arts[index], &mut self.painter);
             let mut drawn: Option<GamePictures> = None;
-            let mut draw = || drawn.get_or_insert_with(|| painter.game(art)).clone();
+            let mut draw = || {
+                (drawn.get_or_insert_with(|| {
+                    drawing += 1;
+                    ctx.set_stage(Stage::Drawing {
+                        done: drawing,
+                        total: missing,
+                    });
+                    painter.game(art)
+                }))
+                .clone()
+            };
             let game = &mut self.catalog.games[index];
             game.tile = tiles.place(*tile_key, || Some(draw().tile))?;
             game.cover = covers.place(*cover_key, || Some(draw().cover))?;
@@ -763,8 +781,10 @@ impl ArlPart {
                     .copied()
                     .unwrap_or_default(),
             };
-            if drawn.is_some() {
-                written.add(picture(StickCatalog::TILE) + picture(StickCatalog::COVER));
+            let bytes = picture(StickCatalog::TILE) + picture(StickCatalog::COVER);
+            match drawn {
+                Some(_) => written.add(bytes),
+                None => written.skip(bytes),
             }
         }
         for (index, (tile, (tile_key, all_key))) in self.tiles.iter().zip(tile_keys).enumerate() {
@@ -790,6 +810,7 @@ impl ArlPart {
         self.catalog.covers = covers.finish()?;
 
         // `ARL/`: the program and its scripts, the UI data, WHDLoad and the Kickstarts.
+        written.ctx.set_stage(Stage::CopyingArl);
         let save = |path: PathBuf, bytes: &[u8]| -> Result<(), Stop> {
             if fs::read(&path).ok().as_deref() != Some(bytes) {
                 SafeFile::save(&path, bytes)?;
@@ -819,6 +840,7 @@ impl ArlPart {
             Err(KitError::Store(error)) => return Err(error.into()),
         }
 
+        written.ctx.set_stage(Stage::WritingLists);
         self.catalog.write(&folder)?;
         self.device.take(root)?;
         Ok((self.played, cannot))

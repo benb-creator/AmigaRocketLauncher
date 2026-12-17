@@ -561,6 +561,19 @@ impl StickCatalog {
         }
     }
 
+    /// When the catalog in `folder` was written and its number of games, from its header alone;
+    /// none without a catalog of this major version (also while one is being written).
+    pub fn made(folder: &Path) -> Option<(Timestamp, u32)> {
+        let header = fs::read(folder.join(Self::HEADER)).ok()?;
+        let valid = header.len() >= Self::HEADER_SIZE
+            && header.starts_with(Self::MAGIC)
+            && word(&header, 4) == Self::MAJOR;
+        valid.then(|| {
+            let created = Timestamp(Self::AMIGA_EPOCH + i64::from(long(&header, 8)));
+            (created, long(&header, 12))
+        })
+    }
+
     /// The reference reader: reads any catalog of major version 2, also 2.0 with its shorter launch
     /// records. Fields and files of a later
     /// minor version are passed over; games and trees of an unknown kind and launch records of an

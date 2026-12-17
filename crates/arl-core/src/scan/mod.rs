@@ -27,7 +27,7 @@ use arl_store::pegasus::PegasusFile;
 use arl_store::safe_file::SafeFile;
 
 use crate::sync::{ScanEnd, ScanOrder};
-use crate::{Task, TaskContext};
+use crate::{Stage, Task, TaskContext};
 
 /// Passes 1 and 2 of the scan of a local source (Command), made from its `ScanOrder`.
 pub struct Scanner {
@@ -159,6 +159,10 @@ impl Scanner {
         };
         for (done, (part, prints)) in (0..).zip(parts) {
             ctx.checkpoint()?;
+            ctx.set_stage(Stage::Reading {
+                done: done as u32,
+                total: total as u32,
+            });
             ctx.progress(done, Some(total));
             let games = match part {
                 Part::Loose(folder) => self.read_loose(folder, &mut batch, ctx)?,
@@ -197,6 +201,7 @@ impl Scanner {
         let root = &self.order.root;
         let mut folders = Vec::new();
         let mut visited = HashSet::new();
+        let mut listed = 0;
         for start in &self.order.folders {
             let names: Option<Vec<&str>> = match start.strip_prefix(root) {
                 Ok(below) => below
@@ -216,6 +221,8 @@ impl Scanner {
                     continue;
                 }
                 let (mut files, mut below) = self.children(&path)?;
+                listed += files.len() as u32;
+                ctx.set_stage(Stage::Listing { files: listed });
                 let slave = |file: &Fingerprint| {
                     let name = file.path.name();
                     name.rsplit_once('.')
@@ -235,6 +242,7 @@ impl Scanner {
                 while let Some(folder) = below.pop() {
                     ctx.checkpoint()?;
                     let (more, deeper) = self.children(&folder)?;
+                    listed += more.len() as u32;
                     visited.insert(folder);
                     files.extend(more);
                     below.extend(deeper);

@@ -32,8 +32,8 @@ pub use context::{
 pub use downloads::{Download, DownloadChange, Downloads};
 pub use install::Install;
 pub use jobs::{
-    Db, Feed, Job, JobChange, JobEnd, JobFailure, JobId, JobKind, JobSpec, JobState, JobSubject,
-    JobSummary, Jobs, Lane, Priority, Progress, Task, TaskContext, WaitReason,
+    Db, Estimate, Feed, Job, JobChange, JobEnd, JobFailure, JobId, JobKind, JobSpec, JobState,
+    JobSubject, JobSummary, Jobs, Lane, Priority, Progress, Stage, Task, TaskContext, WaitReason,
 };
 pub use launch::{Hints, Launch, LaunchCheck, LaunchOutcome, LaunchPhase, Launcher, Step};
 pub use metadata::{Metadata, RefetchEstimate, Scope};
@@ -52,6 +52,6 @@ pub use settings::{
 pub use sources::{EjectRefusal, Sources};
 pub use stick_prep::{
     GameArt, GamePictures, PrepFolders, PrepObstacle, PrepPlan, PrepResult, PrepTarget,
-    StartObstacle, StickLook, StickPainter, StickPrep,
+    PreparedFor, StartObstacle, StickContent, StickLook, StickPainter, StickPrep,
 };
 pub use sync::{Scan, ScanEnd, ScanOrder};

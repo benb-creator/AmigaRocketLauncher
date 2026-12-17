@@ -15,6 +15,7 @@
 //! the drawer `<Title>/` with its install.
 
 mod arl_target;
+mod prepared;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
@@ -42,10 +43,11 @@ use arl_store::safe_file::SafeFile;
 use crate::whdload_kit::WhdloadKit;
 use arl_target::{ArlPart, DeviceState, Drawer, Install, Played};
 pub use arl_target::{GameArt, GamePictures, StartObstacle, StickLook, StickPainter};
+pub use prepared::{PreparedFor, StickContent};
 
 use crate::{
     Context, Job, JobEnd, JobFailure, JobKind, JobSpec, JobSubject, Lane, Notice, NoticeKind,
-    Priority, Task, TaskContext,
+    Priority, Stage, Task, TaskContext,
 };
 
 #[cfg(test)]
@@ -58,6 +60,7 @@ pub struct StickPrep {
     target: Value<PrepTarget>,
     folders: Value<PrepFolders>,
     result: Value<Option<Rc<PrepResult>>>,
+    job: Value<Option<Rc<Job>>>,
 }
 
 impl StickPrep {
@@ -68,6 +71,7 @@ impl StickPrep {
             target: Value::new(PrepTarget::default()),
             folders: Value::new(PrepFolders::default()),
             result: Value::new(None),
+            job: Value::new(None),
         })
     }
 
@@ -189,7 +193,7 @@ impl StickPrep {
             folders: self.folders.get(),
             arl,
         };
-        let (jobs, db) = (ctx.jobs.clone(), ctx.db.clone());
+        let (jobs, db, this) = (ctx.jobs.clone(), ctx.db.clone(), self.this.clone());
         let ids: Vec<GameId> = games.iter().map(|game| *game.id()).collect();
         let finish = move |end| {
             let planned = match end {
@@ -234,7 +238,8 @@ impl StickPrep {
             then(plan);
         };
         if kind == PrepTarget::TheaMenu {
-            ctx.jobs.start(spec, task, |()| {}, finish);
+            self.job
+                .set(Some(ctx.jobs.start(spec, task, |()| {}, finish)));
             return;
         }
         // The descriptions and their credits come from the database first.
@@ -263,7 +268,10 @@ impl StickPrep {
                         entry.credit = licence.map(|licence| (source, licence));
                     }
                 }
-                jobs.start(spec, task, |()| {}, finish);
+                let job = jobs.start(spec, task, |()| {}, finish);
+                if let Some(this) = this.upgrade() {
+                    this.job.set(Some(job));
+                }
             },
         );
     }
@@ -283,10 +291,19 @@ impl StickPrep {
             }
             ArlPart::new(look, &games, &works, plan.device, &self.ctx)
         });
+        // ARL's note of the stick: not finished until the end.
+        let note = match &plan.stick {
+            SourceId::Stick(id) => Some(StickContent::note_file(
+                &self.ctx.environment.paths.data,
+                id,
+            )),
+            _ => None,
+        };
         let task = Preparation {
             root: plan.root,
             works,
             arl,
+            note: note.map(|file| (file, Timestamp(self.ctx.environment.clock.now()))),
         };
         let spec = JobSpec {
             kind: JobKind::StickPrep,
@@ -298,7 +315,7 @@ impl StickPrep {
             can_cancel: true,
         };
         let (this, target, stick) = (self.this.clone(), plan.target, plan.stick);
-        self.ctx.jobs.start(
+        let job = self.ctx.jobs.start(
             spec,
             task,
             |()| {},
@@ -345,12 +362,19 @@ impl StickPrep {
                     });
                 }
             },
-        )
+        );
+        self.job.set(Some(job.clone()));
+        job
     }
 
     /// The result of the last preparation.
     pub fn result(&self) -> &Value<Option<Rc<PrepResult>>> {
         &self.result
+    }
+
+    /// The job of the last `plan` or `start`: its progress, stage and time left.
+    pub fn job(&self) -> &Value<Option<Rc<Job>>> {
+        &self.job
     }
 }
 
@@ -585,6 +609,8 @@ struct Preparation {
     root: PathBuf,
     works: Vec<Work>,
     arl: Option<ArlPart>,
+    /// ARL's note of the stick (`StickContent::noted`), and when the preparation began.
+    note: Option<(PathBuf, Timestamp)>,
 }
 
 /// What writing did, by index into the works.
@@ -1011,7 +1037,7 @@ impl Task for Planning {
     type Update = ();
     type Done = Planned;
 
-    fn run(self: Box<Self>, _ctx: &TaskContext<()>) -> Planned {
+    fn run(self: Box<Self>, ctx: &TaskContext<()>) -> Planned {
         // RGL names no number for its limit of files per folder.
         const FOLDER_LIMIT: usize = 200;
         let Planning {
@@ -1025,11 +1051,20 @@ impl Task for Planning {
         if root.as_os_str().is_empty() {
             return Planned::default();
         }
+        ctx.set_stage(Stage::ReadingStick);
         let kit = (arl.as_ref()).map(|arl| arl.kit.kit(&root));
-        let mut shapes: Vec<_> = match &kit {
-            None => entries.iter().map(|entry| entry.shape(fat)).collect(),
-            Some(kit) => entries.iter().map(|entry| entry.install(kit)).collect(),
-        };
+        let total = entries.len() as u32;
+        let mut shapes: Vec<_> = (1..)
+            .zip(&entries)
+            .map(|(done, entry)| {
+                ctx.set_stage(Stage::Checking { done, total });
+                ctx.progress(u64::from(done - 1), Some(u64::from(total)));
+                match &kit {
+                    None => entry.shape(fat),
+                    Some(kit) => entry.install(kit),
+                }
+            })
+            .collect();
         // The catalog holds at most this many games; those past them by title stay off the stick.
         let kept: Vec<usize> = (0..entries.len()).filter(|&i| shapes[i].is_ok()).collect();
         if arl.is_some() && kept.len() > StickCatalog::MAX_GAMES {
@@ -1194,9 +1229,25 @@ impl Task for Preparation {
     type Done = Report;
 
     fn run(self: Box<Self>, ctx: &TaskContext<()>) -> Report {
-        let Preparation { root, works, arl } = *self;
+        let Preparation {
+            root,
+            works,
+            arl,
+            note,
+        } = *self;
         if root.as_os_str().is_empty() {
             return Report::default();
+        }
+        let begun = StickContent {
+            prepared: PreparedFor::NotFinished,
+            at: note.as_ref().map(|(_, at)| *at),
+            games: 0,
+            started: false,
+        };
+        if let Some((file, _)) = &note
+            && let Err(error) = begun.note(file)
+        {
+            log::warn!("the note of the stick cannot be written: {error}");
         }
         // Pictures count as their bytes, like the files.
         let pictures = match &arl {
@@ -1210,10 +1261,32 @@ impl Task for Preparation {
         };
         let mut report = Report::default();
         let mut broken = HashSet::new();
+        // Games to copy and to convert: how many, and how many begun.
+        let mut copies = (0, 0);
+        let mut conversions = (0, 0);
+        for work in works.iter().filter(|work| work.writes()) {
+            match work.converts() {
+                true => conversions.1 += 1,
+                false => copies.1 += 1,
+            }
+        }
         let ended = works
             .iter()
             .enumerate()
             .try_for_each(|(index, work)| {
+                match (work.writes(), work.converts()) {
+                    (false, _) => {}
+                    (true, true) => {
+                        conversions.0 += 1;
+                        let (done, total) = conversions;
+                        ctx.set_stage(Stage::Converting { done, total });
+                    }
+                    (true, false) => {
+                        copies.0 += 1;
+                        let (done, total) = copies;
+                        ctx.set_stage(Stage::Copying { done, total });
+                    }
+                }
                 let drawer = match &work.drawer {
                     Some(Ok(drawer)) => drawer.write(&root, &mut written),
                     _ => Ok(()),
@@ -1246,8 +1319,16 @@ impl Task for Preparation {
                 }
                 None => Ok(()),
             });
-        if let Err(Stop::Write(failure)) = ended {
-            report.failure = Some(failure);
+        match ended {
+            Ok(()) => {
+                if let Some((file, _)) = &note
+                    && let Err(error) = StickContent::read(&root).note(file)
+                {
+                    log::warn!("the note of the stick cannot be written: {error}");
+                }
+            }
+            Err(Stop::Write(failure)) => report.failure = Some(failure),
+            Err(Stop::Game(_) | Stop::Cancelled) => {}
         }
         report
     }
@@ -1290,6 +1371,12 @@ impl Written<'_> {
         self.done += bytes;
         self.ctx
             .progress(self.done, Some(self.total.max(self.done)));
+    }
+
+    /// Takes work that is already done on the stick out of the total.
+    fn skip(&mut self, bytes: u64) {
+        self.total = self.total.saturating_sub(bytes).max(self.done);
+        self.ctx.progress(self.done, Some(self.total));
     }
 
     /// Stops when the job is cancelled.

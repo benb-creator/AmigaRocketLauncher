@@ -17,11 +17,13 @@ use crate::{DeviceClass, Environment};
 pub mod db;
 pub(crate) mod file;
 mod lanes;
+mod progress;
 pub mod task;
 #[cfg(test)]
 mod tests;
 
 pub use db::Db;
+pub use progress::{Estimate, Progress, Stage};
 pub use task::{Task, TaskContext};
 
 use lanes::{Entry, Event, JobControl, Lanes, Message};
@@ -120,13 +122,6 @@ pub enum JobEnd<D> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct JobId(pub u64);
 
-/// Work done and total, where known.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Progress {
-    pub done: u64,
-    pub total: Option<u64>,
-}
-
 /// The phase of a job.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum JobState {
@@ -186,6 +181,7 @@ observable! {
         priority: Priority,
         /// The task has begun; a resumed job is running again, not queued.
         started: Cell<bool>,
+        estimate: RefCell<Estimate>,
         control: Arc<JobControl>,
         lanes: Arc<Lanes>,
     }
@@ -203,6 +199,7 @@ impl Job {
             can_cancel: spec.can_cancel,
             priority: spec.priority,
             started: Cell::new(false),
+            estimate: RefCell::new(Estimate::default()),
             control: Arc::new(JobControl::default()),
             lanes: lanes.clone(),
             changed: Notifier::new(),
@@ -242,6 +239,20 @@ impl Job {
         }
         self.control.cancel();
         self.lanes.cancel(self.id);
+    }
+
+    /// How long the job has run, until it ended; zero while it is queued.
+    pub fn elapsed(&self) -> Duration {
+        self.estimate.borrow().elapsed(Instant::now())
+    }
+
+    /// About how long the job still runs; none while its total is not known or too little is done.
+    pub fn left(&self) -> Option<Duration> {
+        let progress = self.progress();
+        let total = progress.total?;
+        self.estimate
+            .borrow_mut()
+            .left(progress.done, total, Instant::now())
     }
 }
 
@@ -509,6 +520,7 @@ impl Jobs {
             Event::Started => {
                 if let Some(job) = job {
                     job.started.set(true);
+                    job.estimate.borrow_mut().start(Instant::now());
                     if job.state() == JobState::Queued {
                         job.set_state(JobState::Running);
                     }
@@ -516,6 +528,7 @@ impl Jobs {
             }
             Event::Progress(progress) => {
                 if let Some(job) = job {
+                    job.estimate.borrow_mut().add(progress.done, Instant::now());
                     job.set_progress(progress);
                 }
             }
@@ -533,6 +546,7 @@ impl Jobs {
             Event::Update(update) => (handler.on_update)(update),
             Event::End(state, end) => {
                 if let Some(job) = job {
+                    job.estimate.borrow_mut().finish(Instant::now());
                     job.set_state(state);
                     if handler.visible {
                         self.add_history(&job);

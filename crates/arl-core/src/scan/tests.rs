@@ -9,6 +9,7 @@ use arl_model::{
     AmigaModel, CdFormat, CoverKind, DocumentKind, Format, Kickstart, KickstartVersion, Media,
     RomIdentity, RomRole, SourceId, StickId, WhdloadPacking,
 };
+use arl_observable::Observable;
 use arl_store::CacheDb;
 use arl_testkit::{
     AdfBuilder, IsoBuilder, LhaBuilder, RomBuilder, SlaveBuilder, StickTree, ZipBuilder,
@@ -690,4 +691,36 @@ fn games_come_in_batches_and_a_cancel_stops_the_scan_quickly() {
     assert_eq!(first.len(), Batch::SIZE);
     let found = found(&updates).len();
     assert!(found < INSTALLS, "{found} found after the cancel");
+}
+
+#[test]
+fn a_scan_lists_the_files_then_reads_what_is_new() {
+    let bench = Bench::new("scan-stages");
+    bench
+        .stick
+        .add_file("Games/Alpha.adf", &AdfBuilder::new().build());
+    bench
+        .stick
+        .add_file("Games/Beta.adf", &AdfBuilder::new().build());
+    let (_, ended, job) = bench.start(bench.order());
+    let stages = Rc::new(RefCell::new(Vec::new()));
+    let _subscription = job.changed().subscribe({
+        let (stages, job) = (stages.clone(), Rc::downgrade(&job));
+        move |change| {
+            if let (crate::JobChange::Progress, Some(job)) = (change, job.upgrade()) {
+                stages.borrow_mut().push(job.progress().stage);
+            }
+        }
+    });
+    bench.pump_until(|| ended.borrow().is_some());
+    let stages = stages.borrow();
+    let listing = stages
+        .iter()
+        .position(|stage| matches!(stage, Stage::Listing { .. }));
+    let reading = stages
+        .iter()
+        .position(|stage| matches!(stage, Stage::Reading { total: 1, .. }));
+    assert!(listing.unwrap() < reading.unwrap(), "{stages:?}");
+    let progress = job.progress();
+    assert_eq!(progress.total, Some(progress.done));
 }

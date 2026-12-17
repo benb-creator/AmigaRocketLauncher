@@ -24,6 +24,26 @@ pub enum SourceState {
     Failed(SourceFailure),
 }
 
+/// Whether a game folder or stick in use was scanned (`ux.md` 2.14).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ScanState {
+    Never,
+    /// Its scan waits for another one on the same drive.
+    Waiting,
+    Scanning {
+        done: u32,
+        total: Option<u32>,
+    },
+    Scanned {
+        at: Timestamp,
+        games: u32,
+    },
+    /// The last scan failed, or the stick was pulled; the games found so far.
+    NotFinished {
+        games: u32,
+    },
+}
+
 /// Why a source failed; the technical text travels along.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SourceFailure {
@@ -54,6 +74,8 @@ observable! {
         list_age / set_list_age: Option<Timestamp> => ListAge,
         /// Online: on or off in the settings.
         enabled / set_enabled: bool => Enabled,
+        /// Local: when its last scan ended well.
+        last_scan / set_last_scan: Option<Timestamp> => LastScan,
     }
     private {
         root: Option<Arc<Path>>,
@@ -82,6 +104,7 @@ impl Source {
             licence,
             list_age: Prop::new(None),
             enabled: Prop::new(true),
+            last_scan: Prop::new(None),
             root,
             changed: Notifier::new(),
         })

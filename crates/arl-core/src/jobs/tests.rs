@@ -542,10 +542,47 @@ fn progress_is_held_back_but_its_last_value_arrives() {
         job.progress(),
         Progress {
             done: 1000,
-            total: Some(1000)
+            total: Some(1000),
+            stage: Stage::Working,
         }
     );
     assert!(events.get() < 10, "{} progress events", events.get());
+}
+
+#[test]
+fn stages_go_with_the_progress_and_a_new_kind_is_not_held_back() {
+    let jobs = jobs();
+    let stages = Rc::new(RefCell::new(Vec::new()));
+    let job = jobs.start(
+        spec(Lane::Cpu, Priority::Normal),
+        Work(|ctx: &TaskContext<u32>| {
+            for done in 1..=100 {
+                ctx.set_stage(Stage::Copying { done, total: 100 });
+                ctx.progress(u64::from(done), Some(100));
+            }
+            ctx.set_stage(Stage::WritingLists);
+            0
+        }),
+        |_| {},
+        |_| {},
+    );
+    let _subscription = job.changed().subscribe({
+        let (stages, job) = (stages.clone(), Rc::downgrade(&job));
+        move |change| {
+            if let (JobChange::Progress, Some(job)) = (change, job.upgrade()) {
+                stages.borrow_mut().push(job.progress().stage);
+            }
+        }
+    });
+    pump_until(&jobs, || job.state().is_ended());
+    let stages = stages.borrow();
+    assert!(stages.contains(&Stage::Copying {
+        done: 1,
+        total: 100
+    }));
+    assert_eq!(stages.last(), Some(&Stage::WritingLists));
+    assert_eq!(job.progress().done, 100);
+    assert_eq!(job.left(), Some(Duration::ZERO));
 }
 
 #[test]

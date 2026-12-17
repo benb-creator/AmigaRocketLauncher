@@ -8,7 +8,9 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
-use arl_model::{Source, SourceChange, SourceId, SourceKind, StickId, Timestamp};
+use arl_model::{
+    ScanState, Source, SourceChange, SourceId, SourceKind, SourceState, StickId, Timestamp,
+};
 use arl_observable::{List, Observable, ObservableVec};
 use arl_platform::{PlatformError, VolumeEvent, VolumeInfo, VolumeWatcher};
 use arl_store::StoreError;
@@ -17,7 +19,8 @@ use arl_store::stick::{Mounted, MountedSticks, StickIdentity, StickVolume};
 
 use crate::sync::{LibrarySync, Scan, ScanOrder};
 use crate::{
-    ChosenStick, Context, DatabasePlace, JobKind, JobSubject, Notice, NoticeAction, NoticeKind,
+    ChosenStick, Context, DatabasePlace, JobKind, JobState, JobSubject, Notice, NoticeAction,
+    NoticeKind,
 };
 
 /// This device, the sticks and the online sources; turns volumes into sources and scans them.
@@ -205,11 +208,60 @@ impl Sources {
             let (Some(sources), Some(source)) = (this.upgrade(), weak.upgrade()) else {
                 return;
             };
+            let now = Timestamp(sources.ctx.environment.clock.now());
+            source.set_last_scan(Some(now));
             if let Some(row) = sources.rows.borrow_mut().get_mut(source.id()) {
-                row.last_scan = Some(Timestamp(sources.ctx.environment.clock.now()));
+                row.last_scan = Some(now);
             }
             sources.store(&source);
         });
+    }
+
+    /// Whether a local source was scanned: scanning or waiting for its scan, or when the last scan
+    /// ended well with the games it has.
+    pub fn scan_state(&self, source: &Source) -> ScanState {
+        let subject = JobSubject::Source(source.id().clone());
+        let queued = (self.ctx.jobs.running().snapshot().iter()).any(|job| {
+            *job.kind() == JobKind::Scan
+                && *job.subject() == subject
+                && job.state() == JobState::Queued
+        });
+        let games = source.game_count();
+        match (source.state(), source.last_scan()) {
+            (SourceState::Scanning { .. }, _) if queued => ScanState::Waiting,
+            (SourceState::Scanning { done, total }, _) => ScanState::Scanning { done, total },
+            (SourceState::Failed(_), _) => ScanState::NotFinished { games },
+            (_, Some(at)) => ScanState::Scanned { at, games },
+            (_, None) => ScanState::Never,
+        }
+    }
+
+    /// The scan state of one of the user's game folders: that of the source they make up, with
+    /// the games in this folder.
+    pub fn folder_scan(&self, folder: &Path) -> ScanState {
+        let sources = self.list().snapshot();
+        let Some(device) = (sources.iter()).find(|source| *source.kind() == SourceKind::Device)
+        else {
+            return ScanState::Never;
+        };
+        let ScanState::Scanned { at, .. } = self.scan_state(device) else {
+            return self.scan_state(device);
+        };
+        // This device's files are relative to the root.
+        let folder = folder.strip_prefix("/").unwrap_or(folder);
+        let games = (self.ctx.library.games().snapshot().iter())
+            .filter(|game| {
+                game.variants().snapshot().iter().any(|variant| {
+                    *variant.source() == SourceId::Device
+                        && (variant.media().files().iter())
+                            .any(|file| Path::new(file.path.as_str()).starts_with(folder))
+                })
+            })
+            .count();
+        ScanState::Scanned {
+            at,
+            games: games as u32,
+        }
     }
 
     /// Downloads go to this source from now on.
@@ -553,6 +605,7 @@ impl Sources {
                     last_scan: stored.and_then(|row| row.last_scan),
                 };
                 source.set_ticked(row.ticked);
+                source.set_last_scan(row.last_scan);
                 sources.rows.borrow_mut().insert(row.id.clone(), row);
                 sources.store(&source);
                 let (this, weak) = (sources.this.clone(), Rc::downgrade(&source));
@@ -1585,6 +1638,56 @@ mod tests {
         let delta = game(&app, "Delta");
         assert!(delta.favourite());
         assert_eq!(delta.play_count(), 2);
+        app.shutdown();
+    }
+
+    #[test]
+    fn game_folders_tell_when_they_were_scanned_and_their_games() {
+        let home = TestHome::new("sources-scan-state");
+        let app = App::new(Environment::for_tests(home.path()));
+        assert_eq!(app.sources().folder_scan(home.path()), ScanState::Never);
+        let (folder, other) = (home.path().join("Amiga"), home.path().join("More"));
+        // This device's paths are relative to the root.
+        let below = |name: &str| -> &'static str {
+            let path = folder.join(name);
+            let path = path.strip_prefix("/").unwrap_or(&path).to_string_lossy();
+            Box::leak(path.into_owned().into_boxed_str())
+        };
+        let found = vec![(below("Alpha.adf"), "Alpha"), (below("Beta.adf"), "Beta")];
+        app.sources().set_scanner(move |order: ScanOrder| {
+            let script = Script {
+                found: match order.folders.is_empty() {
+                    true => Vec::new(),
+                    false => found.clone(),
+                },
+                ..Script::default()
+            };
+            Scan::new(Scripted {
+                root: order.root.clone(),
+                order,
+                script,
+                gate: Gate::opened(),
+            })
+        });
+        pump_until(&app, || is_ready(&app, SourceKind::Device));
+        app.settings()
+            .library
+            .add_folders([folder.clone(), other.clone()]);
+        pump_until(&app, || {
+            matches!(
+                app.sources().folder_scan(&folder),
+                ScanState::Scanned { games: 2, .. }
+            )
+        });
+        assert!(matches!(
+            app.sources().folder_scan(&other),
+            ScanState::Scanned { games: 0, .. }
+        ));
+        let device = source(&app, SourceKind::Device).unwrap();
+        assert!(matches!(
+            app.sources().scan_state(&device),
+            ScanState::Scanned { games: 2, .. }
+        ));
         app.shutdown();
     }
 }

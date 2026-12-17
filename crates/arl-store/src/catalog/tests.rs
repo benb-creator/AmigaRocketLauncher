@@ -319,6 +319,20 @@ fn read_back_equal() {
     assert_eq!(StickCatalog::read(&folder.0).unwrap(), smaller);
 }
 
+#[test]
+fn the_header_alone_gives_when_and_how_many_games() {
+    let folder = Folder::new("made");
+    assert_eq!(StickCatalog::made(&folder.0), None);
+    let catalog = sample(&folder.0);
+    catalog.write(&folder.0).unwrap();
+    assert_eq!(
+        StickCatalog::made(&folder.0),
+        Some((catalog.created, catalog.games.len() as u32))
+    );
+    fs::write(folder.0.join("catalog.hdr"), b"ARLC").unwrap();
+    assert_eq!(StickCatalog::made(&folder.0), None);
+}
+
 /// The values the C reader finds where the specification puts them.
 #[test]
 fn records_hold_the_ranges_of_the_specification() {

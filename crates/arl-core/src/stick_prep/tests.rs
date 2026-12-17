@@ -8,6 +8,7 @@ use arl_model::{
     VariantRow, WhdloadPackage, Year,
 };
 use arl_model::{CategoryName, KickstartVersion, TreeId};
+use arl_observable::Observable;
 use arl_platform::{FakePlatform, VolumeInfo};
 use arl_store::catalog::{CatalogLaunch, Returns, TreeKind};
 use arl_store::stick_state::{StateGame, StickState};
@@ -15,7 +16,7 @@ use arl_testkit::{AdfBuilder, DmsBuilder, LhaBuilder, SlaveBuilder, StickTree, Z
 
 use super::*;
 use crate::context::TestHome;
-use crate::{Environment, JobState};
+use crate::{Environment, JobChange, JobState};
 
 /// English words, and a painter that fills pictures with one byte and counts what it draws.
 #[derive(Default)]
@@ -1189,4 +1190,50 @@ fn a_catalog_holds_at_most_16000_games() {
         left_out,
         [("Game 16000".to_string(), PrepObstacle::TooMany)]
     );
+}
+
+#[test]
+fn progress_names_each_stage_and_reaches_the_total() {
+    let f = Fixture::new("arl-progress");
+    arl_sample(&f);
+    let plan = f.plan();
+    let planning = f.prep.job().get().expect("the planning job");
+    let games = f.ctx.library.games().len() as u32;
+    assert!(matches!(
+        planning.progress().stage,
+        Stage::Checking { total, .. } if total == games
+    ));
+    let copying = plan.copy.len() as u32;
+
+    let stages = Rc::new(RefCell::new(Vec::new()));
+    let job = f.prep.start(plan);
+    assert!(Rc::ptr_eq(&f.prep.job().get().unwrap(), &job));
+    let _subscription = job.changed().subscribe({
+        let (stages, job) = (stages.clone(), Rc::downgrade(&job));
+        move |change| {
+            if let (JobChange::Progress, Some(job)) = (change, job.upgrade()) {
+                stages.borrow_mut().push(job.progress().stage);
+            }
+        }
+    });
+    f.pump_until(|| job.state().is_ended());
+    let stages = stages.borrow();
+    let at = |stage: &Stage| stages.iter().position(|seen| seen == stage).unwrap();
+    let drawing = (stages.iter())
+        .position(|stage| matches!(stage, Stage::Drawing { done: 1, .. }))
+        .unwrap();
+    let first = Stage::Copying {
+        done: 1,
+        total: copying,
+    };
+    assert!(at(&first) < drawing);
+    assert!(drawing < at(&Stage::CopyingArl));
+    assert_eq!(stages.last(), Some(&Stage::WritingLists));
+    let progress = job.progress();
+    assert_eq!(progress.total, Some(progress.done));
+
+    // Again, with every picture on the stick: they leave the total, which is still reached.
+    let (again, _) = f.run(f.plan());
+    let progress = again.progress();
+    assert_eq!(progress.total, Some(progress.done));
 }

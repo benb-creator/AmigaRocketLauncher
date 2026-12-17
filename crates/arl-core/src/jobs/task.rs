@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use std::mem;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -6,7 +7,7 @@ use std::time::{Duration, Instant};
 use arl_net::{Cancelled, Http, WorkContext};
 
 use super::lanes::{Event, JobControl, Lanes};
-use super::{JobFailure, JobId, Progress, WaitReason};
+use super::{JobFailure, JobId, Progress, Stage, WaitReason};
 
 /// Work that can be queued, paused and cancelled (Command): plain input, `Update`s while running, `Done` at the end.
 ///
@@ -30,9 +31,16 @@ pub struct TaskContext<U> {
     job: JobId,
     control: Arc<JobControl>,
     lanes: Arc<Lanes>,
-    /// Progress held back by the rate limit, and when progress was sent last.
-    progress: Mutex<(Option<Progress>, Option<Instant>)>,
+    progress: Mutex<Sending>,
     update: PhantomData<fn(U)>,
+}
+
+/// The progress to send, whether the rate limit holds it back, and when progress was sent last.
+#[derive(Default)]
+struct Sending {
+    progress: Progress,
+    held: bool,
+    sent: Option<Instant>,
 }
 
 impl<U: Send + 'static> TaskContext<U> {
@@ -41,7 +49,7 @@ impl<U: Send + 'static> TaskContext<U> {
             job,
             control,
             lanes,
-            progress: Mutex::new((None, None)),
+            progress: Mutex::new(Sending::default()),
             update: PhantomData,
         }
     }
@@ -53,18 +61,30 @@ impl<U: Send + 'static> TaskContext<U> {
 
     /// Sent at most 10 times a second; the last value is not lost.
     pub fn progress(&self, done: u64, total: Option<u64>) {
+        self.update(|progress| (progress.done, progress.total) = (done, total));
+    }
+
+    /// What the job is doing now; sent with its progress, a stage of another kind at once.
+    pub fn set_stage(&self, stage: Stage) {
+        self.update(|progress| progress.stage = stage);
+    }
+
+    fn update(&self, change: impl FnOnce(&mut Progress)) {
         const INTERVAL: Duration = Duration::from_millis(100);
-        let progress = Progress { done, total };
         let now = Instant::now();
         let mut state = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
-        if state
-            .1
-            .is_some_and(|sent| now.duration_since(sent) < INTERVAL)
+        let stage = mem::discriminant(&state.progress.stage);
+        change(&mut state.progress);
+        if stage == mem::discriminant(&state.progress.stage)
+            && state
+                .sent
+                .is_some_and(|sent| now.duration_since(sent) < INTERVAL)
         {
-            state.0 = Some(progress);
+            state.held = true;
             return;
         }
-        *state = (None, Some(now));
+        (state.held, state.sent) = (false, Some(now));
+        let progress = state.progress;
         drop(state);
         self.lanes.send(self.job, Event::Progress(progress));
     }
@@ -80,13 +100,10 @@ impl<U: Send + 'static> TaskContext<U> {
 
     /// Sends the progress the rate limit held back.
     pub(crate) fn flush(&self) {
-        let held = self
-            .progress
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .0
-            .take();
-        if let Some(progress) = held {
+        let mut state = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
+        if mem::take(&mut state.held) {
+            let progress = state.progress;
+            drop(state);
             self.lanes.send(self.job, Event::Progress(progress));
         }
     }
