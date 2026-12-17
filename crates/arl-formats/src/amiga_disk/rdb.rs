@@ -32,6 +32,25 @@ pub struct Partition {
     pub boot_priority: i32,
 }
 
+impl Partition {
+    /// A floppy disk of `sectors` as the partition of its volume: two blocks for the boot block,
+    /// the type from the boot block (`DOS\0` …).
+    pub fn floppy(sectors: u64, dos_type: u32) -> Partition {
+        Partition {
+            name: "DF0".to_string(),
+            first: 0,
+            blocks: sectors,
+            block_size: SECTOR as u64,
+            reserved: 2,
+            prealloc: 0,
+            dos_type,
+            bootable: true,
+            mounted: true,
+            boot_priority: 0,
+        }
+    }
+}
+
 impl Rdb {
     /// Finds the `RDSK` block and reads its partitions, checking every checksum.
     pub fn read(disk: &mut dyn Sectors) -> Result<Rdb, DiskError> {

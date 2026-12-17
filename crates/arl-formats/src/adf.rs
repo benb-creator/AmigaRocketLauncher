@@ -1,8 +1,10 @@
 //! ADF inspection: bootblock and root block (`formats-and-storage.md` 1.2, ADF FAQ
 //! http://lclevy.free.fr/adflib/adf_info.html).
 
+use std::collections::HashSet;
 use std::io::{self, Read, Seek, SeekFrom};
 
+use crate::amiga_disk::{DiskError, EntryKind, Partition, Sectors, Volume};
 use crate::text::Encoding;
 
 /// What the bootblock and the root block of a plain ADF say.
@@ -17,7 +19,62 @@ pub struct Adf {
     pub volume: Option<String>,
 }
 
+/// A file or folder on an AmigaDOS disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiskFile {
+    /// From the disk's root, with '/' between folders.
+    pub path: String,
+    /// None for a folder.
+    pub data: Option<Vec<u8>>,
+    /// The AmigaDOS protection bits; a set `RWED` bit forbids.
+    pub protect: u32,
+}
+
 impl Adf {
+    /// The folders and files of an AmigaDOS disk image (OFS or FFS, `DOS\0` to `DOS\5`), by
+    /// name, each folder before what it holds; links are left out. A disk without an AmigaDOS
+    /// file system is `DiskError::DosType`.
+    pub fn files(image: &[u8]) -> Result<Vec<DiskFile>, DiskError> {
+        let dos_type = match image {
+            [b'D', b'O', b'S', flags, ..] => u32::from_be_bytes([b'D', b'O', b'S', *flags]),
+            [a, b, c, d, ..] => {
+                return Err(DiskError::DosType(u32::from_be_bytes([*a, *b, *c, *d])));
+            }
+            _ => return Err(DiskError::DosType(0)),
+        };
+        let mut disk = image.to_vec();
+        let partition = Partition::floppy(disk.sectors(), dos_type);
+        let mut volume = Volume::open_read(&mut disk, &partition)?;
+        let mut files = Vec::new();
+        let root = volume.root();
+        let mut seen = HashSet::from([root.block]);
+        let mut folders = vec![(String::new(), root)];
+        while let Some((parent, folder)) = folders.pop() {
+            for entry in volume.list(&folder)? {
+                if !seen.insert(entry.block) {
+                    return Err(DiskError::Damaged(format!("the folder {parent}")));
+                }
+                let path = format!("{parent}{}", entry.name);
+                let data = match entry.kind {
+                    EntryKind::File => Some(volume.read_file(&entry)?),
+                    EntryKind::Dir => None,
+                    EntryKind::Link => continue,
+                };
+                files.push(DiskFile {
+                    path: path.clone(),
+                    data,
+                    protect: entry.protect,
+                });
+                if entry.kind == EntryKind::Dir {
+                    folders.push((format!("{path}/"), entry));
+                }
+            }
+        }
+        // A folder's path is a beginning of its members' paths.
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(files)
+    }
+
     /// A double-density disk of 80 cylinders.
     pub const DD_SIZE: u64 = 901_120;
     /// A high-density disk of 80 cylinders.
@@ -101,7 +158,7 @@ impl Adf {
 mod tests {
     use std::io::Cursor;
 
-    use arl_testkit::AdfBuilder;
+    use arl_testkit::{AdfBuilder, HardDiskBuilder};
 
     use super::*;
 
@@ -160,6 +217,50 @@ mod tests {
         let adf = Adf::read(&mut Cursor::new(image)).unwrap();
         assert!(adf.bootable);
         assert_eq!(adf.volume.as_deref(), Some("Big"));
+    }
+
+    #[test]
+    fn files_of_ofs_and_ffs_disks_are_read() {
+        let big: Vec<u8> = (0..100 * 488 + 7).map(|i| (i % 251) as u8).collect();
+        for boot in [0x444F_5300, 0x444F_5301, 0x444F_5302, 0x444F_5303] {
+            let image = HardDiskBuilder::new()
+                .boot_type(boot)
+                .volume("Spiel")
+                .file("Spiel", b"code")
+                .file("data/level1", &big)
+                .file("data/Größe", b"")
+                .dir("save")
+                .adf();
+            assert_eq!(Adf::parse(&image).volume.as_deref(), Some("Spiel"));
+            let files = Adf::files(&image).unwrap();
+            let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+            assert_eq!(
+                paths,
+                ["Spiel", "data", "data/Größe", "data/level1", "save"],
+                "{boot:#x}"
+            );
+            assert_eq!(files[0].data.as_deref(), Some(&b"code"[..]));
+            assert_eq!(files[1].data, None);
+            assert_eq!(files[2].data.as_deref(), Some(&b""[..]));
+            assert_eq!(files[3].data.as_deref(), Some(big.as_slice()), "{boot:#x}");
+        }
+    }
+
+    #[test]
+    fn a_disk_without_a_file_system_has_no_files() {
+        let image = AdfBuilder::new().trackloader().seed(3).build();
+        assert!(matches!(Adf::files(&image), Err(DiskError::DosType(_))));
+        // An OFS data block that names another file is damage.
+        let mut image = HardDiskBuilder::new()
+            .boot_type(0x444F_5300)
+            .file("a", b"text")
+            .adf();
+        let data = (2..1760)
+            .map(|block| block * 512)
+            .find(|&at| image[at..at + 4] == [0, 0, 0, 8])
+            .unwrap();
+        image[data + 7] ^= 1;
+        assert!(matches!(Adf::files(&image), Err(DiskError::Damaged(_))));
     }
 
     #[test]

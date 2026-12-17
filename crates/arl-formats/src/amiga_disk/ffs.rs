@@ -2,7 +2,9 @@
 //! http://lclevy.free.fr/adflib/adf_info.html): a root block in the middle of the partition with a
 //! hash table of 72 entries, directory and file header blocks in hash chains sorted by block,
 //! file extension blocks, data blocks without headers, and a bitmap in which a set bit is a free
-//! block. Only `DOS\1` and `DOS\3`: no directory cache, no long names.
+//! block. Changed only on `DOS\1` and `DOS\3`: no directory cache, no long names. Read also on
+//! the Old File System (`DOS\0`, `DOS\2`, `DOS\4`), whose data blocks start with a header of 24
+//! bytes, and with a directory cache, as floppy disks have them.
 
 use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -23,6 +25,10 @@ pub struct Volume<'a> {
     root: u32,
     /// International mode: names compare with Latin-1's upper case, not only ASCII's.
     intl: bool,
+    /// The Old File System: 488 bytes of data per data block, after a header.
+    ofs: bool,
+    /// Opened with `open`, not `open_read`.
+    writable: bool,
     name: String,
     bitmap: Bitmap,
 }
@@ -115,13 +121,35 @@ const HASH_CHAIN: usize = 496;
 const PARENT: usize = 500;
 const EXTENSION: usize = 504;
 const SEC_TYPE: usize = 508;
+/// The header of an OFS data block.
+const OFS_DATA: usize = 24;
 
 impl<'a> Volume<'a> {
     /// Opens the volume on `partition`: its boot block, root block and bitmap, with their
     /// checksums. Refuses other file systems than `DOS\1` and `DOS\3`, and a volume whose bitmap
     /// was not validated.
     pub fn open(disk: &'a mut dyn Sectors, partition: &Partition) -> Result<Volume<'a>, DiskError> {
-        let ffs = |dos_type: u32| matches!(dos_type, 0x444F_5301 | 0x444F_5303);
+        Volume::mount(disk, partition, true)
+    }
+
+    /// Opens the volume on `partition` for reading only: any AmigaDOS file system up to `DOS\5`
+    /// by the boot block, also without a valid bitmap. `write_file` and `check` refuse.
+    pub fn open_read(
+        disk: &'a mut dyn Sectors,
+        partition: &Partition,
+    ) -> Result<Volume<'a>, DiskError> {
+        Volume::mount(disk, partition, false)
+    }
+
+    fn mount(
+        disk: &'a mut dyn Sectors,
+        partition: &Partition,
+        writable: bool,
+    ) -> Result<Volume<'a>, DiskError> {
+        let ffs = |dos_type: u32| match writable {
+            true => matches!(dos_type, 0x444F_5301 | 0x444F_5303),
+            false => (0x444F_5300..=0x444F_5305).contains(&dos_type),
+        };
         if !ffs(partition.dos_type) {
             return Err(DiskError::DosType(partition.dos_type));
         }
@@ -151,6 +179,8 @@ impl<'a> Volume<'a> {
             reserved: partition.reserved,
             root: ((u64::from(partition.reserved) + u64::from(blocks) - 1) / 2) as u32,
             intl: false,
+            ofs: false,
+            writable,
             name: String::new(),
             bitmap: Bitmap {
                 blocks: Vec::new(),
@@ -165,10 +195,16 @@ impl<'a> Volume<'a> {
         if !ffs(dos_type) {
             return Err(DiskError::DosType(dos_type));
         }
-        volume.intl = dos_type & 2 != 0;
+        // Modes 4 and 5 keep a directory cache and compare names as international ones do.
+        volume.intl = dos_type & 2 != 0 || dos_type & 7 >= 4;
+        volume.ofs = dos_type & 1 == 0;
         let root = volume.header(volume.root)?;
         if long(&root, SEC_TYPE) != ST_ROOT || long(&root, 12) != TABLE_SIZE as u32 {
             return Err(DiskError::Damaged("the root block".into()));
+        }
+        volume.name = Volume::name_of(&root);
+        if !writable {
+            return Ok(volume);
         }
         // Without a directory cache the field is unused; the THEA1200's System disk, made with
         // Cloanto's tools, has the first bitmap block there.
@@ -178,7 +214,6 @@ impl<'a> Volume<'a> {
         if long(&root, 312) != u32::MAX {
             return Err(DiskError::Unvalidated);
         }
-        volume.name = Volume::name_of(&root);
 
         // 25 bitmap blocks in the root, the others in a chain of extension blocks of 127 each.
         let count = (blocks - partition.reserved).div_ceil(127 * 32) as usize;
@@ -266,11 +301,24 @@ impl<'a> Volume<'a> {
             return Err(DiskError::NotAFile(file.name.clone()));
         }
         let (data, _) = self.file_blocks(file.block, &header)?;
-        let mut bytes = Vec::with_capacity(data.len() * SECTOR);
+        let size = long(&header, BYTE_SIZE) as usize;
+        let mut bytes = Vec::with_capacity(size);
         for block in data {
-            bytes.extend_from_slice(&self.read(block)?);
+            let block = self.read(block)?;
+            match self.ofs {
+                // Type 8, then the file's header block; the size of the data at 12.
+                true if long(&block, 0) == 8 && long(&block, 4) == file.block => {
+                    let used = (long(&block, 12) as usize).min(SECTOR - OFS_DATA);
+                    bytes.extend_from_slice(&block[OFS_DATA..OFS_DATA + used]);
+                }
+                true => return Err(DiskError::Damaged(format!("the file {}", file.name))),
+                false => bytes.extend_from_slice(&block),
+            }
         }
-        bytes.truncate(long(&header, BYTE_SIZE) as usize);
+        if bytes.len() < size {
+            return Err(DiskError::Damaged(format!("the file {}", file.name)));
+        }
+        bytes.truncate(size);
         Ok(bytes)
     }
 
@@ -287,6 +335,11 @@ impl<'a> Volume<'a> {
         protect: u32,
         when: SystemTime,
     ) -> Result<Entry, DiskError> {
+        if !self.writable {
+            return Err(DiskError::Unsupported(
+                "writing to a volume opened for reading".into(),
+            ));
+        }
         let invalid = || DiskError::Unsupported(format!("the file name {name}"));
         let encoded = latin1(name).ok_or_else(invalid)?;
         if encoded.is_empty()
@@ -378,6 +431,11 @@ impl<'a> Volume<'a> {
     /// that every name sits in its hash chain, that no block is used twice, that each file has the
     /// blocks its size needs, and that the bitmap marks every block in use as used.
     pub fn check(&mut self) -> Result<Check, DiskError> {
+        if !self.writable {
+            return Err(DiskError::Unsupported(
+                "checking a volume opened for reading".into(),
+            ));
+        }
         let mut used = Used {
             flags: vec![false; self.blocks as usize],
             reserved: self.reserved,
@@ -548,7 +606,8 @@ impl<'a> Volume<'a> {
             }
             extensions.push(next);
         }
-        if data.len() != (long(header, BYTE_SIZE) as usize).div_ceil(SECTOR) {
+        let per_block = if self.ofs { SECTOR - OFS_DATA } else { SECTOR };
+        if data.len() != (long(header, BYTE_SIZE) as usize).div_ceil(per_block) {
             return Err(damaged());
         }
         Ok((data, extensions))
@@ -952,6 +1011,28 @@ mod tests {
             Volume::open(&mut vhd, &partition),
             Err(DiskError::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn a_volume_opened_for_reading_takes_ofs_and_refuses_changes() {
+        let mut adf = HardDiskBuilder::new()
+            .boot_type(0x444F_5300)
+            .file("c/Run", &text(1000))
+            .adf();
+        let partition = Partition::floppy(1760, 0x444F_5300);
+        assert!(matches!(
+            Volume::open(&mut adf, &partition),
+            Err(DiskError::DosType(0x444F_5300))
+        ));
+        let mut volume = Volume::open_read(&mut adf, &partition).unwrap();
+        let run = volume.find("C/run").unwrap().unwrap();
+        assert_eq!(volume.read_file(&run).unwrap(), text(1000));
+        let root = volume.root();
+        assert!(matches!(
+            volume.write_file(&root, "x", b"", 0, when()),
+            Err(DiskError::Unsupported(_))
+        ));
+        assert!(matches!(volume.check(), Err(DiskError::Unsupported(_))));
     }
 
     #[test]

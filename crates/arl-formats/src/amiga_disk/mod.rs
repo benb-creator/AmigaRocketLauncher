@@ -22,6 +22,35 @@ pub trait Sectors {
     fn write(&mut self, sector: u64, data: &[u8; SECTOR]) -> Result<(), DiskError>;
 }
 
+/// A disk image held in memory, such as an ADF.
+impl Sectors for Vec<u8> {
+    fn sectors(&self) -> u64 {
+        (self.len() / SECTOR) as u64
+    }
+
+    fn read(&mut self, sector: u64, data: &mut [u8; SECTOR]) -> Result<(), DiskError> {
+        let at = usize::try_from(sector)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(SECTOR);
+        let found = self
+            .get(at..at.saturating_add(SECTOR))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "a sector past the end"))?;
+        data.copy_from_slice(found);
+        Ok(())
+    }
+
+    fn write(&mut self, sector: u64, data: &[u8; SECTOR]) -> Result<(), DiskError> {
+        let at = usize::try_from(sector)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(SECTOR);
+        let found = self
+            .get_mut(at..at.saturating_add(SECTOR))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "a sector past the end"))?;
+        found.copy_from_slice(data);
+        Ok(())
+    }
+}
+
 /// Why a disk cannot be read or changed. A change that fails may leave the disk half written, so
 /// callers change a copy and keep it only on success.
 #[derive(Debug, thiserror::Error)]

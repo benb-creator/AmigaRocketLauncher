@@ -2071,9 +2071,12 @@ Read by `arl-app` when the file is next to the executable; every key is optional
 | `Ui::seen_preparation`, `set_seen_preparation` (`arl-ui`) | – | The preparation whose result page was shown; the Menu row says `done` / `failed` until then | 2.16 |
 | `PrepareLook::result` | K.73 | Gone: the result is the Menu's page; the notice `StickPrepared` is a toast now | 2.16 |
 
-### K.79 R08: LhA writer, WHDLoad drawers as `.lha`
+### K.79 R08: LhA writer, WHDLoad drawers as `.lha`, files of ADFs
 
 | Where | Appendix | Compiled | Reason |
 |---|---|---|---|
 | `arl_formats::LhaWriter`, `LhaAttributes` (new, `container/lha_writer.rs`) | – | `LhaWriter::new(&mut dyn Write)`, `add_file(path, data, attributes)`, `add_folder(path, attributes)`, `finish()` (the end mark), `LhaWriter::size(members)` (the archive's bytes from paths and sizes, a folder with none). Stored members (`-lh0-`), folders as `-lhd-`, level 2 headers with the header CRC, OS id `A`, names in ISO-8859-1. `LhaAttributes { protect, mtime }`: the AmigaDOS protection bits `HSPARWED` in the attribute byte, the time as Unix time | `TODO.md` 1: installs without an `.lha` |
+| `Volume::open_read(disk, partition)` (`amiga_disk`) | K.77 | Opens any AmigaDOS volume `DOS\0` to `DOS\5` (OFS data blocks with their 24-byte header, international names, a directory cache ignored) for reading, without the bitmap; `write_file` and `check` refuse it with `Unsupported`. `Partition::floppy(sectors, dos_type)`: a floppy disk as a partition (two reserved blocks). `impl Sectors for Vec<u8>`: a disk image in memory | ADF files for R08 |
+| `Adf::files(image) -> Result<Vec<DiskFile>, DiskError>`, `DiskFile { path, data, protect }` (new) | – | The folders (`data` none) and files of an AmigaDOS floppy image, sorted by path so a folder comes before its members; links left out; no file system is `DosType` | WHDLoad installs that copy files from disks |
+| `arl_testkit::HardDiskBuilder` | K.77 | `adf()`: an 880 KB ADF formatted like the partition; `volume(name)`; a boot type with bit 0 clear writes OFS data blocks | Tests |
 | `StickPrep` (R05) | K.75 | A WHDLoad drawer on the PC (`WhdloadPacking::Folder`, not inside an archive) goes on the stick as `<Title>.lha`: the drawer under its name, its folders and files, its icon beside it; counted as a conversion. Its launch record is method 2 with the drawer's name before the slave's folder. `PrepObstacle::UnsupportedWhdload` now means an LZX install or a drawer inside another archive | One stick for both |

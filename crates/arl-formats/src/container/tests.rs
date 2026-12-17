@@ -564,7 +564,10 @@ fn written_lha_keeps_the_protection_bits_and_never_starts_a_header_with_0() {
         let mut writer = LhaWriter::new(&mut bytes);
         writer.add_file(&name, b"x", attributes).unwrap();
         writer.finish().unwrap();
-        assert_eq!(LhaWriter::size([(name.as_str(), Some(1))]), bytes.len() as u64);
+        assert_eq!(
+            LhaWriter::size([(name.as_str(), Some(1))]),
+            bytes.len() as u64
+        );
         assert_ne!(bytes[0], 0);
         assert_eq!(bytes[19], 0b0100_0010);
         let mut lha = open(FileType::Lha, bytes);

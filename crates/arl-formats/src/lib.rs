@@ -19,7 +19,7 @@ pub mod slave;
 pub mod sniff;
 pub mod text;
 
-pub use adf::Adf;
+pub use adf::{Adf, DiskFile};
 pub use bytes::{ByteSource, FileSource, RangeSource};
 pub use container::{
     Container, ContainerEntry, ContainerError, Containers, FolderContainer, LhaAttributes,

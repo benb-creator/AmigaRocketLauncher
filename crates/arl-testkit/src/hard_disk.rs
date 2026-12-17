@@ -98,6 +98,24 @@ impl HardDiskBuilder {
         self
     }
 
+    /// An ADF of a double-density floppy (1,760 blocks, 880 KB) formatted like the partition:
+    /// the boot type and volume name, the directories and files. A boot type with bit 0 clear
+    /// (`DOS\0`, `DOS\2`) gives the Old File System, whose data blocks have a 24-byte header.
+    pub fn adf(&self) -> Vec<u8> {
+        const BLOCKS: u32 = 1760;
+        let mut image = vec![0u8; BLOCKS as usize * SECTOR];
+        for (block, data) in self.format(BLOCKS) {
+            image[block as usize * SECTOR..][..SECTOR].copy_from_slice(&data);
+        }
+        image
+    }
+
+    /// The volume's name; "System" by default.
+    pub fn volume(mut self, name: &str) -> HardDiskBuilder {
+        self.volume = name.to_string();
+        self
+    }
+
     pub fn build(&self) -> Vec<u8> {
         let sectors = u64::from(self.cylinders * PER_CYLINDER);
         let mut disk = BTreeMap::new();
@@ -191,6 +209,10 @@ impl HardDiskBuilder {
         let bitmaps = (blocks - reserved).div_ceil(127 * 32);
         let extensions = bitmaps.saturating_sub(25).div_ceil(127);
         let intl = self.boot_type & 2 != 0;
+        // OFS keeps 488 bytes per data block after a header of type, file, number, size, next
+        // block and checksum.
+        let ofs = self.boot_type & 1 == 0;
+        let per_block = if ofs { SECTOR - 24 } else { SECTOR };
         let mut volume = BTreeMap::new();
         let mut next = root + 1 + bitmaps + extensions;
         // Directories by upper-case path, with their header blocks; the root is "".
@@ -256,15 +278,30 @@ impl HardDiskBuilder {
                 match (last, contents) {
                     (true, Some(bytes)) => {
                         let mut block = header(key, parent, name, (-3i32) as u32);
-                        let count = bytes.len().div_ceil(SECTOR);
+                        let count = bytes.len().div_ceil(per_block);
                         let data: Vec<u32> = (next..next + count as u32).collect();
                         next += count as u32;
                         let tables = count.saturating_sub(72).div_ceil(72);
                         let lists: Vec<u32> = (next..next + tables as u32).collect();
                         next += tables as u32;
-                        for (chunk, &block) in bytes.chunks(SECTOR).zip(&data) {
+                        for (index, (chunk, &block)) in
+                            bytes.chunks(per_block).zip(&data).enumerate()
+                        {
                             let mut sector = [0u8; SECTOR];
-                            sector[..chunk.len()].copy_from_slice(chunk);
+                            match ofs {
+                                true => {
+                                    set_u32(&mut sector, 0, 8);
+                                    set_u32(&mut sector, 4, key);
+                                    set_u32(&mut sector, 8, index as u32 + 1);
+                                    set_u32(&mut sector, 12, chunk.len() as u32);
+                                    let following = data.get(index + 1).copied().unwrap_or(0);
+                                    set_u32(&mut sector, 16, following);
+                                    sector[24..24 + chunk.len()].copy_from_slice(chunk);
+                                    let sum = block_checksum(&sector);
+                                    set_u32(&mut sector, 20, sum);
+                                }
+                                false => sector[..chunk.len()].copy_from_slice(chunk),
+                            }
                             volume.insert(block, sector);
                         }
                         let fill = |block: &mut [u8; SECTOR], pointers: &[u32]| {
