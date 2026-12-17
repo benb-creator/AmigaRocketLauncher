@@ -45,7 +45,7 @@ Done on 2026-12-17: ARL runs on the user's THEA1200 in Workbench mode ("runs fin
 - Within budget: first page 433–442 ms (1 s); Play → WHDLoad 562–607 ms (1 s); quit → Details 226–265 ms (1 s).
 - Over budget: tiles shown after 3,056 ms on the first start after preparing (1.5 s), 674 ms on the next start; quit → Details 1,022 ms on the first return of a run (later ones about 0.25 s). Find what is cold the first time (stick reads, fonts, cover) and fix it.
 - To find out:
-  - Das Boot returned 101 twice. Look up what WHDLoad's 101 means, and give the user its reason on Details.
+  - Das Boot returned 101 twice; the user saw WHDLoad report "DOS error 203" (AmigaDOS: object already exists). So a file or folder WHDLoad or the slave wanted to create was already there. Possible causes, none verified: the stick's case-insensitive file system (exFAT/FAT) making two names that differ in case collide; saves or WHDLoad's own files at a name that is taken; a leftover from the first start. Reproduce with Das Boot's install on a FAT/exFAT folder, and give the user WHDLoad's reason on Details.
   - Cannon Soccer (795 ms) and Chrome (697 ms) returned 0 almost at once. That is probably a failed start counted as a success. Find what WHDLoad did, and treat returns that come this early as failures with a reason.
   - Cybernetix and Donkey Kong have no "returned" line, so the run ended during the game. Ask the user whether they returned; if not, record "does not return" for them.
   - "catalog: open" has an empty field in the log.
