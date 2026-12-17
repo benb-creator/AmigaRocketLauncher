@@ -24,14 +24,14 @@ use crate::widget::dialog::Dialog;
 use crate::widget::topbar::TopBar;
 
 /// The stick's words in the user's language and its painter with the UI's fonts.
-pub(crate) struct PrepareLook {
+pub struct PrepareLook {
     texts: Texts,
     captions: Captions,
     fonts: FontSet,
 }
 
 impl PrepareLook {
-    pub(crate) fn new(
+    pub fn new(
         language: Language,
         sources: &Rc<ObservableVec<Rc<Source>>>,
         fonts: &FontSet,

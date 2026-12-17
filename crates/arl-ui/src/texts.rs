@@ -12,6 +12,8 @@ use arl_model::{
 
 use crate::screen::details::Named;
 
+mod progress;
+
 /// Declares `Word` with its English text, in one table.
 macro_rules! words {
     ($($(#[$doc:meta])* $word:ident => $english:literal,)*) => {
@@ -800,6 +802,109 @@ words! {
     Minutes => "{} minutes",
     Seconds => "{} seconds",
     Refetch => "Refetch",
+    // What a stick is prepared for, whether a place was scanned (`ux.md` 2.14).
+    PreparedBoth => "Prepared for the THEA1200: ARL and Carousel",
+    PreparedArl => "Prepared for the THEA1200: ARL",
+    PreparedCarousel => "Prepared for the THEA1200: Carousel",
+    NotPrepared => "Not prepared for the THEA1200",
+    PreparationNotFinished => "Preparation not finished",
+    BeingPrepared => "Being prepared · {}",
+    LeftUntouched => "Left untouched so far",
+    CantBePrepared => "Read-only: can't be prepared",
+    NeverScanned => "Never scanned",
+    WaitingToBeScanned => "Waiting to be scanned",
+    ScanningNow => "Scanning",
+    /// When, then the games.
+    ScannedAt => "Scanned {}",
+    /// The games found so far.
+    ScanNotFinished => "Scan not finished · {} so far",
+    JustNow => "just now",
+    MinutesAgo => "{} min ago",
+    TodayAt => "today {}",
+    YesterdayAt => "yesterday {}",
+    DaysAgo => "{} days ago",
+    // Progress (`ux.md` 2.15).
+    JobLook => "Looking at {}",
+    StageListing => "Listing files · {} so far",
+    StageReading => "Reading {} of {} game files",
+    StageReadingStick => "Reading the stick",
+    StageChecking => "Checking {} of {} games",
+    StageWhdload => "Getting WHDLoad",
+    StageCopying => "Copying {} of {} games",
+    StageConverting => "Converting {} of {} games",
+    StageDrawing => "Drawing {} of {} covers",
+    StageLists => "Writing the game lists",
+    StageArl => "Copying ARL to the stick",
+    StageWorkbench => "Adding ARL to the Workbench's start",
+    StageFinishing => "Finishing: the stick stores the last files",
+    SoFar => "{} so far",
+    WorkingOutLeft => "working out the time left",
+    UnderAMinuteLeft => "less than a minute left",
+    MinutesLeft => "about {} min left",
+    HoursLeft => "about {} h left",
+    HoursMinutesLeft => "about {} h {} min left",
+    Took => "took {}",
+    // The summary and result of a preparation (`ux.md` 2.16).
+    /// Games for the stick: to copy, to convert, already there.
+    GamesForStick => "{} for the stick: {} to copy, {} to convert, {} already there.",
+    /// Copied, converted, already there.
+    CopiedConverted => "{} copied, {} converted, {} were already there.",
+    PerTarget => "ARL on the THEA1200: {}. THEA1200 Carousel: {}.",
+    CarouselOnly => "Carousel only: {} ARL can't start yet",
+    LeftOut => "Left out: {} can't start on the THEA1200",
+    StartsByItself => "ARL starts by itself when the THEA1200 starts in Workbench mode.",
+    BootModeBoth => "Workbench mode shows ARL, Carousel mode the THEA1200 Carousel: Options › Device options › Boot mode on the THEA1200.",
+    BootModeArl => "ARL shows in Workbench mode: Options › Device options › Boot mode on the THEA1200.",
+    BootModeCarousel => "The THEA1200 Carousel lists the games in Carousel mode.",
+    OneStepLeft => "One step is left, once:",
+    StepSwitchToWorkbench => "1. Put the stick into the THEA1200 and choose Options › Switch to Workbench mode. The THEA1200 puts its Workbench onto the stick.",
+    StepPrepareAgain => "2. Bring the stick back and prepare it again. That is quick, and from then on ARL starts by itself.",
+    OneStepLeftOnThea => "One step is left, once, on the THEA1200:",
+    StepStartWorkbench => "1. Start it in Workbench mode with the stick in.",
+    StepTypeInstall => "2. Open the Shell (System › System › Shell), type  execute DH2:ARL/install  and press Return.",
+    NotReady => "{} is not ready",
+    /// The stick, then why.
+    NotReadyBecause => "{} is not ready: {}",
+    StickRemoved => "the stick was removed",
+    StickReadOnly => "the stick is read-only",
+    FileNotWritten => "a file could not be written",
+    ReasonFloppies => "Floppy games without a WHDLoad install",
+    ReasonCopyProtected => "Copy-protected disk images without a WHDLoad install",
+    ReasonCd => "CD games without a WHDLoad install",
+    ReasonHardFile => "Hard files",
+    ReasonLzx => "WHDLoad installs packed as LZX",
+    ReasonWhdloadPacking => "WHDLoad installs packed as LZX or not packed",
+    ReasonFileNames => "File names a FAT or exFAT stick can't hold",
+    ReasonKickstart => "Kickstart {} is not among your ROMs",
+    ReasonAnyKickstart => "Their Kickstart is not among your ROMs",
+    ReasonKickstartFiles => "WHDLoad's files for Kickstart {} are missing; ARL fetches them when it is online",
+    ReasonAnyKickstartFiles => "WHDLoad's files for their Kickstart are missing; ARL fetches them when it is online",
+    ReasonFailed => "Did not start on the THEA1200 last time",
+    ReasonOnline => "Online games that are not downloaded",
+    ReasonImage => "Disk image formats the THEA1200 can't load",
+    ReasonEncrypted => "Encrypted DMS files",
+    ReasonFilesTooLarge => "Files that are too large",
+    ReasonUnreadable => "Files that can't be read",
+    ReasonTooMany => "Past the 16,000 games a stick holds",
+    // The terminal tool `arl prepare-stick` (`ux.md` 2.17).
+    UsbSticks => "USB sticks",
+    GameFolders => "Game folders",
+    WhichStick => "Prepare which stick? Type its number and press Enter (Enter alone quits):",
+    TypeNumber => "Type a number from 1 to {}.",
+    NothingPrepared => "Nothing prepared.",
+    GiveStick => "Give the stick with --stick <mount point>.",
+    NoStickFound => "No USB stick found.",
+    PlugInOrGive => "Plug in a USB stick and run this again, or give its folder: arl prepare-stick --stick <mount point>",
+    NoStickDetection => "ARL can't find USB sticks on this system yet.",
+    GiveFolder => "Give its folder: arl prepare-stick --stick <mount point>",
+    NotStickRoot => "{} is not the root folder of a plugged-in stick.",
+    /// A scan's source, its games and how many are new.
+    ScanResult => "{}: {}, {} new",
+    NoGameFolderYet => "No game folder is chosen yet. Start ARL and choose where your games are.",
+    NoGameStarts => "None of your games can start on the THEA1200.",
+    StoppedNotReady => "Stopped. {} is not ready for the THEA1200: prepare it again.",
+    GamesBehindReasons => "The games behind each reason: {}",
+    EjectBefore => "Eject {} before you pull it out.",
 }
 
 /// The text table of the chosen language.

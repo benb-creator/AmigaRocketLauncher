@@ -31,6 +31,7 @@ pub use scene::{
     IconNode, ImageNode, NinePatchNode, Node, NodeId, NodeKind, Property, Scene, ShapeNode,
     TextNode,
 };
+pub use screen::panels::prepare::PrepareLook;
 pub use screen::{Hint, Overlay, Screen, Transition};
 pub use text::{CrossFade, Label, Picture, Stage};
 pub use texts::{Texts, Word};
