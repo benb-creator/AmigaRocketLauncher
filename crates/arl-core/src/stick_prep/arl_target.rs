@@ -106,6 +106,9 @@ pub enum StartObstacle {
     /// Floppy disk images for which whdload.de's install archives have no install, or which
     /// were not fetched.
     FloppiesWithoutInstall,
+    /// Floppy disk images with a loader of their own instead of an AmigaDOS file system, and no
+    /// install: ARL's generic slave takes them only with `PrepFloppies::All`; the Carousel starts them.
+    OwnLoader,
     /// Its WHDLoad install reads the disks with RawDIC, which needs a RawDIC image.
     NeedsRawDic,
     /// Its WHDLoad install takes its data in a way ARL does not make from disk images: the

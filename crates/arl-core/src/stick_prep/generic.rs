@@ -86,7 +86,7 @@ impl GenericSlave {
         }
         .ok_or(Unreadable)?;
         if self.floppies == PrepFloppies::DosDisks && !(first.bootable && first.volume.is_some()) {
-            return Err(FloppiesWithoutInstall);
+            return Err(OwnLoader);
         }
         let machine = &candidate.machine;
         let a1200 = machine.kickstart >= KickstartVersion::V2_04

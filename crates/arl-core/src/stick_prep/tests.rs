@@ -1615,7 +1615,7 @@ fn floppy_games_start_with_the_generic_slave() {
     let plan = f.plan();
     assert_eq!(
         cannot_start(&plan),
-        [("Loader".to_string(), StartObstacle::FloppiesWithoutInstall)]
+        [("Loader".to_string(), StartObstacle::OwnLoader)]
     );
     let (_, result) = f.run(plan);
     assert_eq!((result.startable, result.cannot_start), (3, 1));

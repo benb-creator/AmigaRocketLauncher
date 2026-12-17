@@ -5,8 +5,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use arl_core::{
-    App, Environment, JobCounts, JobKind, JobSpec, JobSubject, Lane, Priority, Startup, Task,
-    TaskContext,
+    App, Environment, JobCounts, JobKind, JobSpec, JobSubject, Lane, PrepFloppies, Priority,
+    Startup, Task, TaskContext,
 };
 use arl_model::{
     ControlDevice, Cover, Entry, EntryId, FileRef, Game, GameId, GameKey, GameRow, GenreId,
@@ -670,6 +670,18 @@ fn the_menu_prepares_a_stick_for_thea1200() {
         (rows[0].0.as_str(), rows[0].1.as_str()),
         ("Prepare it for", "Both")
     );
+    // For ARL, which floppy games it starts: AmigaDOS disks by default; a change looks again.
+    assert_eq!(
+        (rows[1].0.as_str(), rows[1].1.as_str()),
+        ("Floppy games for ARL", "AmigaDOS disks")
+    );
+    bench.choose(&mut menu, "Floppy games for ARL");
+    assert_eq!(menu.texts(), ["AmigaDOS disks", "All disks"]);
+    bench.choose(&mut menu, "All disks");
+    assert_eq!(bench.app().stick_prep().floppies().get(), PrepFloppies::All);
+    wait_for_start(&mut bench, &mut menu);
+    assert_eq!(menu.rows()[1].1, "All disks");
+    let rows = menu.rows();
     let notes = menu.notes();
     assert!(notes[0].starts_with("1 game for the stick:"), "{notes:?}");
     assert!(
@@ -711,6 +723,11 @@ fn the_menu_prepares_a_stick_for_thea1200() {
         .filter(|source| *source.kind() == SourceKind::Stick);
     assert_eq!(sticks.count(), 1);
     // Back to Both, then the preparation: its page, then how it ended, which the Menu row tells.
+    // The Carousel alone has no floppy row.
+    bench.choose(&mut menu, "Prepare it for");
+    bench.choose(&mut menu, "THEA1200 Carousel");
+    wait_for_start(&mut bench, &mut menu);
+    assert!(menu.row("Floppy games for ARL").is_none());
     bench.choose(&mut menu, "Prepare it for");
     bench.choose(&mut menu, "Both");
     wait_for_start(&mut bench, &mut menu);

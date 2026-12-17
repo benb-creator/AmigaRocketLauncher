@@ -5,7 +5,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use arl_core::{
-    App, Environment, LaunchCheck, LaunchOutcome, LaunchPhase, PromptChoice, PromptKind, Startup,
+    App, Environment, LaunchCheck, LaunchOutcome, LaunchPhase, PrepFloppies, PromptChoice,
+    PromptKind, Startup,
 };
 use arl_model::{Game, SourceKind, SourceState, TitleKey};
 use arl_observable::{List, ListChange, Subscriptions};
@@ -166,8 +167,14 @@ impl Cli {
         }
     }
 
-    /// Prepares a stick for the THEA1200 (`ux.md` 2.17): the one at `stick`, else one the user picks.
-    pub fn prepare_stick(&self, stick: Option<&Path>, environment: &Environment) -> ExitCode {
+    /// Prepares a stick for the THEA1200 (`ux.md` 2.17): the one at `stick`, else one the user
+    /// picks; `floppies`: the floppy games ARL starts there.
+    pub fn prepare_stick(
+        &self,
+        stick: Option<&Path>,
+        floppies: PrepFloppies,
+        environment: &Environment,
+    ) -> ExitCode {
         let (stdin, stdout) = (io::stdin(), io::stdout());
         let mut console = Console {
             asking: stdin.is_terminal(),
@@ -177,7 +184,7 @@ impl Cli {
             err: &mut io::stderr(),
         };
         let tool = PrepareStick::new(self.app.clone(), environment);
-        ExitCode::from(tool.run(stick, &mut console).code())
+        ExitCode::from(tool.run(stick, floppies, &mut console).code())
     }
 
     /// Until the database is open and the games of the connected sticks are known.

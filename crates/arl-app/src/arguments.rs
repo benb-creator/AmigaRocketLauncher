@@ -1,6 +1,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use arl_core::PrepFloppies;
+
 /// What the command line asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommandLine {
@@ -22,8 +24,9 @@ pub enum Command {
     List,
     /// A game by id or title.
     Play(String),
-    /// Prepares a stick for the THEA1200: the one at this mount point, else one the user picks.
-    PrepareStick(Option<PathBuf>),
+    /// Prepares a stick for the THEA1200: the one at this mount point, else one the user picks;
+    /// the floppy games ARL starts there.
+    PrepareStick(Option<PathBuf>, PrepFloppies),
     Help,
     Version,
 }
@@ -41,8 +44,10 @@ pub enum UsageError {
     MissingGame,
     #[error("unexpected argument {0}")]
     Unexpected(String),
-    #[error("--stick goes with prepare-stick")]
-    StickWithoutPrepare,
+    #[error("{0} goes with prepare-stick")]
+    WithoutPrepare(&'static str),
+    #[error("--floppies takes dos or all, not {0}")]
+    UnknownFloppies(String),
 }
 
 impl CommandLine {
@@ -56,9 +61,11 @@ Commands:
   scan          scan the sticks and your game folders, then list the sources
   list          list the games: id, title, year
   play <game>   start a game by id or title, without the launcher's screen
-  prepare-stick [--stick <mount point>]
+  prepare-stick [--stick <mount point>] [--floppies dos|all]
                 prepare a USB stick for the THEA1200: the one at <mount point>,
-                else one you pick from the sticks plugged in
+                else one you pick from the sticks plugged in; the floppy games
+                ARL starts: dos, disks with an AmigaDOS file system (the
+                default), or all, also those with their own loader
 
 Options:
   --home <dir>  keep settings, data, cache and log in <dir> (also ARL_HOME)
@@ -79,6 +86,7 @@ ARL_INSTALL names the install folder (in development, the repository).
         let (mut verbose, mut fullscreen) = (false, false);
         let (mut help, mut version) = (false, false);
         let mut stick = None;
+        let mut floppies = None;
         let mut words = Vec::new();
         let mut arguments = arguments.into_iter();
         while let Some(argument) = arguments.next() {
@@ -94,6 +102,16 @@ ARL_INSTALL names the install folder (in development, the repository).
                         .next()
                         .ok_or(UsageError::MissingValue("--stick"))?;
                     stick = Some(PathBuf::from(mount));
+                }
+                "--floppies" => {
+                    let which = arguments
+                        .next()
+                        .ok_or(UsageError::MissingValue("--floppies"))?;
+                    floppies = Some(match which.to_string_lossy().as_ref() {
+                        "dos" => PrepFloppies::DosDisks,
+                        "all" => PrepFloppies::All,
+                        other => return Err(UsageError::UnknownFloppies(other.to_string())),
+                    });
                 }
                 "-h" | "--help" => help = true,
                 "-V" | "--version" => version = true,
@@ -112,14 +130,21 @@ ARL_INSTALL names the install folder (in development, the repository).
             ["list"] => Command::List,
             ["play", game] => Command::Play(game.to_string()),
             ["play"] => return Err(UsageError::MissingGame),
-            ["prepare-stick"] => Command::PrepareStick(stick.take()),
+            ["prepare-stick"] => {
+                Command::PrepareStick(stick.take(), floppies.take().unwrap_or_default())
+            }
             ["scan" | "list" | "play" | "prepare-stick", .., extra] => {
                 return Err(UsageError::Unexpected(extra.to_string()));
             }
             [other, ..] => return Err(UsageError::UnknownCommand(other.to_string())),
         };
-        if stick.is_some() && !matches!(command, Command::Help | Command::Version) {
-            return Err(UsageError::StickWithoutPrepare);
+        if !matches!(command, Command::Help | Command::Version) {
+            if stick.is_some() {
+                return Err(UsageError::WithoutPrepare("--stick"));
+            }
+            if floppies.is_some() {
+                return Err(UsageError::WithoutPrepare("--floppies"));
+            }
         }
         Ok(CommandLine {
             command,
@@ -169,13 +194,16 @@ mod tests {
     fn prepare_stick_with_or_without_its_mount_point() {
         assert_eq!(
             parse(&["prepare-stick"]).unwrap().command,
-            Command::PrepareStick(None)
+            Command::PrepareStick(None, PrepFloppies::DosDisks)
         );
         assert_eq!(
             parse(&["prepare-stick", "--stick", "/media/ben/GAMES-1"])
                 .unwrap()
                 .command,
-            Command::PrepareStick(Some(PathBuf::from("/media/ben/GAMES-1")))
+            Command::PrepareStick(
+                Some(PathBuf::from("/media/ben/GAMES-1")),
+                PrepFloppies::DosDisks
+            )
         );
         assert_eq!(
             parse(&["prepare-stick", "--stick"]),
@@ -183,13 +211,42 @@ mod tests {
         );
         assert_eq!(
             parse(&["list", "--stick", "/media/x"]),
-            Err(UsageError::StickWithoutPrepare)
+            Err(UsageError::WithoutPrepare("--stick"))
         );
         assert_eq!(
             parse(&["prepare-stick", "GAMES-1"]),
             Err(UsageError::Unexpected("GAMES-1".into()))
         );
         assert!(CommandLine::HELP.contains("prepare-stick [--stick <mount point>]"));
+    }
+
+    #[test]
+    fn prepare_stick_with_the_floppy_games_arl_starts() {
+        assert_eq!(
+            parse(&["prepare-stick", "--floppies", "all"])
+                .unwrap()
+                .command,
+            Command::PrepareStick(None, PrepFloppies::All)
+        );
+        assert_eq!(
+            parse(&["--floppies", "dos", "prepare-stick"])
+                .unwrap()
+                .command,
+            Command::PrepareStick(None, PrepFloppies::DosDisks)
+        );
+        assert_eq!(
+            parse(&["prepare-stick", "--floppies", "some"]),
+            Err(UsageError::UnknownFloppies("some".into()))
+        );
+        assert_eq!(
+            parse(&["prepare-stick", "--floppies"]),
+            Err(UsageError::MissingValue("--floppies"))
+        );
+        assert_eq!(
+            parse(&["scan", "--floppies", "all"]),
+            Err(UsageError::WithoutPrepare("--floppies"))
+        );
+        assert!(CommandLine::HELP.contains("[--floppies dos|all]"));
     }
 
     #[test]

@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use arl_core::{
     App, EjectRefusal, Job, JobFailure, JobId, JobKind, JobState, JobSubject, PowerAction,
-    PrepObstacle, PrepPlan, PrepResult, PrepTarget, Scope, StartHook, StartObstacle,
+    PrepFloppies, PrepObstacle, PrepPlan, PrepResult, PrepTarget, Scope, StartHook, StartObstacle,
 };
 use arl_model::{Game, GameId, Source, SourceId, SourceKind};
 use arl_observable::{List, Observable, Subscriptions};
@@ -63,6 +63,8 @@ enum Level {
     Plan(SourceId),
     /// What to prepare the stick for.
     Targets,
+    /// Which floppy games ARL starts with its generic slave.
+    Floppies,
     /// The reasons of a group of games, with their numbers.
     Reasons(Group),
     /// The games of one reason.
@@ -118,6 +120,9 @@ enum Key {
     /// "Prepare it for", the first row of the summary.
     Target,
     PickTarget(PrepTarget),
+    /// "Floppy games for ARL", the row after the target when ARL is one.
+    Floppies,
+    PickFloppies(PrepFloppies),
     Group(Group),
     Reason(Reason),
     /// A game of a reason; A does nothing.
@@ -304,6 +309,25 @@ impl MenuPanel {
                 })
                 .collect()
             }
+            Level::Floppies => {
+                let current = self.app.stick_prep().floppies().get();
+                [
+                    (
+                        PrepFloppies::DosDisks,
+                        Word::FloppiesDos,
+                        Word::FloppiesDosLine,
+                    ),
+                    (PrepFloppies::All, Word::FloppiesAll, Word::FloppiesAllLine),
+                ]
+                .into_iter()
+                .map(|(floppies, name, line)| {
+                    Line::new(Key::PickFloppies(floppies), word(name))
+                        .line(word(line), theme::TEXT_DIM)
+                        .current(floppies == current)
+                        .row()
+                })
+                .collect()
+            }
             Level::Reasons(group) => (self.reasons(*group).into_iter())
                 .map(|(reason, games)| {
                     let text = match reason {
@@ -366,8 +390,8 @@ impl MenuPanel {
         items
     }
 
-    /// The summary of a look (`ux.md` 2.16, step 2): the target first, the games and where they
-    /// go, the space, the notes that apply, Start.
+    /// The summary of a look (`ux.md` 2.16, step 2): the target first, for ARL the floppy games it
+    /// starts, the games and where they go, the space, the notes that apply, Start.
     fn summary(&self, plan: &PrepPlan) -> Vec<Item<Key>> {
         let texts = &self.texts;
         let word = |word| texts.get(word).to_string();
@@ -385,16 +409,24 @@ impl MenuPanel {
                 .value(word(name), false)
                 .more()
                 .row(),
-            Item::Note(texts.fill(
-                Word::GamesForStick,
-                &[
-                    &texts.games(games as u32),
-                    &number(copy),
-                    &number(convert),
-                    &number(there),
-                ],
-            )),
         ];
+        if target.arl() {
+            let floppies = match self.app.stick_prep().floppies().get() {
+                PrepFloppies::DosDisks => Word::FloppiesDos,
+                PrepFloppies::All => Word::FloppiesAll,
+            };
+            let line = Line::new(Key::Floppies, word(Word::FloppiesTitle));
+            items.push(line.value(word(floppies), false).more().row());
+        }
+        items.push(Item::Note(texts.fill(
+            Word::GamesForStick,
+            &[
+                &texts.games(games as u32),
+                &number(copy),
+                &number(convert),
+                &number(there),
+            ],
+        )));
         if target == PrepTarget::Both {
             items.push(Item::Note(texts.fill(
                 Word::PerTarget,
@@ -664,6 +696,17 @@ impl MenuPanel {
         });
     }
 
+    /// A new look at the stick of the summary that shows, after one of its settings changed.
+    fn look_again(&mut self, ui: &mut Ui) {
+        let stick = match self.sheet.level() {
+            Level::Plan(id) => self.sticks().into_iter().find(|stick| stick.id() == id),
+            _ => None,
+        };
+        if let Some(stick) = stick {
+            self.look(ui, &stick);
+        }
+    }
+
     /// The top level: the focused game, the library, the app.
     fn top(&self, sources: &[Rc<Source>]) -> Vec<Item<Key>> {
         let texts = &self.texts;
@@ -851,13 +894,15 @@ impl MenuPanel {
                 self.sheet.pop(ui);
                 if app.stick_prep().target().get() != target {
                     app.stick_prep().target().set(target);
-                    let stick = match self.sheet.level() {
-                        Level::Plan(id) => self.sticks().into_iter().find(|stick| stick.id() == id),
-                        _ => None,
-                    };
-                    if let Some(stick) = stick {
-                        self.look(ui, &stick);
-                    }
+                    self.look_again(ui);
+                }
+            }
+            Key::Floppies => self.open(ui, Level::Floppies, Word::FloppiesTitle),
+            Key::PickFloppies(floppies) => {
+                self.sheet.pop(ui);
+                if app.stick_prep().floppies().get() != floppies {
+                    app.stick_prep().floppies().set(floppies);
+                    self.look_again(ui);
                 }
             }
             Key::Group(group) => {

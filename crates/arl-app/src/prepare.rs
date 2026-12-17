@@ -11,8 +11,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use arl_core::{
-    App, Environment, Job, JobFailure, JobKind, JobState, JobSubject, NoticeKind, PrepPlan,
-    PrepTarget, PreparedFor, Stage, StartHook, Startup, StickContent,
+    App, Environment, Job, JobFailure, JobKind, JobState, JobSubject, NoticeKind, PrepFloppies,
+    PrepPlan, PrepTarget, PreparedFor, Stage, StartHook, Startup, StickContent,
 };
 use arl_media::FontSet;
 use arl_model::{Source, SourceId, SourceKind, SourceState, Timestamp};
@@ -162,8 +162,9 @@ impl PrepareStick {
         }
     }
 
-    /// Chooses the stick, brings the library up to date, looks at the stick and prepares it.
-    pub fn run(&self, stick: Option<&Path>, console: &mut Console) -> End {
+    /// Chooses the stick, brings the library up to date, looks at the stick and prepares it, for
+    /// Both, with `floppies` the floppy games ARL starts.
+    pub fn run(&self, stick: Option<&Path>, floppies: PrepFloppies, console: &mut Console) -> End {
         let texts = &self.texts;
         self.wait_until(|| self.app.startup().get() == Startup::Ready);
         let stick = match self.choose(stick, console) {
@@ -198,6 +199,7 @@ impl PrepareStick {
         let look = PrepareLook::new(texts.language(), self.app.library().sources(), &fonts);
         let prep = self.app.stick_prep();
         prep.target().set(PrepTarget::Both);
+        prep.floppies().set(floppies);
         let planned = Rc::new(RefCell::new(None));
         prep.plan(&stick, Rc::new(look), {
             let planned = planned.clone();
@@ -1126,7 +1128,9 @@ mod tests {
     fn no_stick_plugged_in() {
         let home = StickTree::new();
         let (tool, app) = tool(home.root(), &[]);
-        let ran = run("", true, |console| tool.run(None, console));
+        let ran = run("", true, |console| {
+            tool.run(None, PrepFloppies::DosDisks, console)
+        });
         app.shutdown();
         assert_eq!(ran.end, End::NoStick);
         assert!(ran.err.contains("No USB stick found."));
@@ -1137,13 +1141,17 @@ mod tests {
         let (home, stick) = (StickTree::new(), StickTree::new());
         let (tool, app) = tool(home.root(), &[&stick]);
         // Not in use: shown by its name alone, nothing on it is read.
-        let ran = run("1\n", true, |console| tool.run(None, console));
+        let ran = run("1\n", true, |console| {
+            tool.run(None, PrepFloppies::DosDisks, console)
+        });
         assert_eq!(ran.end, End::NoGames);
         assert!(ran.out.contains("GAMES-1"));
         assert!(ran.out.contains("Left untouched so far"));
         assert!(ran.err.contains("No game folder is chosen yet."));
 
-        let ran = run("", false, |console| tool.run(Some(stick.root()), console));
+        let ran = run("", false, |console| {
+            tool.run(Some(stick.root()), PrepFloppies::DosDisks, console)
+        });
         assert_eq!(ran.end, End::NoGames);
         assert!(ran.out.is_empty(), "no question: {}", ran.out);
         app.shutdown();
@@ -1154,7 +1162,9 @@ mod tests {
         let (home, stick) = (StickTree::new(), StickTree::new());
         let (tool, app) = tool(home.root(), &[&stick]);
         let folder = stick.add_folder("Games");
-        let ran = run("", false, |console| tool.run(Some(&folder), console));
+        let ran = run("", false, |console| {
+            tool.run(Some(&folder), PrepFloppies::DosDisks, console)
+        });
         app.shutdown();
         assert_eq!(ran.end, End::NoStick);
         assert!(

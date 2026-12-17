@@ -83,10 +83,10 @@ impl Program {
             Command::Scan => (Cli::new(self.app.clone()).scan(), Ending::Quit),
             Command::List => (Cli::new(self.app.clone()).list(), Ending::Quit),
             Command::Play(game) => (Cli::new(self.app.clone()).play(game), Ending::Quit),
-            Command::PrepareStick(stick) => {
+            Command::PrepareStick(stick, floppies) => {
                 let cli = Cli::quiet(self.app.clone());
                 (
-                    cli.prepare_stick(stick.as_deref(), &self.environment),
+                    cli.prepare_stick(stick.as_deref(), *floppies, &self.environment),
                     Ending::Quit,
                 )
             }

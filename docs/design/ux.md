@@ -622,6 +622,7 @@ While ARL looks, the page is the progress block of 2.15 (`Reading the stick`, th
 
 ```
 Prepare it for                                              Both  ›
+Floppy games for ARL                              AmigaDOS disks  ›
 1,930 games for the stick: 212 to copy, 12 to convert, 1,706 already there.
 ARL on the THEA1200: 318 games. THEA1200 Carousel: 1,930 games.
 Carousel only: 1,612 games ARL can't start yet                    ›
@@ -633,6 +634,7 @@ Left out: 2,415 games can't start on the THEA1200                 ›
 | Line | Rule |
 |---|---|
 | Prepare it for | Value: `Both` (always the default), `ARL on the THEA1200` or `THEA1200 Carousel`. A opens the three as a pick list, each with one line below it: Both: "ARL in Workbench mode, the Carousel in Carousel mode. Every game is on the stick once." · ARL on the THEA1200: "ARL starts with the Workbench and shows your games with their covers." · THEA1200 Carousel: "The THEA1200's own menu lists the games." A change makes the summary anew |
+| Floppy games for ARL | Only with Both and ARL on the THEA1200. Value: `AmigaDOS disks` (the default) or `All disks`: which floppy games without a WHDLoad install ARL starts with its generic slave (`decisions.md`). A opens the two as a pick list, each with one line below it: AmigaDOS disks: "Disks with an AmigaDOS file system. They come back to ARL with F10 more often." · All disks: "Also disks with their own loader. More start, fewer come back with F10." A change makes the summary anew |
 | Games for the stick | Every game is on the stick once, in the Carousel's formats (`decisions.md`); games already there stay where they are |
 | Per target | Only with Both |
 | Carousel only | Only with Both, and only if there are any: games on the stick that ARL can't start yet. Opens the list of reasons |
@@ -648,6 +650,7 @@ Left out: 2,415 games can't start on the THEA1200                 ›
 | Reason | Row |
 |---|---|
 | Floppy game, no WHDLoad install | "Floppy games without a WHDLoad install" |
+| Floppy game with its own loader, no install, and AmigaDOS disks chosen | "Floppy games with their own loader: the Carousel starts them" |
 | Disk images with copy protection, no install | "Copy-protected disk images without a WHDLoad install" |
 | CD game, no install | "CD games without a WHDLoad install" |
 | Hard file | "Hard files" |
@@ -707,7 +710,7 @@ Workbench mode shows ARL, Carousel mode the THEA1200 Carousel: Options › Devic
 
 ### 2.17 Terminal tool: `arl prepare-stick`
 
-`arl prepare-stick [--stick <mount point>]` prepares a stick without the window. It uses the library, the game folders and the ROM folder chosen in ARL, and prepares for Both; the other two targets are in the window only. Every phrase is the window's: states (2.14), progress (2.15), summary, reasons and steps (2.16). Plain text, no colours.
+`arl prepare-stick [--stick <mount point>] [--floppies dos|all]` prepares a stick without the window. It uses the library, the game folders and the ROM folder chosen in ARL, and prepares for Both; the other two targets are in the window only. `--floppies` is the summary's "Floppy games for ARL": `dos` for AmigaDOS disks (the default), `all` for all disks. Every phrase is the window's: states (2.14), progress (2.15), summary, reasons and steps (2.16). Plain text, no colours.
 
 **With `--stick <mount point>`:** the stick's root folder. Naming it is the user's explicit selection. It prepares at once, with no question. The folder must be the root of a mounted volume that can be written; ARL takes the user's word that it is the stick (card readers, sticks the system does not report as USB).
 

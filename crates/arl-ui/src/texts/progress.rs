@@ -258,6 +258,7 @@ impl Texts {
     pub fn start_reason(&self, obstacle: StartObstacle) -> String {
         let word = match obstacle {
             StartObstacle::FloppiesWithoutInstall => Word::ReasonFloppies,
+            StartObstacle::OwnLoader => Word::ReasonOwnLoader,
             StartObstacle::NeedsRawDic => Word::ReasonRawDic,
             StartObstacle::InstallMethod => Word::ReasonInstallMethod,
             StartObstacle::TooFewDisks => Word::ReasonTooFewDisks,
