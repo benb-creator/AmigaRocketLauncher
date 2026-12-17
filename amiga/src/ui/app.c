@@ -215,8 +215,13 @@ static void app_open_catalog(App *app)
     CatalogFault fault = {"", ""};
     CatalogError error = file_join(path, sizeof path, app->setup.folder, "catalog")
         ? catalog_open(&app->catalog, app->mem, path, &fault) : CATALOG_MISSING;
-    static const char *const errors[] = {"open", "missing", "of another version", "damaged", "not enough memory"};
-    log_add(&app->log, "catalog: %s %s %s", errors[error], fault.file, fault.fault);
+    static const char *const errors[] = {[CATALOG_MISSING] = "missing", [CATALOG_OTHER_VERSION] = "of another version",
+        [CATALOG_DAMAGED] = "damaged", [CATALOG_NO_MEMORY] = "not enough memory"};
+    if (error == CATALOG_OK)
+        log_add(&app->log, "catalog: version %u.%u", app->catalog.major, app->catalog.minor);
+    else
+        log_add(&app->log, "catalog: %s%s%s%s%s", errors[error], fault.file[0] ? " " : "", fault.file,
+            fault.fault[0] ? " " : "", fault.fault);
     switch (error) {
     case CATALOG_OK:
         break;
